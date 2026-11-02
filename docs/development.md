@@ -23,6 +23,7 @@ uv sync --all-extras         # + features opcionales
 uv run pre-commit install --hook-type pre-commit --hook-type commit-msg
 uv run pytest
 ```
+Los hooks locales (ruff, mypy) se ejecutan con `uv run`, así que `uv` debe estar en el `PATH` del shell desde el que se hace `git commit` (también en clientes git gráficos).
 
 ## Entornos
 | Entorno | Descripción |

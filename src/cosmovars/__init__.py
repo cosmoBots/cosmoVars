@@ -5,10 +5,10 @@ Library entry point. Typical use (from M1 on)::
     import cosmovars as cv
 
     store = cv.Store()
-    store.create_table("geom")
-    store.set("geom.width", "120[mm]")
-    store.set("geom.area", "width * 80[mm]")
-    store.value("geom.area")
+    geom = store.create_table("geom")  # TableView: names relative to the table
+    geom.set("width", "120[mm]", unit="mm")
+    geom.set("area", "width * 80[mm]", unit="mm**2")
+    store.value("geom.area")  # qualified names everywhere else
 
 The network service (``cosmovars.service``) and optional formats are not imported here.
 """
@@ -40,7 +40,7 @@ from cosmovars.errors import (
 )
 from cosmovars.model import Parameter, ParamType, Ref, ResolvedValue, Status, Table
 from cosmovars.mounts import Mount
-from cosmovars.overlay import CommitReport, Conflict, Diff, Session, Variant
+from cosmovars.overlay import CommitReport, Conflict, Diff, Session, TableView, Variant
 from cosmovars.semantics import Semantics, StoreHeader
 from cosmovars.store import Store
 
@@ -78,6 +78,7 @@ __all__ = [
     "StoreHeader",
     "StrictCommitError",
     "Table",
+    "TableView",
     "UnitError",
     "UnresolvedReferenceError",
     "UpstreamError",

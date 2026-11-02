@@ -33,7 +33,7 @@ def test_mount_is_pinned_and_read_only(host: Store, corp: Store) -> None:
     corp.set("mat.rho_al", "2800[kg/m**3]", unit="kg/m**3")
     assert host.value("t.m") == pytest.approx(2700)
     with pytest.raises(ModelError):
-        host.create_table("extra", namespace="corp")
+        host.create_table("corp.extra")
 
 
 @pytest.mark.req("REQ-STO-003")

@@ -53,7 +53,7 @@ def test_delete_leaves_dependents_in_error(store: Store) -> None:
 @pytest.mark.req("REQ-TAB-005")
 def test_namespaced_reference() -> None:
     s = Store()
-    s.create_table("geom", namespace="proy")
+    s.create_table("proy.geom")
     s.create_table("t")
     s.set("proy.geom.ancho", "3")
     s.set("t.doble", "proy.geom.ancho * 2")
@@ -64,8 +64,8 @@ def test_namespaced_reference() -> None:
 def test_relative_reference_resolves_namespace_first() -> None:
     s = Store()
     s.create_table("mat")
-    s.create_table("mat", namespace="ns")
-    s.create_table("geo", namespace="ns")
+    s.create_table("ns.mat")
+    s.create_table("ns.geo")
     s.set("mat.rho", "1")
     s.set("ns.mat.rho", "2")
     s.set("ns.geo.m", "mat.rho")
@@ -76,16 +76,16 @@ def test_relative_reference_resolves_namespace_first() -> None:
 def test_creating_a_table_retargets_relative_references_with_warning() -> None:
     s = Store()
     s.create_table("mat")
-    s.create_table("geo", namespace="ns")
+    s.create_table("ns.geo")
     s.set("mat.rho", "1")
     s.set("ns.geo.m", "mat.rho")
     assert s.value("ns.geo.m") == 1
-    s.create_table("mat", namespace="ns")
+    s.create_table("ns.mat")
     with pytest.warns(ReferenceRetargetedWarning):
         s.set("ns.mat.rho", "2")
     assert s.value("ns.geo.m") == 2
     with pytest.warns(ReferenceRetargetedWarning):
-        s.delete_table("mat", namespace="ns")
+        s.delete_table("ns.mat")
     assert s.value("ns.geo.m") == 1
 
 

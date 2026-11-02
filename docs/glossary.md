@@ -13,6 +13,7 @@
 | **Quantity** | Cantidad | Número + unidad, manipulado por el `UnitSystem`. |
 | **UnitSystem** | Sistema de unidades | Interfaz (puerto) que parsea, opera y convierte unidades. Implementación intercambiable (pint, propia…). |
 | **Table** | Tabla | Conjunto con nombre de parámetros. Unidad de organización, permisos y export. |
+| **TableView** | Vista de tabla | Acceso vivo a una tabla con nombres de parámetro relativos (`chasis.value("largo")`); delega en el store, sesión o variante. |
 | **Namespace** | Espacio de nombres | Agrupación de tablas de un único nivel (`ligero.chasis`). Dentro de un namespace, `tabla.param` se resuelve primero en el propio namespace y después en la raíz. |
 | **Store** | Almacén | Conjunto de tablas que comparten un grafo de dependencias y un historial. Equivale a una "base de datos" de cosmovars. Típicamente uno por proyecto raíz; puede haber varios. |
 | **Mount** (provisional) | Montaje | Otro store incorporado como namespace de solo lectura, fijado a una revisión (`corp@v3`), con posibles overrides locales (es un overlay). Ver ADR-0015. |

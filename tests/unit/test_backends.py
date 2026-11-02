@@ -50,7 +50,7 @@ def test_compare_and_swap_rejects_stale_head(kind: str, tmp_path: Path) -> None:
 @pytest.mark.parametrize("kind", PERSISTENT)
 def test_store_round_trip(kind: str, tmp_path: Path) -> None:
     s = open_store(kind, tmp_path)
-    s.create_table("geom", namespace="proy")
+    s.create_table("proy.geom")
     s.set("proy.geom.ancho", "120[mm]", unit="mm", tags={"geom"})
     reopened = open_store(kind, tmp_path)
     assert reopened.parameter("proy.geom.ancho") == s.parameter("proy.geom.ancho")
@@ -61,7 +61,7 @@ def test_store_round_trip(kind: str, tmp_path: Path) -> None:
 def test_json_layout_is_one_file_per_table(tmp_path: Path) -> None:
     s = open_store("jsonfile", tmp_path)
     s.create_table("a")
-    s.create_table("b", namespace="ns")
+    s.create_table("ns.b")
     root = tmp_path / "p.cvstore"
     files = sorted(p.relative_to(root).as_posix() for p in root.rglob("*.json"))
     assert files == ["store.json", "tables/a.json", "tables/ns/b.json"]

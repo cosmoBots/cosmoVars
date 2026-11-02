@@ -19,6 +19,17 @@ La spec usa indistintamente *constantes, parámetros, valores*. Necesitamos tér
   - **`Variant`**: persistente y con nombre (tabla/escenario de exploración).
   - Ambas se apoyan en un mecanismo común interno, el **`Overlay`** (copy-on-write sobre una revisión base). Ver ADR-0007.
 
+### Acceso a tablas: nombres cualificados y vistas (acordado 2026-11-02)
+- **Regla única**: un nombre es **relativo dentro de una tabla y cualificado en todo lo demás**, igual que en las expresiones.
+  - Parámetros: `tabla.param` / `ns.tabla.param`.
+  - Tablas: `tabla` / `ns.tabla`. `create_table`, `delete_table` y `rename_table` reciben el nombre cualificado (no hay argumento `namespace=`).
+- **`TableView`**: `store.table("chasis")` (o `"ligero.chasis"`) devuelve una vista **viva** de la tabla en su espacio (store, sesión o variante); `create_table` también la devuelve.
+  - Métodos con nombres relativos: `set`, `delete`, `rename`, `parameter`, `value`, `names()`.
+  - Cada método solo antepone `tabla.` y delega en el espacio: no duplica lógica ni guarda estado.
+  - Un nombre cualificado dentro de una vista es un error.
+- **Sin `vista["largo"]`**: sería ambiguo (¿definición o valor?). Se usan `parameter()` y `value()`, como en el store. Los valores por nombre cualificado siguen en el `Snapshot`.
+- Alternativas descartadas: solo nombres cualificados (repetitivo en scripts de una tabla); `store.table()` devolviendo el `Table` inmutable del modelo (no ayuda a escribir).
+
 ### Excepciones y avisos (acordado 2026-11-02)
 - **Una sola convención** (PEP 8, como la stdlib): toda excepción termina en `Error` y todo aviso en `Warning` (`UnresolvedReferenceError`, `FeatureNotInstalledError`, `ReferenceRetargetedWarning`). La comprueban ruff (`N818`) y `tests/unit/test_errors.py` (los avisos, que ruff no cubre).
 - Jerarquía con raíces `CosmovarsError` y `CosmovarsWarning`:
@@ -61,7 +72,7 @@ La spec usa indistintamente *constantes, parámetros, valores*. Necesitamos tér
 cosmotab, cosmoeq, cosmosheet, cosmopar, cosmoquant, cosmodim, cosmoform (libres en PyPI a 2026-11-02), cosmocalc (ocupado); cosmoval(s) descartado por proximidad a los "valis" de Valispace; `cosmoSys_*` reservado para el plugin Redmine (p.ej. `cosmoSys_Params`/`cosmoSys_Vars`).
 
 ## Consecuencias
-- API: `store.table("chasis")["largo"]`, `store.snapshot()["chasis.largo"]` (→ `ResolvedValue`), `store.value("chasis.largo")` (→ valor), `store.session()`, `store.variant("ligero")`.
+- API: `store.table("chasis").value("largo")` (vista con nombres relativos), `store.snapshot()["chasis.largo"]` (→ `ResolvedValue`), `store.value("chasis.largo")` (→ valor), `store.session()`, `store.variant("ligero")`.
 - Formatos de fichero usan las mismas claves (`parameters`, `definition`, `unit`, `locked`…).
 - El servicio expone `/sessions` y `/variants` como recursos distintos.
 
@@ -69,4 +80,5 @@ cosmotab, cosmoeq, cosmosheet, cosmopar, cosmoquant, cosmodim, cosmoform (libres
 - Ninguna.
 
 ## Historial de acuerdos
+- 2026-11-02: nombres relativos solo dentro de una `TableView`, cualificados en todo lo demás; operaciones de tabla con nombre cualificado.
 - 2026-11-02: excepciones con sufijo `Error` y avisos con sufijo `Warning`, sin excepciones a la regla; base `CommitError` para commits rechazados.

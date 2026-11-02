@@ -15,6 +15,7 @@ from typing import Any, Literal, Protocol
 from cosmovars._planned import planned
 from cosmovars.backends.base import Revision
 from cosmovars.engine import Snapshot
+from cosmovars.errors import ModelError
 from cosmovars.model import Parameter, ParamType
 
 #: Conflict policy of a commit, promote or mount update (REQ-OVL-008).
@@ -57,25 +58,34 @@ class CommitReport:
 
 
 class ParameterSpace:
-    """Read/write operations shared by the store, sessions and variants."""
+    """Read/write operations shared by the store, sessions and variants.
 
-    def create_table(
-        self, name: str, *, namespace: str | None = None, description: str = ""
-    ) -> None:
-        """Create a table (REQ-TAB-001/002)."""
+    Names are always qualified here: ``table.param`` / ``ns.table.param`` for parameters,
+    ``table`` / ``ns.table`` for tables. A :class:`TableView` offers the same operations
+    with names relative to one table (ADR-0002).
+    """
+
+    def create_table(self, name: str, *, description: str = "") -> TableView:
+        """Create the table ``name`` (``table`` or ``ns.table``) and return its view."""
         planned("M1", "create_table")
 
-    def delete_table(self, name: str, *, namespace: str | None = None) -> None:
+    def delete_table(self, name: str) -> None:
         """Delete a table (REQ-TAB-002)."""
         planned("M1", "delete_table")
 
-    def rename_table(self, name: str, new_name: str, *, namespace: str | None = None) -> None:
-        """Rename a table, rewriting every reference to it (REQ-TAB-002)."""
+    def rename_table(self, name: str, new_name: str) -> None:
+        """Rename a table within its namespace, rewriting every reference (REQ-TAB-002)."""
         planned("M1", "rename_table")
 
     def tables(self) -> list[str]:
         """Qualified names of all tables (REQ-TAB-004)."""
         planned("M1", "tables")
+
+    def table(self, name: str) -> TableView:
+        """Live view of an existing table, with names relative to it."""
+        if name not in self.tables():
+            raise ModelError(f"no table {name!r}")
+        return TableView(self, name)
 
     def set(
         self,
@@ -114,6 +124,76 @@ class ParameterSpace:
     def value(self, ref: str) -> Any:
         """Resolved value of ``ref``; raises the stored error if it is in error."""
         planned("M1", "value")
+
+
+class TableView:
+    """A table of a :class:`ParameterSpace`, addressed with relative parameter names.
+
+    Live, not a copy: every call delegates to the space (store, session or variant) with
+    the name qualified as ``<table>.<name>``. Holds no state besides the table name.
+    """
+
+    __slots__ = ("name", "space")
+
+    def __init__(self, space: ParameterSpace, name: str) -> None:
+        self.space = space
+        self.name = name  # qualified: "chasis" or "ligero.chasis"
+
+    def __repr__(self) -> str:
+        return f"<TableView {self.name}>"
+
+    def ref(self, name: str) -> str:
+        """Qualified reference of the parameter ``name`` of this table."""
+        if "." in name:
+            raise ModelError(f"{name!r} is not a parameter name relative to {self.name!r}")
+        return f"{self.name}.{name}"
+
+    def names(self) -> list[str]:
+        """Names of the parameters of the table."""
+        prefix = self.name + "."
+        return [
+            ref.removeprefix(prefix)
+            for ref in self.space.snapshot()
+            if ref.startswith(prefix) and "." not in ref.removeprefix(prefix)
+        ]
+
+    def set(
+        self,
+        name: str,
+        expression: str,
+        *,
+        type: ParamType | None = None,
+        unit: str | None = None,
+        description: str | None = None,
+        tags: Iterable[str] | None = None,
+        locked: bool | None = None,
+    ) -> None:
+        """Create or update a parameter; see :meth:`ParameterSpace.set`."""
+        self.space.set(
+            self.ref(name),
+            expression,
+            type=type,
+            unit=unit,
+            description=description,
+            tags=tags,
+            locked=locked,
+        )
+
+    def delete(self, name: str) -> None:
+        """Delete a parameter; see :meth:`ParameterSpace.delete`."""
+        self.space.delete(self.ref(name))
+
+    def rename(self, name: str, new_name: str) -> None:
+        """Rename a parameter; see :meth:`ParameterSpace.rename`."""
+        self.space.rename(self.ref(name), new_name)
+
+    def parameter(self, name: str) -> Parameter:
+        """Definition of a parameter."""
+        return self.space.parameter(self.ref(name))
+
+    def value(self, name: str) -> Any:
+        """Resolved value; see :meth:`ParameterSpace.value`."""
+        return self.space.value(self.ref(name))
 
 
 class CommitTarget(Protocol):
