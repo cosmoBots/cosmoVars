@@ -23,7 +23,7 @@ with store.session() as s:  # edición aislada
 
 - [Análisis de la spec](docs/analysis/spec-analysis.md) · [Requisitos](docs/requirements.md) · [Glosario](docs/glossary.md)
 - [Arquitectura](docs/architecture.md) · [ADRs](docs/adr/README.md) · [Compromisos](docs/tradeoffs.md)
-- [Roadmap](docs/roadmap.md) · [Tests](docs/testing.md) · [Desarrollo](docs/development.md) · [Contribuir](CONTRIBUTING.md)
+- [Estado actual](docs/status.md) · [Roadmap](docs/roadmap.md) · [Contexto IA](CLAUDE.md) · [Tests](docs/testing.md) · [Desarrollo](docs/development.md) · [Contribuir](CONTRIBUTING.md)
 
 ## Instalación (desarrollo)
 ```bash
