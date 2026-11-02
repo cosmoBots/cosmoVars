@@ -19,6 +19,13 @@ La spec usa indistintamente *constantes, parámetros, valores*. Necesitamos tér
   - **`Variant`**: persistente y con nombre (tabla/escenario de exploración).
   - Ambas se apoyan en un mecanismo común interno, el **`Overlay`** (copy-on-write sobre una revisión base). Ver ADR-0007.
 
+### Tipos de dato: sin `Fraction`, `Decimal` ni `complex` (acordado 2026-11-02)
+`ParamType` se mantiene en `float`, `int`, `str`, `bool`:
+- `Fraction`: la exactitud se pierde en cuanto interviene una función o un factor de conversión de unidades, y cambiaría la semántica de `a / b` entre enteros.
+- `Decimal`: no se mezcla con `float` y tiene un contexto de precisión global que comprometería la reproducibilidad; los backends de unidades apenas lo soportan.
+- `complex`: rompe comparaciones y `min`/`max`, requiere `cmath` y no tiene representación en JSON. Queda como posible evolución si aparecen casos eléctricos (backlog).
+Tolerancia e incertidumbre no son tipos sino campos del parámetro (ADR-0017).
+
 ### Acceso a tablas: nombres cualificados y vistas (acordado 2026-11-02)
 - **Regla única**: un nombre es **relativo dentro de una tabla y cualificado en todo lo demás**, igual que en las expresiones.
   - Parámetros: `tabla.param` / `ns.tabla.param`.
@@ -80,5 +87,6 @@ cosmotab, cosmoeq, cosmosheet, cosmopar, cosmoquant, cosmodim, cosmoform (libres
 - Ninguna.
 
 ## Historial de acuerdos
+- 2026-11-02: sin tipos `Fraction`, `Decimal` ni `complex`; `complex` al backlog.
 - 2026-11-02: nombres relativos solo dentro de una `TableView`, cualificados en todo lo demás; operaciones de tabla con nombre cualificado.
 - 2026-11-02: excepciones con sufijo `Error` y avisos con sufijo `Warning`, sin excepciones a la regla; base `CommitError` para commits rechazados.

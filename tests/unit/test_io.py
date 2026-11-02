@@ -20,7 +20,17 @@ pytestmark = pytest.mark.milestone("M2")
 def sample() -> Store:
     s = Store()
     s.create_table("geom")
-    s.set("geom.ancho", "120[mm]", unit="mm", description="ancho", tags={"geom"})
+    s.set(
+        "geom.ancho",
+        "120[mm]",
+        unit="mm",
+        description="ancho",
+        tags={"geom"},
+        tolerance=("0.2[mm]", "-0.1[mm]"),
+        uncertainty="0.05[mm]",
+        min="0[mm]",
+        max="150[mm]",
+    )
     s.set("geom.alto", "ancho * 2", unit="mm")
     s.set("geom.nombre", '"panel"', type=ParamType.STR)
     return s
@@ -30,7 +40,7 @@ def definitions(store: Store) -> dict[str, Any]:
     return {n: store.parameter(f"geom.{n}") for n in ("ancho", "alto", "nombre")}
 
 
-@pytest.mark.req("REQ-IO-003", "REQ-IO-001")
+@pytest.mark.req("REQ-IO-003", "REQ-IO-001", "REQ-IO-014")
 @pytest.mark.parametrize("suffix", [".json", ".csv"])
 def test_definitions_round_trip(sample: Store, tmp_path: Path, suffix: str) -> None:
     path = tmp_path / f"geom{suffix}"
@@ -47,6 +57,19 @@ def test_csv_values_export(sample: Store, tmp_path: Path) -> None:
     rows = {r["name"]: r for r in csv.DictReader(path.open(encoding="utf-8"))}
     assert float(rows["alto"]["value"]) == pytest.approx(240)
     assert rows["alto"]["unit"] == "mm"
+
+
+@pytest.mark.req("REQ-IO-014")
+def test_csv_values_include_tolerances_bounds_and_warnings(sample: Store, tmp_path: Path) -> None:
+    sample.set("geom.alto", "ancho * 2", unit="mm", max="200[mm]")  # 240 > 200: warning
+    path = tmp_path / "geom.csv"
+    cvio.export(sample, path, mode="values")
+    rows = {r["name"]: r for r in csv.DictReader(path.open(encoding="utf-8"))}
+    ancho = rows["ancho"]
+    assert (float(ancho["tol_upper"]), float(ancho["tol_lower"])) == pytest.approx((0.2, -0.1))
+    assert float(ancho["uncertainty"]) == pytest.approx(0.05)
+    assert (float(ancho["min"]), float(ancho["max"])) == pytest.approx((0, 150))
+    assert "out_of_bounds" in rows["alto"]["warnings"]
 
 
 @pytest.mark.req("REQ-IO-005")

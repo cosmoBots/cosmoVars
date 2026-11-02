@@ -38,7 +38,16 @@ from cosmovars.errors import (
     UnresolvedReferenceError,
     UpstreamError,
 )
-from cosmovars.model import Parameter, ParamType, Ref, ResolvedValue, Status, Table
+from cosmovars.model import (
+    Parameter,
+    ParamType,
+    Ref,
+    ResolvedValue,
+    Status,
+    Table,
+    ValueWarning,
+    WarningCode,
+)
 from cosmovars.mounts import Mount
 from cosmovars.overlay import CommitReport, Conflict, Diff, Session, TableView, Variant
 from cosmovars.semantics import Semantics, StoreHeader
@@ -82,6 +91,8 @@ __all__ = [
     "UnitError",
     "UnresolvedReferenceError",
     "UpstreamError",
+    "ValueWarning",
     "Variant",
+    "WarningCode",
     "__version__",
 ]

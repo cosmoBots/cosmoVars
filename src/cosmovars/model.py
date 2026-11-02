@@ -33,6 +33,27 @@ class Status(enum.StrEnum):
     ERROR = "error"
 
 
+class WarningCode(enum.StrEnum):
+    """Kinds of warnings attached to a resolved value (ADR-0017)."""
+
+    OUT_OF_BOUNDS = "out_of_bounds"
+    TOLERANCE_OUT_OF_BOUNDS = "tolerance_out_of_bounds"
+    TOLERANCE_TIGHTER_THAN_INPUTS = "tolerance_tighter_than_inputs"
+    UNCERTAINTY_LOWER_THAN_INPUTS = "uncertainty_lower_than_inputs"
+
+
+#: Tolerance as written by users: one expression (symmetric) or ``(upper, lower)``.
+ToleranceSpec = str | tuple[str, str]
+
+
+def tolerance_pair(spec: ToleranceSpec) -> tuple[str, str]:
+    """Signed ``(upper, lower)`` deviations; ``"d"`` is shorthand for ``("d", "-(d)")``."""
+    if isinstance(spec, str):
+        return (spec, f"-({spec})")
+    upper, lower = spec
+    return (upper, lower)
+
+
 @dataclass(frozen=True, slots=True, order=True)
 class Ref:
     """Fully qualified reference to a parameter: ``[namespace.]table.name``."""
@@ -60,6 +81,10 @@ class Parameter:
     A *literal* is just an expression without references (``"1200[mm]"``); a *constant*
     is a parameter with ``locked=True``. ``unit`` is the declared unit the result is
     converted to.
+
+    ``tolerance`` (signed upper/lower deviations), ``uncertainty`` (1 sigma) and
+    ``min``/``max`` are optional expressions that may use the parameter's own nominal.
+    They are stored and checked, never propagated (ADR-0017).
     """
 
     name: str
@@ -69,6 +94,10 @@ class Parameter:
     description: str = ""
     tags: frozenset[str] = frozenset()
     locked: bool = False
+    tolerance: tuple[str, str] | None = None
+    uncertainty: str | None = None
+    min: str | None = None
+    max: str | None = None
     meta: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -85,6 +114,19 @@ class ResolvedValue:
     error: Exception | None = None
     depends_on: frozenset[Ref] = frozenset()
     origin: str | None = None  # provenance for mounted values, e.g. "corp@v3" (REQ-STO-007)
+    tolerance: tuple[Any, Any] | None = None  # resolved (upper, lower) deviations
+    uncertainty: Any = None
+    min: Any = None
+    max: Any = None
+    warnings: tuple[ValueWarning, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ValueWarning:
+    """A non-blocking finding about a resolved value; the value stays usable."""
+
+    code: WarningCode
+    message: str
 
 
 @dataclass(frozen=True, slots=True)

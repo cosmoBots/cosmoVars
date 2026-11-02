@@ -16,7 +16,7 @@ from cosmovars._planned import planned
 from cosmovars.backends.base import Revision
 from cosmovars.engine import Snapshot
 from cosmovars.errors import ModelError
-from cosmovars.model import Parameter, ParamType
+from cosmovars.model import Parameter, ParamType, ToleranceSpec
 
 #: Conflict policy of a commit, promote or mount update (REQ-OVL-008).
 OnConflict = Literal["fail", "ours", "theirs"]
@@ -97,8 +97,16 @@ class ParameterSpace:
         description: str | None = None,
         tags: Iterable[str] | None = None,
         locked: bool | None = None,
+        tolerance: ToleranceSpec | None = None,
+        uncertainty: str | None = None,
+        min: str | None = None,
+        max: str | None = None,
     ) -> None:
-        """Create or update the parameter ``ref`` (``table.name`` / ``ns.table.name``)."""
+        """Create or update the parameter ``ref`` (``table.name`` / ``ns.table.name``).
+
+        ``None`` keeps the current value of a field. ``tolerance`` is one expression
+        (symmetric) or signed ``(upper, lower)`` deviations (ADR-0017).
+        """
         planned("M1", "set")
 
     def delete(self, ref: str) -> None:
@@ -167,6 +175,10 @@ class TableView:
         description: str | None = None,
         tags: Iterable[str] | None = None,
         locked: bool | None = None,
+        tolerance: ToleranceSpec | None = None,
+        uncertainty: str | None = None,
+        min: str | None = None,
+        max: str | None = None,
     ) -> None:
         """Create or update a parameter; see :meth:`ParameterSpace.set`."""
         self.space.set(
@@ -177,6 +189,10 @@ class TableView:
             description=description,
             tags=tags,
             locked=locked,
+            tolerance=tolerance,
+            uncertainty=uncertainty,
+            min=min,
+            max=max,
         )
 
     def delete(self, name: str) -> None:

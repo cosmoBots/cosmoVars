@@ -21,6 +21,11 @@
 | REQ-PAR-006 | Un parámetro puede marcarse como `locked` (constante): no editable salvo desbloqueo explícito. | SHOULD | M1 | test | Análisis 3.1 |
 | REQ-PAR-007 | El valor evaluado se almacena separado de la definición e incluye valor, unidad, estado (`ok`/`error`) y mensaje de error. | MUST | M1 | test | Features |
 | REQ-PAR-008 | El valor resultante se convierte al tipo y unidad declarados; incompatibilidad → estado `error`. | MUST | M1 | test | Análisis 3.3 |
+| REQ-PAR-009 | Un parámetro numérico puede declarar una tolerancia como desviaciones con signo (superior, inferior), con forma abreviada simétrica. | SHOULD | M1 | test | ADR-0017 |
+| REQ-PAR-010 | Un parámetro numérico puede declarar una incertidumbre típica (1σ). | SHOULD | M1 | test | ADR-0017 |
+| REQ-PAR-011 | Un parámetro numérico puede declarar límites `min`/`max`. | SHOULD | M1 | test | ADR-0017 |
+| REQ-PAR-012 | Tolerancia, incertidumbre y límites son expresiones con unidad compatible, pueden referenciar otros parámetros y el nominal del propio parámetro, y no se propagan a los dependientes. | SHOULD | M1 | test | ADR-0017 |
+| REQ-PAR-013 | Un nominal o rango de tolerancia fuera de límites, o una tolerancia/incertidumbre más estrecha que la inducida por sus entradas directas, produce un aviso en el valor resuelto sin marcarlo como error. | SHOULD | M1 | test | ADR-0017 |
 
 ## Expresiones (EXP)
 
@@ -67,6 +72,7 @@
 | REQ-DEP-008 | Se puede consultar el grafo: dependencias y dependientes de un parámetro. | SHOULD | M1 | test | Features |
 | REQ-DEP-009 | El commit aplica una política `strict`: por defecto (`"cycles"`) rechaza ciclos nuevos y permite otros errores nuevos con aviso; `True` rechaza cualquier error nuevo; `False` permite todo con aviso. | MUST | M3 | test | ADR-0005 |
 | REQ-DEP-010 | Las referencias relativas afectadas se recalculan al crear o borrar tablas. | SHOULD | M1 | test | ADR-0005, ADR-0010 |
+| REQ-DEP-011 | Los campos de un parámetro (tolerancia, incertidumbre, límites) son nodos del grafo; su autorreferencia al nominal no es un ciclo. | SHOULD | M1 | test | ADR-0017 |
 
 ## Tablas (TAB)
 
@@ -155,6 +161,7 @@
 | REQ-IO-011 | Se exporta/importa ODS (LibreOffice) sin dependencias externas, en modos *definiciones* y *valores*, con la expresión como texto y nunca fórmulas nativas; se leen correctamente ficheros guardados por LibreOffice. | MUST | M2 | test | Integración cosmoSys, ADR-0009 |
 | REQ-IO-012 | Las hojas exportadas (ODS/XLSX) incluyen un manifiesto (formato, `store_id`, head base, semántica, id de export) y la definición base de cada fila. | SHOULD | M2 | test | ADR-0009 |
 | REQ-IO-013 | Importar una hoja con manifiesto aplica solo las filas cambiadas respecto a la base, como una sesión con detección de conflictos a tres bandas (base/actual/propuesto) y política `on_conflict`; se rechaza si el `store_id` no coincide. | SHOULD | M3 | test | ADR-0007, ADR-0009 |
+| REQ-IO-014 | Los formatos de import/export incluyen tolerancia, incertidumbre, límites y avisos. | SHOULD | M2 | test | ADR-0017 |
 
 ## Servicio (SVC)
 

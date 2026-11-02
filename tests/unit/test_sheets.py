@@ -31,7 +31,17 @@ FIXTURES = ROOT / "tests" / "fixtures"
 def sample() -> Store:
     s = Store()
     s.create_table("geom")
-    s.set("geom.ancho", "120[mm]", unit="mm", description="ancho", tags={"geom"})
+    s.set(
+        "geom.ancho",
+        "120[mm]",
+        unit="mm",
+        description="ancho",
+        tags={"geom"},
+        tolerance=("0.2[mm]", "-0.1[mm]"),
+        uncertainty="0.05[mm]",
+        min="0[mm]",
+        max="150[mm]",
+    )
     s.set("geom.alto", "ancho * 2", unit="mm")
     s.set("geom.nombre", '"panel"', type=ParamType.STR)
     return s

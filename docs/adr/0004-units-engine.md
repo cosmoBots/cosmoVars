@@ -28,6 +28,8 @@ Los parámetros numéricos tienen unidad y las operaciones convierten implícita
 | Extensibilidad (unidades propias, sistemas) | Medio |
 | Constantes físicas incluidas (g₀, c, h…), ya que no se definen en tablas (ADR-0002) | Medio |
 | Coste de mantenimiento | Alto |
+| Soporte de incertidumbre (p.ej. pint + `uncertainties`) — no decisivo: cosmovars no propaga tolerancias ni incertidumbres (ADR-0017) | Bajo |
+| Unidades de los campos `tolerance`/`uncertainty`/`min`/`max`: mismas conversiones que el nominal | Alto |
 
 ## Alternativas consideradas
 ### A. pint

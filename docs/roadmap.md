@@ -18,6 +18,7 @@
 - Unidades integradas en expresiones.
 - Grafo de dependencias, ciclos, evaluación completa e incremental, errores como valores.
 - Snapshots inmutables.
+- Tolerancia, incertidumbre y límites como campos-expresión, avisos en el valor resuelto (ADR-0017).
 - Presupuestos de rendimiento (REQ-NFR-006/007).
 
 **Salida**: se puede definir una tabla en Python, evaluarla y leer valores con unidades.
@@ -58,8 +59,10 @@
 - Soporte pyodide verificado en CI.
 - Job informativo de CI con Python free-threaded (arquitectura ya preparada, ADR-0006).
 - Notificaciones de cambio (SSE / webhooks).
+- Tipo `complex` si aparecen casos eléctricos (ADR-0002).
+- `strict` con `"bounds"` para bloquear commits fuera de límites (ADR-0017).
+- Librería de presupuestos (error, masa, óptico) sobre cosmovars, que use tolerancias e incertidumbres (ADR-0017).
 - Namespaces jerárquicos (si aparece la necesidad; v1 usa un único nivel).
-- Rangos válidos, tolerancias y validaciones por parámetro.
 - Tipos compuestos (vectores/arrays).
 - **Representación legible de expresiones (LaTeX, Unicode, MathML)**: idea del autor registrada el 2026-11-02, pendiente de discutir; ver [estudio](studies/expression-rendering.md) (REQ-EXP-012).
 - Entry points para formatos de terceros.

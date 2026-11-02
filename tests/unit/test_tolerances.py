@@ -1,0 +1,150 @@
+"""Tolerances, uncertainty and bounds: stored and checked, never propagated (ADR-0017)."""
+
+from __future__ import annotations
+
+import pytest
+
+from cosmovars import (
+    ModelError,
+    Parameter,
+    ParamType,
+    Status,
+    Store,
+    UnresolvedReferenceError,
+    WarningCode,
+)
+from cosmovars.model import tolerance_pair
+
+pytestmark = pytest.mark.milestone("M1")
+
+
+def codes(store: Store, ref: str) -> set[WarningCode]:
+    return {w.code for w in store.snapshot()[ref].warnings}
+
+
+@pytest.fixture
+def geom() -> Store:
+    s = Store()
+    s.create_table("geom")
+    s.create_table("req")
+    return s
+
+
+@pytest.mark.milestone("M0")
+@pytest.mark.req("REQ-PAR-009")
+def test_symmetric_tolerance_shorthand() -> None:
+    assert tolerance_pair("0.2[mm]") == ("0.2[mm]", "-(0.2[mm])")
+    assert tolerance_pair(("-0.007[mm]", "-0.020[mm]")) == ("-0.007[mm]", "-0.020[mm]")
+
+
+@pytest.mark.req("REQ-PAR-009")
+def test_signed_deviations_allow_iso_fits(geom: Store) -> None:
+    geom.set("geom.eje", "20[mm]", unit="mm", tolerance=("-0.007[mm]", "-0.020[mm]"))
+    assert geom.parameter("geom.eje").tolerance == ("-0.007[mm]", "-0.020[mm]")
+    assert geom.snapshot()["geom.eje"].tolerance == pytest.approx((-0.007, -0.020))
+
+
+@pytest.mark.req("REQ-PAR-009", "REQ-PAR-012")
+def test_tolerance_is_converted_to_the_declared_unit(geom: Store) -> None:
+    geom.set("geom.ancho", "120[mm]", unit="mm", tolerance="0.02[cm]")
+    assert geom.snapshot()["geom.ancho"].tolerance == pytest.approx((0.2, -0.2))
+
+
+@pytest.mark.req("REQ-PAR-010")
+def test_uncertainty_is_a_standard_deviation(geom: Store) -> None:
+    geom.set("geom.ancho", "120[mm]", unit="mm", uncertainty="0.05[mm]")
+    assert geom.snapshot()["geom.ancho"].uncertainty == pytest.approx(0.05)
+
+
+@pytest.mark.req("REQ-PAR-011", "REQ-PAR-012")
+def test_bounds_can_come_from_another_table(geom: Store) -> None:
+    geom.set("req.ancho_max", "150[mm]", unit="mm")
+    geom.set("geom.ancho", "120[mm]", unit="mm", min="0[mm]", max="req.ancho_max")
+    assert geom.snapshot()["geom.ancho"].max == pytest.approx(150)
+    geom.set("req.ancho_max", "100[mm]", unit="mm")
+    assert WarningCode.OUT_OF_BOUNDS in codes(geom, "geom.ancho")
+
+
+@pytest.mark.req("REQ-PAR-012", "REQ-DEP-011")
+def test_relative_tolerance_follows_the_nominal(geom: Store) -> None:
+    geom.set("geom.r", "1000[ohm]", unit="ohm", tolerance="0.05 * r")  # ±5 %
+    assert geom.snapshot()["geom.r"].status is Status.OK  # self-reference is not a cycle
+    assert geom.snapshot()["geom.r"].tolerance == pytest.approx((50, -50))
+    geom.set("geom.r", "2000[ohm]")
+    assert geom.snapshot()["geom.r"].tolerance == pytest.approx((100, -100))
+
+
+@pytest.mark.req("REQ-PAR-012")
+def test_fields_are_not_propagated(geom: Store) -> None:
+    geom.set("geom.a", "10[mm]", unit="mm", tolerance="0.1[mm]", uncertainty="0.1[mm]")
+    geom.set("geom.b", "a * 2", unit="mm")
+    result = geom.snapshot()["geom.b"]
+    assert (result.tolerance, result.uncertainty, result.warnings) == (None, None, ())
+
+
+@pytest.mark.req("REQ-PAR-012")
+def test_broken_field_puts_the_parameter_in_error(geom: Store) -> None:
+    geom.set("geom.a", "10[mm]", unit="mm", tolerance="1[s]")
+    assert geom.snapshot()["geom.a"].status is Status.ERROR
+    geom.set("geom.b", "10[mm]", unit="mm", max="req.missing")
+    error = geom.snapshot()["geom.b"].error
+    assert isinstance(error, UnresolvedReferenceError)
+    assert "max" in str(error)
+
+
+@pytest.mark.req("REQ-PAR-009", "REQ-PAR-010", "REQ-PAR-011")
+@pytest.mark.parametrize("type_", [ParamType.STR, ParamType.BOOL])
+def test_fields_only_for_numeric_parameters(type_: ParamType) -> None:
+    with pytest.raises(ModelError):
+        Parameter("p", '"x"', type=type_, tolerance=("1", "-1"))
+
+
+@pytest.mark.req("REQ-PAR-013")
+def test_bounds_violation_is_a_warning_not_an_error(geom: Store) -> None:
+    geom.set("geom.a", "12[mm]", unit="mm", max="10[mm]")
+    result = geom.snapshot()["geom.a"]
+    assert result.status is Status.OK
+    assert result.value == pytest.approx(12)
+    assert codes(geom, "geom.a") == {WarningCode.OUT_OF_BOUNDS}
+
+
+@pytest.mark.req("REQ-PAR-013")
+def test_tolerance_range_outside_bounds(geom: Store) -> None:
+    geom.set("geom.a", "9.9[mm]", unit="mm", tolerance="0.2[mm]", max="10[mm]")
+    assert codes(geom, "geom.a") == {WarningCode.TOLERANCE_OUT_OF_BOUNDS}
+
+
+@pytest.mark.req("REQ-PAR-013")
+@pytest.mark.parametrize(("declared", "warned"), [("0.1[mm]", True), ("0.3[mm]", False)])
+def test_tolerance_tighter_than_inputs(geom: Store, declared: str, warned: bool) -> None:
+    geom.set("geom.a", "10[mm]", unit="mm", tolerance="0.1[mm]")
+    geom.set("geom.b", "10[mm]", unit="mm", tolerance="0.1[mm]")
+    geom.set("geom.c", "a + b", unit="mm", tolerance=declared)  # worst case induces ±0.2
+    assert (WarningCode.TOLERANCE_TIGHTER_THAN_INPUTS in codes(geom, "geom.c")) is warned
+
+
+@pytest.mark.req("REQ-PAR-013")
+@pytest.mark.parametrize(("declared", "warned"), [("0.1[mm]", True), ("0.2[mm]", False)])
+def test_uncertainty_lower_than_inputs(geom: Store, declared: str, warned: bool) -> None:
+    geom.set("geom.a", "10[mm]", unit="mm", uncertainty="0.1[mm]")
+    geom.set("geom.b", "10[mm]", unit="mm", uncertainty="0.1[mm]")
+    geom.set("geom.c", "a + b", unit="mm", uncertainty=declared)  # RSS induces 0.141
+    assert (WarningCode.UNCERTAINTY_LOWER_THAN_INPUTS in codes(geom, "geom.c")) is warned
+
+
+@pytest.mark.req("REQ-PAR-013")
+def test_no_warning_without_declared_tolerance(geom: Store) -> None:
+    geom.set("geom.a", "10[mm]", unit="mm", tolerance="0.1[mm]")
+    geom.set("geom.c", "a * 2", unit="mm")
+    assert codes(geom, "geom.c") == set()
+
+
+@pytest.mark.req("REQ-TAB-003", "REQ-DEP-011")
+def test_rename_rewrites_field_expressions(geom: Store) -> None:
+    geom.set("req.ancho_max", "150[mm]", unit="mm")
+    geom.set("geom.ancho", "120[mm]", unit="mm", max="req.ancho_max", tolerance="0.01 * ancho")
+    geom.rename("req.ancho_max", "limite")
+    geom.rename("geom.ancho", "width")
+    param = geom.parameter("geom.width")
+    assert param.max == "req.limite"
+    assert param.tolerance == ("0.01 * width", "-(0.01 * width)")

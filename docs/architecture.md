@@ -97,6 +97,10 @@ classDiagram
     description: str
     tags: frozenset~str~
     locked: bool
+    tolerance: (str, str)|None
+    uncertainty: str|None
+    min: str|None
+    max: str|None
     meta: dict
   }
   class ResolvedValue {
@@ -105,6 +109,11 @@ classDiagram
     status: ok|error
     error: EvalError|None
     depends_on: frozenset~Ref~
+    tolerance: (float, float)|None
+    uncertainty: float|None
+    min: float|None
+    max: float|None
+    warnings: tuple~ValueWarning~
   }
   class Snapshot {
     revision: RevisionId
@@ -117,6 +126,7 @@ classDiagram
 
 - `Ref` = `(namespace | None, table, name)`; textualmente `table.name` o `ns.table.name`. Namespaces de un único nivel con resolución relativa (namespace propio → raíz), ADR-0010. `const` es un nombre de tabla reservado en la raíz (constantes físicas de la librería).
 - `expression` es siempre texto del lenguaje de expresiones; un literal es una expresión sin referencias (`1200[mm]`). `unit` es la unidad declarada, a la que se convierte el resultado.
+- `tolerance` (desviaciones con signo), `uncertainty` (1σ) y `min`/`max` son expresiones opcionales que pueden usar el nominal del propio parámetro; no se propagan. Las violaciones son avisos (`warnings`), no errores (ADR-0017).
 - Las **definiciones** (`Parameter`) y los **valores** (`ResolvedValue` en un `Snapshot`) viven separados (ADR-0006). Los objetos del modelo son inmutables (`dataclass(frozen=True)`); editar = crear una versión nueva.
 
 ## 4. Lenguaje de expresiones

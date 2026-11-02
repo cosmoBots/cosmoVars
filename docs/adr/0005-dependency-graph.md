@@ -12,6 +12,7 @@ Los parámetros forman un grafo de dependencias que puede cruzar tablas y namesp
 - Grafo **global del store**: nodos = `Ref(namespace, table, name)` (incluye namespaces montados, ADR-0015); aristas = referencias extraídas del AST sin evaluar.
 - Índices directo (`depends_on`) e inverso (`dependents`) mantenidos incrementalmente al cambiar una definición.
 - **Resolución relativa** (ADR-0010): una arista `tabla.param` desde un namespace depende de qué tablas existen. Al crear o borrar una tabla se recalculan solo las referencias relativas potencialmente afectadas; si alguna cambia de destino se emite el aviso de cambio de destino.
+- **Nodos por campo** (ADR-0017): además del nominal, cada campo declarado (`tolerance`, `uncertainty`, `min`, `max`) es un nodo (`ancho#max`). Un campo puede depender del nominal de su propio parámetro (tolerancias relativas); el nominal nunca depende de sus campos, por lo que no hay ciclo.
 - Referencias a parámetros inexistentes: el nodo queda en error (`UnresolvedReferenceError`) y se mantiene una arista "pendiente" que se resuelve si el parámetro se crea después.
 
 ### Evaluación
@@ -58,4 +59,5 @@ Las escrituras directas sin sesión siguen la misma política. "Nuevo" = no pres
 - La reescritura de referencias necesita conservar texto original y posiciones de los nodos del AST.
 
 ## Historial de acuerdos
+- 2026-11-02: nodos por campo para tolerancia, incertidumbre y límites (ADR-0017).
 - 2026-11-02: política `strict` con `"cycles"` por defecto; `rename()` con reescritura automática; `delete()` con dependientes en error; recálculo de referencias relativas al crear/borrar tablas.
