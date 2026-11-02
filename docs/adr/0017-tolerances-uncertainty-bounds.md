@@ -1,6 +1,6 @@
 # ADR-0017: Tolerancias, incertidumbre y límites
 
-- **Estado**: Accepted (2026-11-02); representación de la tolerancia pendiente de confirmar (ver Preguntas abiertas)
+- **Estado**: Accepted (2026-11-02)
 - **Fecha**: 2026-11-02
 - **Requisitos relacionados**: REQ-PAR-009…013, REQ-DEP-011, REQ-IO-014
 
@@ -77,7 +77,8 @@ JSON, CSV, ODS/XLSX y la API incluyen `tol_upper`, `tol_lower`, `uncertainty`, `
 - Las expresiones de campos amplían el grafo, pero con el mismo mecanismo que los valores.
 
 ## Preguntas abiertas
-- Confirmar la representación con desviaciones con signo (superior, inferior) y la forma abreviada simétrica, frente a magnitudes positivas (+/−) que no admiten ajustes ISO con ambas desviaciones del mismo lado.
+- Ninguna.
 
 ## Historial de acuerdos
 - 2026-11-02: campos de tolerancia, incertidumbre y límites en el parámetro, como expresiones; sin propagación; autorreferencia al nominal para valores relativos; incertidumbre solo típica; límites como aviso por defecto; aviso si lo declarado es más estrecho que lo inducido por las entradas.
+- 2026-11-02: tolerancia como desviaciones con signo (superior, inferior), estilo ISO 286, con forma abreviada simétrica; descartadas las magnitudes positivas +/−. Un campo que no se puede evaluar deja el parámetro en error.

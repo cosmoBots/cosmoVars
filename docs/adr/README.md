@@ -20,7 +20,7 @@ Formato basado en MADR ([plantilla](0000-template.md)). Cada ADR nace en estado 
 | [0014](0014-optional-features.md) | Features opcionales como extras | **Accepted** (2026-11-02) |
 | [0015](0015-store-scope-and-mounts.md) | Ámbito de stores y montajes | **Accepted** (2026-11-02), nombre provisional |
 | [0016](0016-format-and-semantics-versioning.md) | Versionado de formato y semántica | **Accepted** (2026-11-02) |
-| [0017](0017-tolerances-uncertainty-bounds.md) | Tolerancias, incertidumbre y límites | **Accepted** (2026-11-02), representación de la tolerancia por confirmar |
+| [0017](0017-tolerances-uncertainty-bounds.md) | Tolerancias, incertidumbre y límites | **Accepted** (2026-11-02) |
 
 ## Proceso
 1. Nuevo ADR: copiar la plantilla con el siguiente número, estado `Proposed`.
