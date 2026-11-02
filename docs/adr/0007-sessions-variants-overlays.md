@@ -1,0 +1,114 @@
+# ADR-0007: Sesiones, variantes, overlays copy-on-write y commit
+
+- **Estado**: Accepted (2026-11-02); detalles de `materialize()` aplazados a M4
+- **Fecha**: 2026-11-02
+- **Requisitos relacionados**: REQ-OVL-001…014, REQ-CON-003
+
+## Contexto
+La spec pide: (a) que un usuario pueda editar, evaluar e iterar sin penalizar a otros, quizá con tablas temporales por sesión y commit; (b) tablas de exploración que referencian a otra tabla y solo guardan lo nuevo o modificado (overlay / copy-on-write). La spec pide explícitamente iterar este concepto antes de diseñar.
+
+## Decisión
+Dos conceptos explícitos en la API pública — **`Session`** y **`Variant`** — implementados sobre un mecanismo común interno, el **`Overlay`**.
+
+### Overlay (mecanismo común)
+- Tiene una **revisión base** y un conjunto de cambios (`set`, `delete`, `create table`…) respecto a esa base.
+- La lectura resuelve primero en el overlay y, si no, en la base (copy-on-write transparente).
+- Mantiene su propio grafo y snapshot derivados (evaluación incremental sobre el snapshot de la base).
+- Operaciones comunes: `set/delete/...`, `evaluate`, `diff()` (definiciones y valores vs base).
+- Granularidad: parámetro (no tabla completa).
+
+### Session
+- **Opcional**: un script puede escribir directamente en el store (cada escritura es un commit implícito, sin conflictos posibles). Las sesiones son para aislamiento y multiusuario.
+- Efímera. En librería: context manager (`with store.session() as s:`); salir sin commit equivale a `discard()`. En servicio: TTL por inactividad configurable (p.ej. 8 h) y la sesión pertenece al token que la crea.
+- Puede crear y borrar tablas, no solo parámetros.
+- `commit(message, on_conflict=...)`, `discard()`, `save_as_variant(name)`.
+- **Commit optimista**: si `base == head`, se aplica; si `head` avanzó, se comprueba si los parámetros tocados fueron modificados en `(base, head]`. Sin solapamiento → rebase automático y commit; con solapamiento → se aplica la política `on_conflict`.
+
+### Dos capas: núcleo determinista e interacción fuera del núcleo
+Acordado el 2026-11-02:
+
+- **Núcleo (librería)**: solo operaciones **deterministas**, nunca un ciclo de revisión. Un script no debe depender de una intervención humana.
+  - `on_conflict="fail"` (por defecto): lanza `ConflictError` con la lista de conflictos; el script decide.
+  - `on_conflict="ours"` (gana la sesión) / `"theirs"` (gana la base).
+  - Rebase automático cuando no hay solapamiento.
+  - Primitivas para construir la interacción en otras capas: `diff()`, `conflicts()`, `apply(resolution)`.
+  - El commit devuelve un **informe** (valores que cambiaron respecto a lo que la sesión veía, efectos del rebase); consultarlo es opcional. Opción `strict=True` para rechazar el commit si algún valor acaba en error.
+- **Interacción (API, UI, CLI)**: revisión y resolución conflicto a conflicto, construida sobre las primitivas.
+  - API: `GET /sessions/{s}/conflicts`, `POST /sessions/{s}/commit?on_conflict=…`, `POST /variants/{v}/promote`.
+  - UI: vista de diff y resolución parámetro a parámetro.
+  - CLI con vocabulario tipo git, **no interactiva por defecto** (falla con código de salida y lista de conflictos); modo `--interactive` como mejora posterior:
+    ```bash
+    cosmovars session open
+    cosmovars session diff
+    cosmovars session commit -m "alargar chasis" --on-conflict fail
+    cosmovars variant promote ligero --on-conflict ours
+    cosmovars log
+    cosmovars tag v1.0-PDR
+    ```
+
+### ¿Por qué no git por debajo?
+- git trabaja con líneas de fichero, no con parámetros: sus conflictos no conocen el grafo ni los valores resultantes.
+- Requiere el binario de git en el despliegue y no funciona en pyodide.
+- En el servicio multiusuario habría que orquestar git (worktrees, locks) por sesión: más complejo que un historial propio, donde detectar conflictos es una intersección de conjuntos.
+- git **sí** encaja en modo librería con ficheros: tablas en JSON diff-friendly dentro del repositorio del usuario (ADR-0008, ADR-0009), sin código de cosmovars.
+
+### Variant
+- Persistente y con nombre (escenario de exploración).
+- **Abarca varias tablas**: el overlay es del store, no de una tabla; una variante puede modificar parámetros de cualquier número de tablas (acordado 2026-11-02).
+- Puede **seguir** la base (`track="head"`, **por defecto**: ve cambios nuevos de la base salvo lo que sobrescribe) o **anclarse** a una revisión/tag. El snapshot de la variante indica de qué revisión de la base procede cada valor.
+- Se edita abriendo una sesión sobre la variante (`variant.session()`), cuyo commit actualiza la variante, no la línea principal.
+- **Historial propio**: cada commit sobre una variante genera una revisión de la variante (ADR-0008).
+- **Parámetros huérfanos**: si la base borra un parámetro que la variante sobrescribe, el override sigue vivo como parámetro propio de la variante, marcado como *huérfano* (aviso visible en `diff()`, API y UI). Nunca se pierde nada en silencio.
+- **Un solo nivel**: no hay variantes de variantes (por ahora). El diseño no lo impide.
+- Dos formas de "consolidar" una variante:
+  - `promote(on_conflict=...)`: aplica los cambios de la variante a la línea principal, con las mismas reglas de conflicto que un commit. La variante puede archivarse después.
+  - `materialize(...)`: crea **tablas nuevas e independientes** en la línea principal copiando las tablas base y aplicando los cambios de la variante. El resultado deja de ser un overlay: ya no sigue a la base. Se apoya en **namespaces** (ADR-0010): `variant.materialize(namespace="ligero")` crea `ligero.chasis`, `ligero.materiales`…, manteniendo los nombres de tabla; las referencias entre tablas copiadas se resuelven solas por la regla relativa, sin reescribir expresiones.
+
+```text
+head: r12 ──────────────────────▶ r13 ─────────────▶ r14
+          ▲                        ▲                  ▲
+   Session alice (base r12)   commit {chasis.largo}   │
+   Session bob   (base r12) ── commit {motor.par}: no solapa → rebase ┘
+
+Variant "ligero" (track=head): overlay {materiales.densidad = 2.7[g/cm**3]}
+   → lee r14 + su overlay
+```
+
+## Alternativas consideradas
+### A. Copias completas de tablas por sesión
+- Pros: simple.
+- Contras: duplica datos; pierde la herencia transparente que pide la spec; difícil de fusionar.
+
+### B. Locks pesimistas por tabla durante la edición
+- Pros: sin conflictos.
+- Contras: bloquea a otros usuarios; malo para exploración larga.
+
+### C. Ramas tipo git completas (merge 3-way)
+- Pros: potencia máxima.
+- Contras: complejidad alta; a esta escala el conflicto por parámetro basta. Se deja como evolución (ADR-0008).
+
+### D. Un único concepto `Workspace`
+- Pros: un solo término.
+- Contras: menos explícito; descartado en ADR-0002.
+
+## Consecuencias
+- Sesiones y variantes comparten implementación (`Overlay`) y gran parte de los tests.
+- Una variante que "sigue" la base puede cambiar de valor sin que el usuario la edite (porque cambió la base): debe quedar claro en UI/API.
+
+## Alcance por hito
+- **M3**: sesiones, rebase automático, políticas `fail`/`ours`/`theirs`, `diff()`, `conflicts()`, informe de commit, comandos CLI de sesión.
+- **M4**: variantes (seguir/anclar, historial, huérfanos), `promote()`, `materialize()`, comandos CLI de variantes, log y tags.
+- **M5/M6**: resolución interactiva en API/UI. CLI `--interactive` como mejora posterior.
+
+## Preguntas abiertas
+**Aplazado hasta M4** (acordado 2026-11-02). Propuestas iniciales:
+- `materialize()` multi-tabla. Con namespaces (ADR-0010) quedan resueltos los nombres (se mantienen dentro del namespace) y las referencias cruzadas (resolución relativa, sin reescritura). Queda por decidir:
+  - qué tablas se copian: solo las tocadas (`include="touched"`; las demás se siguen resolviendo en la raíz, de la que el resultado sigue dependiendo) o también todas las referenciadas (`include="closure"`, resultado totalmente independiente).
+
+## Historial de acuerdos
+- 2026-11-02: nomenclatura `Session`/`Variant`/`Overlay` (ADR-0002).
+- 2026-11-02: núcleo determinista (`on_conflict`), interacción en API/UI/CLI; no usar git por debajo.
+- 2026-11-02: variantes con `track="head"` por defecto o ancladas; huérfanos se conservan con aviso; historial por variante; sin variantes de variantes; ciclo de vida de sesiones (context manager, TTL, tablas, `save_as_variant`).
+- 2026-11-02: `promote()` en v1 y nueva operación `materialize()` para convertir una variante en tablas nuevas independientes.
+- 2026-11-02: una variante puede abarcar varias tablas; los detalles de `materialize()` multi-tabla se deciden en M4.
+- 2026-11-02: `materialize()` se apoya en namespaces de un nivel (ADR-0010).

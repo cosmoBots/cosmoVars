@@ -1,0 +1,65 @@
+# ADR-0015: Ámbito de los stores y montajes de stores compartidos
+
+- **Estado**: Accepted (2026-11-02); nombre del concepto ("montaje" / `Mount`) provisional
+- **Fecha**: 2026-11-02
+- **Requisitos relacionados**: REQ-STO-001…008, REQ-VER-*, REQ-OVL-*
+
+## Contexto
+- El versionado es por store (ADR-0008): una revisión define el estado completo de sus tablas y namespaces.
+- La evaluación no resuelve símbolos de otro store.
+- En cosmoSys_Req lo natural es un store por proyecto raíz, pero puede haber parámetros o constantes **transversales** a todos los proyectos (materiales, normativa, constantes corporativas).
+- Meter todo el bosque de proyectos en un único store obligaría a elegir entre mezclar historial y tags de todos los proyectos (versionado por store) o perder reproducibilidad y atomicidad (versionado por tabla).
+
+## Decisión
+**Un store por ámbito (p.ej. por proyecto raíz) + montajes de stores compartidos.**
+
+### Montaje
+- Un store puede **montar** otro store como uno de sus namespaces: `proyA` monta `corp` → referencias `corp.materiales.densidad_al` (sintaxis de namespace, ADR-0010).
+- El contenido montado forma parte del estado del store anfitrión: la evaluación sigue ocurriendo dentro de un único store (no hay resolución "viva" entre stores).
+- **Fijado por defecto** a una revisión o tag (`corp@v3`): una revisión de `proyA` determina todos sus valores, incluidos los compartidos. Opción `track="head"` para seguir la última revisión de `corp`, renunciando a la reproducibilidad estricta.
+- **Actualizar el montaje** (p.ej. de `corp@v3` a `corp@v4`) es un commit explícito en el anfitrión; el informe del commit muestra qué valores del proyecto cambian por ello.
+- **Autocontenido**: el montaje guarda la referencia (store + revisión) **y** una copia de las definiciones montadas. El anfitrión funciona sin acceso al store de origen (backend `jsonfile`, export, traslado); solo se necesita el origen para actualizar.
+- **Un solo nivel**: un store montado no puede a su vez montar otros (coherente con variantes de un nivel, ADR-0007). El diseño no lo impide en el futuro.
+- `const` (constantes físicas de la librería, ADR-0003) es conceptualmente un montaje integrado, no editable.
+
+### Overrides locales sobre un montaje
+El montaje es un **overlay** (ADR-0007) cuya base es el store montado en la revisión fijada:
+- El anfitrión puede sobrescribir parámetros del montaje; solo se guarda lo que cambia (copy-on-write).
+- **No se pueden sobrescribir parámetros `locked=True`** del store de origen: así el administrador del store compartido decide qué es negociable (ADR-0002).
+- Actualizar la revisión del montaje se comporta como un rebase:
+  - Si el origen cambió un parámetro sobrescrito localmente → conflicto, resuelto con la política `on_conflict` (`fail` por defecto, `ours`, `theirs`), sin interacción en el core.
+  - Si el origen borra un parámetro sobrescrito → el override queda como **huérfano**, con aviso.
+- **Procedencia visible**: el snapshot marca cada valor montado como "de `corp@v3`" o "override local de `corp@v3`"; UI y `diff()` lo muestran. Se puede listar todos los overrides sobre un montaje (auditoría).
+- Las variantes del anfitrión pueden tocar también parámetros montados: es un overlay normal sobre el estado del store (que ya incluye el montaje y sus overrides), no una variante de variante.
+
+```text
+store "corp"                       store "proyA"
+  ├─ materiales                      ├─ chasis      masa = volumen * corp.materiales.densidad_al
+  └─ normativa                       ├─ motor
+                                     └─ corp/  = mount(corp@v3, overrides: {materiales.densidad_al})
+```
+
+### Permisos
+- Montar o actualizar requiere permiso de lectura sobre el store de origen.
+- Editar overrides requiere permiso de escritura en el anfitrión. Editar el origen solo lo hace quien administra el store compartido (ADR-0012).
+
+### En cosmoSys
+- Un store por proyecto raíz de Redmine, más uno o varios stores compartidos (constantes, materiales, normativa) montados donde haga falta (ADR-0013).
+
+## Alternativas consideradas
+| Opción | Problema principal |
+|---|---|
+| Store único, versionado por tabla | Reproducibilidad (qué revisión de la tabla referenciada se usa) y atomicidad de commits multi-tabla; acaba reinventando dependencias fijadas dentro del store |
+| Store único, versionado por store | Historial y tags mezclados entre proyectos; cualquier cambio altera la revisión de todos |
+| Stores independientes y copiar a mano | Duplicación y deriva de valores |
+| Referencias vivas entre stores en la evaluación | Rompe la regla de evaluar dentro de un store; la reproducibilidad depende de otro sistema |
+| Montajes sin overrides | Más estricto, pero obliga a cambiar todas las expresiones que usaban el valor compartido para sustituirlo localmente |
+
+## Consecuencias
+- El versionado se mantiene por store (ADR-0008) y sigue siendo simple.
+- Los proyectos adoptan cambios de los stores compartidos cuando deciden, viendo el impacto: encaja con la trazabilidad de requisitos.
+- Hay que almacenar en el anfitrión la copia de las definiciones montadas y la referencia fijada (formato JSON y SQLite).
+
+## Preguntas abiertas
+- Nombre definitivo del concepto: "montaje" / `Mount`, `Import`, `Link`, `Dependency`…
+- Hito de implementación (propuesta: M4, junto con variantes, porque reutiliza el overlay y necesita historial para fijar revisiones).

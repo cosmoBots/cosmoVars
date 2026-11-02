@@ -1,0 +1,16 @@
+# Local service environment. Until M5 only GET /health is implemented.
+services:
+  cosmovars:
+    build: .
+    ports:
+      - "8080:8080"
+    volumes:
+      - cosmovars-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  cosmovars-data:

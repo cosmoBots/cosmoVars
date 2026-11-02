@@ -1,0 +1,61 @@
+# ADR-0005: Grafo de dependencias y evaluación incremental
+
+- **Estado**: Accepted (2026-11-02)
+- **Fecha**: 2026-11-02
+- **Requisitos relacionados**: REQ-DEP-001…010, REQ-TAB-003, REQ-TAB-007, REQ-NFR-006, REQ-NFR-007
+
+## Contexto
+Los parámetros forman un grafo de dependencias que puede cruzar tablas y namespaces (incluidos montajes). Es obligatorio detectar ciclos; es deseable reevaluar solo lo afectado por un cambio. Las tablas son pequeñas (≤ ~200 parámetros) pero un store puede tener varias.
+
+## Decisión
+### Grafo
+- Grafo **global del store**: nodos = `Ref(namespace, table, name)` (incluye namespaces montados, ADR-0015); aristas = referencias extraídas del AST sin evaluar.
+- Índices directo (`depends_on`) e inverso (`dependents`) mantenidos incrementalmente al cambiar una definición.
+- **Resolución relativa** (ADR-0010): una arista `tabla.param` desde un namespace depende de qué tablas existen. Al crear o borrar una tabla se recalculan solo las referencias relativas potencialmente afectadas; si alguna cambia de destino se emite el aviso de cambio de destino.
+- Referencias a parámetros inexistentes: el nodo queda en error (`UnresolvedReference`) y se mantiene una arista "pendiente" que se resuelve si el parámetro se crea después.
+
+### Evaluación
+- **Completa** con `graphlib.TopologicalSorter` (stdlib). Los ciclos se identifican con Tarjan (componentes fuertemente conexas); sus nodos se marcan `error(CycleError(path))` y se evalúa el resto.
+- **Incremental**: al cambiar `p`, cierre transitivo de dependientes de `p`, ordenado topológicamente; solo se reevalúan esos nodos.
+- **Errores como valores**: un nodo en error propaga `error(UpstreamError(cause=ref))` a sus dependientes; nunca aborta la evaluación global.
+- Propiedad verificable: *incremental ≡ completa* (test con hypothesis sobre grafos aleatorios). La evaluación completa se mantiene como modo de referencia.
+
+### Consistencia en el commit: `strict`
+Dentro de una sesión todo está permitido (trabajo en curso). El commit exige un mínimo de consistencia:
+
+| `strict` | Ciclos nuevos | Otros errores nuevos (referencia rota, unidades incompatibles…) |
+|---|---|---|
+| `"cycles"` **(por defecto)** | rechaza el commit | permite, con aviso en el informe |
+| `True` | rechaza | rechaza |
+| `False` | permite, con aviso | permite, con aviso |
+
+Las escrituras directas sin sesión siguen la misma política. "Nuevo" = no presente en el head antes del commit.
+
+### Renombrar y borrar
+- `rename()` **reescribe automáticamente** todas las expresiones del store que referencian el parámetro (también desde otras tablas y namespaces), en el mismo commit. La reescritura sustituye solo el token, usando las posiciones del AST, y conserva el formato del usuario.
+- `delete()` está permitido; los dependientes quedan en error y el informe del commit los lista. Con `strict=True` se rechaza.
+- Los overrides sobre montajes no se reescriben si el origen renombra: aplica la regla de huérfanos (ADR-0015).
+
+## Alternativas consideradas
+### A. Reevaluar siempre todo
+- Pros: trivial, imposible que quede desincronizado.
+- Contras: escala peor con varias tablas enlazadas y con el servicio. Se mantiene como modo de referencia para tests.
+
+### B. Evaluación perezosa con memoización (pull) por parámetro
+- Contras: las lecturas mutarían caché (complica concurrencia) y contradice el snapshot listo para leer. (La pereza sí se usa a nivel de snapshot de variantes/montajes que siguen el head, ADR-0006.)
+
+### C. Librería de grafos (networkx)
+- Contras: dependencia innecesaria; `graphlib` + Tarjan son pocas líneas.
+
+### D. Rechazar cualquier error en el commit por defecto
+- Contras: impide pasos intermedios legítimos (p.ej. referenciar un parámetro que se creará en el siguiente commit).
+
+### E. Renombrar sin reescritura (romper referencias)
+- Contras: mantener las ecuaciones sería tedioso y propenso a errores.
+
+## Consecuencias
+- El grafo es parte del estado del store y de cada overlay (sesión o variante), que tiene su grafo derivado copy-on-write.
+- La reescritura de referencias necesita conservar texto original y posiciones de los nodos del AST.
+
+## Historial de acuerdos
+- 2026-11-02: política `strict` con `"cycles"` por defecto; `rename()` con reescritura automática; `delete()` con dependientes en error; recálculo de referencias relativas al crear/borrar tablas.

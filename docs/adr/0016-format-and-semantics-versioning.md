@@ -1,0 +1,62 @@
+# ADR-0016: Versionado del formato y de la semántica de evaluación
+
+- **Estado**: Accepted (2026-11-02)
+- **Fecha**: 2026-11-02
+- **Requisitos relacionados**: REQ-SEM-001…008, REQ-VER-*, REQ-STO-*
+
+## Contexto
+La reproducibilidad de valores (ADR-0008: snapshots congelados en tags) depende no solo de las definiciones, sino también de la versión de cosmovars que las evalúa: definiciones de unidades, catálogo de constantes, implementación de funciones. Una actualización de cosmovars no debe cambiar valores por sorpresa, ni en modo librería ni en servicio.
+
+## Decisión
+### Tres versiones distintas
+| Versión | Qué cubre | Ejemplo |
+|---|---|---|
+| **Formato** (`format_version`) | Estructura del JSON / esquema SQLite | Nuevo campo en `Parameter` |
+| **Semántica** (`semantics`) | Todo lo que puede alterar un valor resuelto: motor de evaluación, unidades, catálogo de constantes, funciones | `const.g0` CODATA-2018 → CODATA-2022 |
+| **Paquete** | El software publicado | `cosmovars 0.4.2` |
+
+Regla: **una versión de paquete no cambia valores**. Si un cambio puede alterarlos, sube la versión de semántica.
+
+### Explícito en el backend (JSON y SQLite)
+- **Cabecera del store**, idéntica en ambos backends:
+  ```json
+  {
+    "format_version": 1,
+    "semantics": {"engine": 1, "constants": "CODATA-2022", "units": "<huella del registro de unidades>"},
+    "written_by": "cosmovars 0.4.2"
+  }
+  ```
+- **Cada revisión** registra la semántica con la que se hizo commit.
+- **Cada tag** congela valores resueltos + semántica + versión del paquete (ADR-0008).
+
+### Reglas de carga
+- **Formato antiguo**: migración explícita (`cosmovars migrate`, con copia de seguridad; en SQLite puede ser automática pero siempre con aviso). Nunca en silencio.
+- **Formato más nuevo** que el soportado: se rechaza o se abre en solo lectura. No hay downgrade.
+- **Semántica fijada por el store**: el store sigue evaluando con la semántica de su cabecera aunque se actualice cosmovars; la librería mantiene disponibles las ediciones anteriores del catálogo de constantes y de la semántica soportada.
+- **Semántica no disponible** (p.ej. se retiró `engine: 1`): el store se abre con aviso, se reevalúa con la semántica actual y se comparan los tags con sus valores congelados, mostrando diferencias.
+
+### Adopción de una semántica nueva
+- Es un **commit explícito** ("actualizar semántica a engine 2 / CODATA-2022") con informe de los valores que cambian. Mismo patrón que actualizar un montaje (ADR-0015): `const` es un montaje integrado, y fijar su edición equivale a fijar `const@CODATA-2018`.
+
+### Proceso de desarrollo de cosmovars
+- **Suite de valores de referencia** (golden values) en CI: stores de ejemplo con valores esperados por versión de semántica. Un cambio de valor no intencionado hace fallar la CI.
+- CHANGELOG con sección **"Cambios de semántica"** separada; cada subida de `semantics` documenta qué valores pueden cambiar y por qué.
+- Cada versión de formato tiene su migración y tests de migración desde ficheros de ejemplo de versiones anteriores.
+
+## Alternativas consideradas
+### A. Una única versión (la del paquete)
+- Contras: cualquier release obliga a sospechar de todos los valores; no distingue un cambio de CLI de un cambio de CODATA.
+
+### B. Sin fijar semántica (siempre la última)
+- Contras: actualizar cosmovars cambia valores de requisitos ya aprobados sin decisión explícita.
+
+### C. Guardar valores en todas las revisiones
+- Pros: reproducibilidad total en cualquier revisión.
+- Contras: más almacenamiento; no resuelve qué semántica se usó salvo que también se registre. Se prefiere congelar en tags y registrar la semántica por revisión.
+
+## Consecuencias
+- Mantener ediciones antiguas de constantes y semánticas soportadas tiene un coste; se definirá una política de soporte (p.ej. N versiones de semántica) cuando haya más de una.
+- El motor de unidades (ADR-0004) debe permitir calcular una huella estable de su registro.
+
+## Historial de acuerdos
+- 2026-11-02: separar formato, semántica y paquete; cabecera explícita en JSON y SQLite; semántica fijada por store y adopción explícita con informe; suite de valores de referencia en CI.

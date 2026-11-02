@@ -1,0 +1,66 @@
+# Roadmap y features planeadas
+
+> Estado: **borrador**. Los hitos se ajustarán al cerrar los ADRs. Cada hito tiene criterio de salida: sus tests (`@pytest.mark.milestone("Mx")`) pasan y dejan de ser `xfail`.
+
+## M0 — Fundamentos (en curso)
+- Análisis de spec, requisitos, glosario, arquitectura, ADRs (*Proposed*).
+- Revisión e iteración de ADRs con el autor.
+- Esqueleto del proyecto: `pyproject`, uv, ruff, mypy, pytest, pre-commit, CI, Docker stub.
+- API pública esbozada (firmas, Protocols) y batería de tests por hito.
+- Tests de arquitectura activos: política de dependencias, capas, features opcionales, trazabilidad.
+
+**Salida**: CI verde, tests de M1+ en xfail, ADRs revisados.
+
+## M1 — Núcleo en memoria
+- **Spike de unidades**: pint vs motor propio → `docs/studies/units.md` y cierre de ADR-0004.
+- Modelo: `Parameter`, `Table`, `Store` en memoria, validación.
+- Lenguaje de expresiones seguro (parser, whitelist, límites, extracción de referencias, evaluador).
+- Unidades integradas en expresiones.
+- Grafo de dependencias, ciclos, evaluación completa e incremental, errores como valores.
+- Snapshots inmutables.
+- Presupuestos de rendimiento (REQ-NFR-006/007).
+
+**Salida**: se puede definir una tabla en Python, evaluarla y leer valores con unidades.
+
+## M2 — Persistencia, import/export y CLI
+- Backend `jsonfile` (formato canónico) y `sqlite`.
+- Registro de formatos; CSV y JSON (definitions/values).
+- Extras `xlsx` y `yaml`.
+- CLI: `cosmovars check <file>`, `cosmovars eval <file> [ref]`, `cosmovars export --format csv --mode values`.
+- Búsqueda/filtrado de parámetros.
+
+## M3 — Sesiones y concurrencia
+- Overlay copy-on-write; sesiones opcionales con diff, discard, commit optimista determinista (`on_conflict=fail|ours|theirs`), rebase automático, informe de commit.
+- CLI: `cosmovars session open|diff|commit`.
+- Garantías de thread-safety y tests de concurrencia.
+
+## M4 — Versionado
+- Revisiones con changesets, historial, lectura en revisión, tags.
+- Variantes persistentes (seguir base / anclar a revisión), `promote`, `materialize` (detalles multi-tabla a decidir al empezar M4).
+- Montajes de stores compartidos con overrides locales (ADR-0015).
+- CLI: `cosmovars variant …`, `mount …`, `log`, `tag`.
+- Comparación entre revisiones.
+
+## M5 — Servicio
+- API REST + OpenAPI, sesiones de servicio con TTL.
+- Tokens, ACL por tabla, delegación.
+- Resolución interactiva de conflictos vía API.
+- Imagen Docker, `compose.yml`, documentación de despliegue.
+
+## M6 — UI e integración cosmoSys
+- UI web de tablas (ver/buscar/filtrar/editar/crear) servida por el servicio.
+- Plugin Redmine `cosmosys_vars` (repo aparte): settings, referencias `${cv:…}`, pestaña.
+- `compose.cosmovars.yml` + opción en `cosmoSys_deploy`.
+
+## Futuro / backlog
+- Soporte pyodide verificado en CI.
+- Job informativo de CI con Python free-threaded (arquitectura ya preparada, ADR-0006).
+- Notificaciones de cambio (SSE / webhooks).
+- Namespaces jerárquicos (si aparece la necesidad; v1 usa un único nivel).
+- Rangos válidos, tolerancias y validaciones por parámetro.
+- Tipos compuestos (vectores/arrays).
+- **Representación legible de expresiones (LaTeX, Unicode, MathML)**: idea del autor registrada el 2026-11-02, pendiente de discutir; ver [estudio](studies/expression-rendering.md) (REQ-EXP-012).
+- Entry points para formatos de terceros.
+- Interoperabilidad con astropy (`to_astropy()`), numpy.
+- Merge avanzado entre variantes.
+- Backend PostgreSQL (extra `postgres`) para unificar operación con cosmoSys_deploy.

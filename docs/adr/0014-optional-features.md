@@ -1,0 +1,41 @@
+# ADR-0014: Features opcionales como extras
+
+- **Estado**: Accepted (2026-11-02)
+- **Fecha**: 2026-11-02
+- **Requisitos relacionados**: REQ-NFR-001…003, REQ-IO-005, REQ-IO-006, REQ-IO-008
+
+## Contexto
+Algunas features necesitan dependencias que no todos los usuarios quieren (Excel, YAML, servicio HTTP, posiblemente pint). Se quiere instalar la dependencia solo si se quiere la feature.
+
+## Decisión
+- Cada feature con dependencia propia es un **extra** en `pyproject.toml`:
+
+  | Extra | Dependencias | Feature | Estado |
+  |---|---|---|---|
+  | `xlsx` | openpyxl | Import/export Excel (sin fórmulas nativas) | v1 (M2) |
+  | `yaml` | PyYAML | Import/export YAML | v1 (M2) |
+  | `service` | starlette, uvicorn | Servicio REST + UI | v1 (M5) |
+  | `postgres` | psycopg | Backend PostgreSQL (ADR-0009) | futuro |
+  | `pint` | pint | Backend de unidades pint | según spike de ADR-0004 |
+  | `all` | todas las anteriores | — | — |
+
+- **Import perezoso**: el módulo de la feature solo importa su dependencia al usarse, dentro de una función auxiliar `require("openpyxl", extra="xlsx")` que lanza `FeatureNotInstalled("Excel support requires: pip install cosmovars[xlsx]")`.
+- **Registro enchufable** de formatos (`cosmovars.io.registry`): los formatos se registran por nombre y extensión; los opcionales se registran siempre (aparecen como disponibles/no disponibles) pero fallan con el mensaje anterior si falta la dependencia.
+- Posibilidad de formatos de terceros mediante *entry points* (`cosmovars.formats`), en el futuro.
+- CI ejecuta la suite **sin extras** y **con todos**.
+
+## Alternativas consideradas
+### A. Todo en el núcleo
+- Pros: instalación única.
+- Contras: dependencias obligatorias innecesarias; contradice los design drivers.
+
+### B. Paquetes separados (`cosmovars-xlsx`, `cosmovars-service`)
+- Pros: separación máxima.
+- Contras: más paquetes que versionar; prematuro. Posible evolución para el servicio.
+
+## Consecuencias
+- Los tests de features opcionales usan `pytest.importorskip`.
+- Test de arquitectura que garantiza que `import cosmovars` no importa ninguna dependencia opcional.
+
+## Historial de acuerdos
+- 2026-11-02: features con dependencias propias como extras, import perezoso con `FeatureNotInstalled`, registro enchufable de formatos, CI con y sin extras.

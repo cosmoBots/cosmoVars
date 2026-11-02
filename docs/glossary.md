@@ -1,0 +1,32 @@
+# Glosario
+
+> Nomenclatura acordada en [ADR-0002](adr/0002-nomenclature.md). Estado: **Accepted** (2026-11-02). Los nombres en inglés son los que se usarán en código y API.
+
+| Término (código) | Español | Definición |
+|---|---|---|
+| **Parameter** | Parámetro | Elemento base: nombre + tipo + unidad + expresión + metadatos. Es la *fuente*, lo que el usuario edita. |
+| **Constant** | Constante | No es un tipo distinto: un `Parameter` cuya expresión es un literal y con `locked=True`. Las constantes físicas universales no van en tablas: las aporta la librería en el espacio de nombres reservado `const` (`const.g0`, `const.c`…). |
+| **Expression** (definición) | Expresión | Lo que fija el valor de un parámetro. Siempre es un texto en el lenguaje de expresiones (ADR-0003). |
+| **Literal** | Literal | No es una sintaxis aparte: una expresión sin referencias (`1200[mm]`, `0.3`, `"acero"`, `True`). |
+| **Reference** | Referencia | Mención a otro parámetro dentro de una expresión: `largo` (misma tabla) o `chasis.largo` (otra tabla). |
+| **Resolved value** | Valor resuelto | Resultado de evaluar la definición: valor, unidad, estado (`ok`/`error`) y error. No se edita. |
+| **Quantity** | Cantidad | Número + unidad, manipulado por el `UnitSystem`. |
+| **UnitSystem** | Sistema de unidades | Interfaz (puerto) que parsea, opera y convierte unidades. Implementación intercambiable (pint, propia…). |
+| **Table** | Tabla | Conjunto con nombre de parámetros. Unidad de organización, permisos y export. |
+| **Namespace** | Espacio de nombres | Agrupación de tablas de un único nivel (`ligero.chasis`). Dentro de un namespace, `tabla.param` se resuelve primero en el propio namespace y después en la raíz. |
+| **Store** | Almacén | Conjunto de tablas que comparten un grafo de dependencias y un historial. Equivale a una "base de datos" de cosmovars. Típicamente uno por proyecto raíz; puede haber varios. |
+| **Mount** (provisional) | Montaje | Otro store incorporado como namespace de solo lectura, fijado a una revisión (`corp@v3`), con posibles overrides locales (es un overlay). Ver ADR-0015. |
+| **Dependency graph** | Grafo de dependencias | DAG de referencias entre parámetros (de todo el store). |
+| **Snapshot** | Instantánea | Conjunto inmutable de valores resueltos de un store en una revisión. Las lecturas se sirven desde aquí. |
+| **Revision** | Revisión | Estado confirmado del store tras un commit. Identificada por un id incremental/hash. |
+| **Changeset** | Conjunto de cambios | Diferencia entre dos revisiones (alta, baja, modificación de parámetros/tablas). |
+| **Overlay** | Superposición | Mecanismo interno común a sesiones y variantes: capa copy-on-write sobre una revisión base que solo guarda lo que cambia y hereda el resto. |
+| **Session** | Sesión | Overlay efímero donde un usuario edita y evalúa cambios aislados hasta hacer `commit` o `discard`. |
+| **Variant** | Variante | Overlay persistente y con nombre (escenario de exploración) que puede abarcar varias tablas. Puede seguir la base o anclarse a una revisión. Se consolida con `promote` (a la línea principal) o `materialize` (tablas nuevas independientes). |
+| **Commit** | Confirmación | Publicar los cambios de una sesión como nueva revisión del store (o de la variante sobre la que se abrió). |
+| **Conflict** | Conflicto | Un commit cuya revisión base ya no es la última y en la que otro commit tocó los mismos parámetros. |
+| **Tag** | Etiqueta | Nombre fijo asociado a una revisión (p.ej. `v1.0-PDR`). |
+| **Branch** | Rama | No es un concepto propio en v1: el papel de rama lo cumple la `Variant`. |
+| **Backend** | Backend | Implementación de persistencia del store (memoria, JSON, SQLite). |
+| **Format** | Formato | Codificador/decodificador de import/export (CSV, JSON, XLSX, YAML). |
+| **Extra / Feature opcional** | Extra | Funcionalidad que requiere una dependencia opcional; se instala con `pip install cosmovars[<extra>]`. |

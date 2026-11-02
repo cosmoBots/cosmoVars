@@ -1,0 +1,44 @@
+{
+  "semantics": 1,
+  "description": "Reference values for ENGINE_SEMANTICS = 1. Never edit expected values: bump the semantics instead (ADR-0016).",
+  "cases": [
+    {
+      "name": "arithmetic",
+      "tables": ["t"],
+      "parameters": {
+        "t.a": {"expression": "7"},
+        "t.b": {"expression": "a / 2 + a // 2 - a % 3 + 2 ** 0.5"}
+      },
+      "expected": {"t.a": 7, "t.b": 7.414213562373095}
+    },
+    {
+      "name": "units",
+      "tables": ["geom"],
+      "parameters": {
+        "geom.ancho": {"expression": "120[mm]", "unit": "mm"},
+        "geom.alto": {"expression": "0.5[m]", "unit": "mm"},
+        "geom.area": {"expression": "ancho * alto", "unit": "m**2"}
+      },
+      "expected": {"geom.ancho": 120, "geom.alto": 500, "geom.area": 0.06}
+    },
+    {
+      "name": "trigonometry",
+      "tables": ["t"],
+      "parameters": {
+        "t.ang": {"expression": "30[deg]", "unit": "rad"},
+        "t.s": {"expression": "sin(ang) + cos(60[deg])"}
+      },
+      "expected": {"t.ang": 0.5235987755982988, "t.s": 1.0}
+    },
+    {
+      "name": "cross-table",
+      "tables": ["mat", "pieza"],
+      "parameters": {
+        "mat.rho": {"expression": "2700[kg/m**3]", "unit": "kg/m**3"},
+        "pieza.vol": {"expression": "2[dm**3]", "unit": "m**3"},
+        "pieza.masa": {"expression": "mat.rho * vol", "unit": "kg"}
+      },
+      "expected": {"mat.rho": 2700, "pieza.vol": 0.002, "pieza.masa": 5.4}
+    }
+  ]
+}

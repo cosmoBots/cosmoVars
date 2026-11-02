@@ -1,0 +1,163 @@
+# Borrador del contrato REST de cosmovars (ADR-0011 y ADR-0012, aún Proposed).
+# Solo /health está implementado (M0). El resto se revisará al cerrar los ADRs (M5).
+# tests/service/test_api.py compara las rutas de este fichero con las servidas.
+openapi: 3.1.0
+info:
+  title: cosmovars
+  version: 0.0.1
+  license:
+    name: MIT
+security:
+  - bearer: []
+paths:
+  /health:
+    get:
+      summary: Estado del servicio
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Health"}
+  /tables:
+    get:
+      summary: Lista las tablas visibles para el token
+      responses:
+        "200":
+          description: Nombres cualificados
+          content:
+            application/json:
+              schema: {type: array, items: {type: string}}
+    post:
+      summary: Crea una tabla
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TableCreate"}
+      responses:
+        "201": {description: Creada}
+        "403": {description: Sin permiso}
+  /tables/{table}/params:
+    parameters:
+      - {name: table, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Definiciones de los parámetros de una tabla
+      responses:
+        "200":
+          description: Definiciones
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {$ref: "#/components/schemas/Parameter"}
+  /tables/{table}/params/{name}:
+    parameters:
+      - {name: table, in: path, required: true, schema: {type: string}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    put:
+      summary: Crea o actualiza un parámetro (commit implícito)
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Parameter"}
+      responses:
+        "200": {description: Actualizado}
+        "403": {description: Sin permiso, tabla de solo lectura o parámetro locked}
+        "409": {description: Conflicto o ciclo (política strict)}
+    delete:
+      summary: Borra un parámetro
+      responses:
+        "204": {description: Borrado}
+  /tables/{table}/snapshot:
+    parameters:
+      - {name: table, in: path, required: true, schema: {type: string}}
+      - {name: at, in: query, required: false, schema: {type: string}, description: Revisión o tag}
+    get:
+      summary: Valores resueltos de una tabla
+      responses:
+        "200":
+          description: Valores
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {$ref: "#/components/schemas/ResolvedValue"}
+  /sessions:
+    post:
+      summary: Abre una sesión sobre el head actual
+      responses:
+        "201":
+          description: Sesión creada
+          content:
+            application/json:
+              schema: {type: object, properties: {id: {type: string}, base: {type: integer}}}
+  /sessions/{id}/commit:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Commit determinista de la sesión
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message: {type: string}
+                on_conflict: {type: string, enum: [fail, ours, theirs], default: fail}
+                strict: {oneOf: [{type: boolean}, {const: cycles}], default: cycles}
+      responses:
+        "200": {description: CommitReport}
+        "409": {description: Conflictos (lista)}
+  /revisions:
+    get:
+      summary: Historial de la línea principal
+      responses:
+        "200": {description: Revisiones}
+  /tags:
+    get:
+      summary: Lista de tags
+      responses:
+        "200": {description: Tags}
+    post:
+      summary: Crea un tag inmutable
+      responses:
+        "201": {description: Creado}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  schemas:
+    Health:
+      type: object
+      required: [status, version, format_version, engine_semantics]
+      properties:
+        status: {type: string, const: ok}
+        version: {type: string}
+        format_version: {type: integer}
+        engine_semantics: {type: integer}
+    TableCreate:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+        namespace: {type: [string, "null"]}
+        description: {type: string}
+        read_only: {type: boolean, default: false}
+    Parameter:
+      type: object
+      required: [expression]
+      properties:
+        expression: {type: string, examples: ["120[mm]", "largo * 2"]}
+        type: {type: string, enum: [float, int, str, bool], default: float}
+        unit: {type: [string, "null"]}
+        description: {type: string}
+        tags: {type: array, items: {type: string}}
+        locked: {type: boolean}
+    ResolvedValue:
+      type: object
+      properties:
+        value: {}
+        unit: {type: [string, "null"]}
+        status: {type: string, enum: [ok, error]}
+        error: {type: [string, "null"]}
+        origin: {type: [string, "null"]}

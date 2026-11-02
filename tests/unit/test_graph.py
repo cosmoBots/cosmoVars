@@ -1,0 +1,83 @@
+"""Store-wide dependency graph (ADR-0005)."""
+
+from __future__ import annotations
+
+import pytest
+
+from cosmovars import CycleError, Ref, Status, Store, UnresolvedReference, UpstreamError
+from cosmovars.graph import DependencyGraph
+
+pytestmark = pytest.mark.milestone("M1")
+
+A, B, C, D = (Ref(None, "t", n) for n in "abcd")
+X = Ref(None, "u", "x")
+
+
+def graph(edges: dict[Ref, set[Ref]]) -> DependencyGraph:
+    g = DependencyGraph()
+    for ref, deps in edges.items():
+        g.set_dependencies(ref, deps)
+    return g
+
+
+@pytest.mark.req("REQ-DEP-001")
+def test_self_reference_is_a_cycle() -> None:
+    assert [list(c) for c in graph({A: {A}}).cycles()] == [[A]]
+
+
+@pytest.mark.req("REQ-DEP-001")
+def test_cycle_across_tables_reports_full_path() -> None:
+    (cycle,) = graph({A: {B}, B: {X}, X: {A}, C: {A}}).cycles()
+    assert set(cycle) == {A, B, X}
+    assert C not in cycle
+
+
+@pytest.mark.req("REQ-DEP-003")
+def test_topological_order() -> None:
+    order = graph({C: {A, B}, B: {A}, A: set()}).topological_order()
+    assert order.index(A) < order.index(B) < order.index(C)
+
+
+@pytest.mark.req("REQ-DEP-008")
+def test_dependencies_and_dependents() -> None:
+    g = graph({B: {A}, C: {B}, D: {A}})
+    assert g.dependencies(C) == {B}
+    assert g.dependents(A) == {B, D}
+    assert g.dependents(A, transitive=True) == {B, C, D}
+    g.remove(B)
+    assert g.dependents(A, transitive=True) == {D}
+
+
+@pytest.mark.req("REQ-DEP-002")
+def test_cycle_does_not_block_the_rest(store: Store) -> None:
+    store.set("t.a", "b + 1")
+    store.set("t.b", "a + 1")
+    store.set("t.c", "2")
+    snap = store.snapshot()
+    for name in ("t.a", "t.b"):
+        assert snap[name].status is Status.ERROR
+        assert isinstance(snap[name].error, CycleError)
+    assert snap["t.c"].value == 2
+
+
+@pytest.mark.req("REQ-DEP-006")
+def test_errors_propagate_with_cause(store: Store) -> None:
+    store.set("t.a", "1 / 0")
+    store.set("t.b", "a + 1")
+    error = store.snapshot()["t.b"].error
+    assert isinstance(error, UpstreamError)
+    assert error.cause == Ref(None, "t", "a")
+
+
+@pytest.mark.req("REQ-DEP-007")
+def test_unresolved_reference_is_an_error_of_the_referrer(store: Store) -> None:
+    store.set("t.a", "missing + 1")
+    error = store.snapshot()["t.a"].error
+    assert isinstance(error, UnresolvedReference)
+
+
+@pytest.mark.req("REQ-DEP-008")
+def test_store_exposes_the_graph(store: Store) -> None:
+    store.set("t.a", "1")
+    store.set("t.b", "a * 2")
+    assert store.snapshot()["t.b"].depends_on == {Ref(None, "t", "a")}

@@ -1,0 +1,111 @@
+"""Parameters, tables and references (ADR-0002, ADR-0010)."""
+
+from __future__ import annotations
+
+import pytest
+
+from cosmovars import (
+    LockedParameterError,
+    ModelError,
+    Parameter,
+    ParamType,
+    Ref,
+    Status,
+    Store,
+    UnitError,
+)
+from cosmovars.expr import parse
+
+pytestmark = pytest.mark.milestone("M1")
+
+
+@pytest.mark.req("REQ-PAR-001")
+@pytest.mark.parametrize("name", ["1a", "a-b", "a b", "", "a.b", "ñ"])
+def test_invalid_parameter_names_are_rejected(name: str) -> None:
+    with pytest.raises(ModelError):
+        Parameter(name, "1")
+
+
+@pytest.mark.req("REQ-PAR-001")
+@pytest.mark.parametrize("name", ["a", "_a", "largo_total", "L2"])
+def test_valid_parameter_names(name: str) -> None:
+    assert Parameter(name, "1").name == name
+
+
+@pytest.mark.req("REQ-PAR-002")
+@pytest.mark.parametrize(
+    ("expression", "type_", "expected"),
+    [("3", ParamType.INT, 3), ("2.5", ParamType.FLOAT, 2.5), ('"x"', ParamType.STR, "x"),
+     ("1 < 2", ParamType.BOOL, True)],
+)  # fmt: skip
+def test_parameter_types(store: Store, expression: str, type_: ParamType, expected: object) -> None:
+    store.set("t.p", expression, type=type_)
+    value = store.value("t.p")
+    assert value == expected
+    assert type(value) is type(expected)
+
+
+@pytest.mark.req("REQ-PAR-003")
+@pytest.mark.parametrize("type_", [ParamType.STR, ParamType.BOOL])
+def test_non_numeric_parameters_have_no_unit(type_: ParamType) -> None:
+    with pytest.raises(ModelError):
+        Parameter("p", '"x"', type=type_, unit="mm")
+
+
+@pytest.mark.req("REQ-PAR-004")
+def test_literal_is_an_expression_without_references() -> None:
+    assert parse("1200[mm]").is_literal
+    assert not parse("largo * 2").is_literal
+
+
+@pytest.mark.req("REQ-PAR-005")
+def test_description_tags_and_meta(store: Store) -> None:
+    store.set("t.p", "1", description="espesor", tags={"geom", "panel"})
+    param = store.parameter("t.p")
+    assert param.description == "espesor"
+    assert param.tags == frozenset({"geom", "panel"})
+    assert dict(Parameter("p", "1", meta={"source": "ICD-12"}).meta) == {"source": "ICD-12"}
+
+
+@pytest.mark.req("REQ-PAR-006")
+def test_locked_parameter_cannot_be_edited(store: Store) -> None:
+    store.set("t.g", "9.80665[m/s**2]", locked=True)
+    with pytest.raises(LockedParameterError):
+        store.set("t.g", "10[m/s**2]")
+    with pytest.raises(LockedParameterError):
+        store.delete("t.g")
+
+
+@pytest.mark.req("REQ-PAR-007")
+def test_resolved_value_is_separate_from_definition(store: Store) -> None:
+    store.set("t.a", "2[m] * 3", unit="m")
+    store.set("t.b", "1 / 0")
+    ok, bad = store.snapshot()["t.a"], store.snapshot()["t.b"]
+    assert (ok.value, ok.unit, ok.status, ok.error) == (6, "m", Status.OK, None)
+    assert bad.status is Status.ERROR
+    assert bad.error is not None
+    assert store.parameter("t.a").expression == "2[m] * 3"
+
+
+@pytest.mark.req("REQ-PAR-008")
+def test_value_is_converted_to_declared_unit(store: Store) -> None:
+    store.set("t.l", "1[m]", unit="mm")
+    assert store.snapshot()["t.l"].value == pytest.approx(1000)
+
+
+@pytest.mark.req("REQ-PAR-008")
+def test_incompatible_declared_unit_is_an_error(store: Store) -> None:
+    store.set("t.l", "1[s]", unit="mm")
+    result = store.snapshot()["t.l"]
+    assert result.status is Status.ERROR
+    assert isinstance(result.error, UnitError)
+
+
+@pytest.mark.req("REQ-TAB-005")
+@pytest.mark.parametrize(
+    ("text", "ref"),
+    [("geom.ancho", Ref(None, "geom", "ancho")), ("ns.geom.ancho", Ref("ns", "geom", "ancho"))],
+)
+def test_ref_parse_and_str_round_trip(text: str, ref: Ref) -> None:
+    assert Ref.parse(text) == ref
+    assert str(ref) == text

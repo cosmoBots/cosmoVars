@@ -1,0 +1,82 @@
+# ADR-0008: Versionado (historial, revisiones, tags)
+
+- **Estado**: Accepted (2026-11-02)
+- **Fecha**: 2026-11-02
+- **Requisitos relacionados**: REQ-VER-001…008, REQ-OVL-005, REQ-OVL-014, REQ-SEM-*
+
+## Contexto
+La spec sugiere un control de versiones tipo git sobre las tablas (historial, tags, ramas) y menciona Dolt/doltlite, aceptando algo más sencillo si cumple.
+
+## Decisión
+Versionado propio y simple, **por store**.
+
+### Revisiones
+- Identificador **entero incremental por store** (`r1`, `r2`… `r42`).
+- Cada revisión guarda: `parent`, autor, fecha, mensaje, **semántica de evaluación** usada (ADR-0016) y **changeset** (definiciones antes/después de cada parámetro o tabla tocado).
+- Historial **append-only**: nunca se reescribe.
+- Estados completos de **definiciones** cada N revisiones (p.ej. 50) para reconstruir rápido cualquier revisión.
+- Las sesiones descartadas no dejan rastro; solo el commit crea revisiones.
+- Las variantes tienen su propia cadena de revisiones sobre la base que siguen o a la que están ancladas (ADR-0007).
+
+### Escrituras agrupadas
+- Una escritura directa suelta (sin sesión) es una revisión.
+- `store.update({...}, message=...)` y `with store.transaction(): …` agrupan varias escrituras en **una sola revisión** (scripts que fijan muchos parámetros).
+
+### Lectura de revisiones antiguas
+- `store.at("r42")` / `store.at("v1.0-PDR")`: vista de **solo lectura**.
+- `store.diff("r40", "r42")`: diferencias de definiciones y valores.
+- En un tag, los valores son los **congelados**; en otra revisión se reevalúan con la semántica registrada en esa revisión si está disponible (si no, con aviso; ADR-0016).
+
+### Deshacer
+- `store.revert("r42")` crea una **revisión nueva** que deshace los cambios de r42. No hay `reset` destructivo.
+
+### Tags
+- Nombre → revisión de la línea principal o de una variante.
+- **Inmutables**; congelan valores resueltos, semántica y versión del paquete (reproducibilidad, ADR-0016).
+- Mover un tag = borrarlo y crearlo de nuevo, de forma explícita y quedando registrado.
+
+### Backends
+| Backend | Historial |
+|---|---|
+| `memory` | En memoria (tests, deshacer dentro de un script) |
+| `jsonfile` | Solo estado actual (+ variantes, montajes y tags con sus valores congelados); el historial lo aporta git si el usuario versiona los ficheros |
+| `sqlite` | Completo: tablas `revisions`, `changes`, `checkpoints`, `tags` (con snapshot congelado) |
+
+Escritura con compare-and-swap del head (ADR-0009).
+
+### Ámbito
+- Los parámetros transversales a varios proyectos se resuelven con stores compartidos **montados** y fijados a una revisión (ADR-0015), no versionando por tabla.
+
+## Alternativas consideradas
+### A. Dolt / doltlite
+- Pros: git real para datos (diff, merge, branches) maduro.
+- Contras: binario/servidor externo (Go) o librería C no estándar; peso operativo y de despliegue; no funciona en pyodide; acopla el modelo de datos a SQL.
+
+### B. Delegar en git (ficheros JSON en un repo)
+- Pros: cero código de versionado; herramientas conocidas.
+- Contras: no sirve para el modo servicio multiusuario; las operaciones de alto nivel requieren invocar git. **Útil y compatible en modo librería** con `jsonfile`, cuyo formato es diff-friendly a propósito.
+
+### C. Event sourcing completo sin estados completos periódicos
+- Pros: más simple.
+- Contras: reconstrucción lineal con el número de revisiones.
+
+### D. Versionado por tabla
+- Contras: pierde atomicidad de commits multi-tabla y reproducibilidad de referencias cruzadas. Sustituido por montajes (ADR-0015).
+
+### E. Valores congelados en todas las revisiones
+- Contras: más almacenamiento sin beneficio claro; la reproducibilidad garantizada se concentra en los tags.
+
+### F. Identificadores hash
+- Contras: solo útiles con historiales distribuidos que se fusionan; menos legibles en UI y en baselines de cosmoSys.
+
+## Consecuencias
+- Un commit puede tocar varias tablas atómicamente.
+- Sin merge 3-way avanzado en v1 (ver [tradeoffs](../tradeoffs.md)); el papel de las ramas lo cumplen las variantes.
+- La reproducibilidad garantizada de valores está en los tags; el resto de revisiones son reproducibles en definiciones.
+
+## Historial de acuerdos
+- 2026-11-02: versionado por store; transversales vía montajes (ADR-0015).
+- 2026-11-02: backends `jsonfile` (estado actual, git para historial), `sqlite` (completo), `memory`.
+- 2026-11-02: revisiones con entero incremental + tags.
+- 2026-11-02: changeset de definiciones + semántica por revisión; estados completos periódicos de definiciones; valores congelados en tags (ADR-0016).
+- 2026-11-02: lectura `at()`/`diff()`, escrituras agrupadas (`update`, `transaction`), `revert` no destructivo, tags inmutables.

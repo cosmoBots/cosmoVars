@@ -1,0 +1,91 @@
+# ADR-0003: Lenguaje de expresiones
+
+- **Estado**: Accepted (2026-11-02)
+- **Fecha**: 2026-11-02
+- **Requisitos relacionados**: REQ-EXP-001…013, REQ-PAR-004
+
+## Contexto
+Los parámetros pueden definirse con expresiones que referencian otros parámetros, con aritmética, funciones matemáticas y unidades. En modo servicio las expresiones las escriben usuarios: la evaluación **debe ser segura**. Además hay que extraer referencias sin evaluar para construir el grafo, y las expresiones deben ser baratas.
+
+## Decisión
+**Subconjunto de Python parseado con `ast` y validado con whitelist**, evaluado por un intérprete propio.
+
+### Sintaxis
+- `ast.parse(text, mode="eval")` y recorrido del árbol aceptando solo nodos permitidos:
+  `Expression, BinOp, UnaryOp, BoolOp, Compare, Call, Name, Attribute, Constant, Subscript` (este último solo para unidades), con los operadores aritméticos, lógicos y de comparación.
+- **Referencias**: `param` (misma tabla), `tabla.param` (otra tabla, resolución relativa) o `ns.tabla.param` (namespace, ADR-0010). `Attribute` solo como cadena de nombres de hasta tres segmentos (`Name.attr` o `Name.attr.attr`) y siempre se interpreta como referencia; nunca acceso a atributos reales de objetos.
+- **Unidades**: una única forma, con corchetes: `5[mm]`, `9.81[m/s**2]`. El contenido del corchete es una expresión de unidad (nombres de unidad, `*`, `/`, `**`). Se descartan `5mm`, `5 mm` y `5*mm`.
+- **Literales**: no hay una sintaxis aparte. Un literal es una expresión sin referencias: `1200[mm]`, `0.3`, `"acero"`, `True`. Misma sintaxis en UI, ficheros y API. Los importadores que reciban valor y unidad en columnas separadas (`1200` | `mm`) construyen `1200[mm]`.
+- **Constantes matemáticas**: `pi`, `e`, `tau`.
+- **Constantes físicas**: espacio de nombres reservado **`const`**, que se comporta como una tabla de solo lectura aportada por la librería: `const.g0`, `const.c`, `const.h`… `const` no puede usarse como nombre de tabla. El catálogo concreto depende del motor de unidades (ADR-0004). Conceptualmente es un montaje integrado y no editable (ADR-0015).
+- **Strings**: concatenación (`+`) y comparación (`==`, `!=`, `<`…). Sin formato ni slicing.
+- **Lógica**: comparaciones y `and`/`or`/`not`, con resultado `bool` (p.ej. `cumple = masa < 2[kg]`).
+- **Funciones**: solo las de la lista blanca incorporada por cosmovars (`sin, cos, tan, asin, acos, atan, atan2, sqrt, exp, log, log10, abs, min, max, round, floor, ceil, hypot, radians, degrees`…), sin kwargs, `*args` ni `**kwargs`. **No habrá funciones definidas por el usuario.**
+- **Excluido en v1**: condicional `a if c else b` (`IfExp`), por falta de caso de uso. Técnicamente no complicaría el DAG (sus dependencias serían la unión de ambas ramas) y se puede añadir más adelante sin romper nada.
+
+### Evaluación
+- **Intérprete propio** que recorre el AST; no se usan `eval()` ni `compile()` de Python. Control total de la semántica (unidades, errores) y de los límites.
+- Límites: longitud máxima del texto, profundidad del AST, número de nodos, magnitud de exponentes, longitud de strings resultantes.
+- Errores de sintaxis con `lineno/col_offset` y mensaje propio.
+- Cache del AST validado por texto de expresión.
+
+## Verificación de la sintaxis de unidades
+Comprobado con Python 3.10.6 y 3.12.16 (2026-11-02):
+
+| Texto | `ast.parse` |
+|---|---|
+| `largo + 5[mm]` | OK → `Subscript(Constant(5), Name('mm'))` |
+| `9.81[m/s**2] * masa` | OK → la unidad llega como `BinOp` |
+| `5mm` | Error: *invalid decimal literal* |
+| `5 mm`, `5 m/s` | Error: *invalid syntax* |
+
+Como el AST nunca se ejecuta con `eval`, el `TypeError` que daría Python al ejecutar `5[mm]` no aplica.
+
+## Alternativas consideradas
+### A. `eval()` con `__builtins__` vacío
+- Pros: trivial y rápido.
+- Contras: **inseguro** (escapes conocidos vía atributos dunder); imposible garantizarlo en un servicio.
+
+### B. AST validado + `compile()` + `eval()` con namespace controlado
+- Pros: rendimiento nativo de CPython.
+- Contras: la seguridad depende de que la whitelist sea perfecta; menos control sobre semántica de unidades y errores. Opción válida como optimización futura si el intérprete fuera lento.
+
+### C. sympy
+- Pros: álgebra simbólica, simplificación, derivadas, `sympify`.
+- Contras: dependencia pesada; `sympify` usa `eval` internamente (no seguro con entrada no confiable); semántica más rica de lo necesario.
+
+### D. Parser propio (Pratt / recursive descent)
+- Pros: gramática a medida (p.ej. `5 mm` con yuxtaposición), sin rarezas de Python.
+- Contras: más código que mantener y testear; reinventa lo que `ast` ya hace bien.
+
+### E. Librerías existentes (`simpleeval`, `asteval`, `numexpr`)
+- Pros: ya resuelven parte del problema.
+- Contras: dependencia adicional; `asteval` es amplio (más superficie); `numexpr` requiere numpy; ninguno integra unidades. `simpleeval` es pequeño y podría estudiarse como referencia.
+
+### F. Sintaxis de unidades alternativas
+- `5 mm` / `5mm` mediante preprocesado del tokenizador: viable para unidades simples, pero ambiguo con compuestas (`5 m/s`: ¿unidad o división por un parámetro `s`?).
+- Híbrido (`5 mm` simples + corchetes compuestas): descartado para tener una única forma de escribir.
+- `5*mm`: colisiona con parámetros llamados `m`, `s`, `g`…
+- `q("5 mm")`: verboso.
+
+### G. Constantes físicas como nombres sueltos (`g0`, `c`)
+- Contras: colisionan con nombres de parámetro del usuario.
+
+## Consecuencias
+- Sintaxis familiar para usuarios de Python; tooling existente (resaltado, etc.).
+- Una sola sintaxis para literales y expresiones simplifica modelo, UI y formatos: la definición de un parámetro es siempre un texto de expresión.
+- `const` es un nombre reservado de tabla (ADR-0010).
+- Un único módulo concentra el riesgo de seguridad: se cubrirá con tests específicos y de fuzzing.
+
+## Historial de acuerdos
+- 2026-11-02: referencias entre tablas con `tabla.param`; implica grafo global en el store (ADR-0005) y revisar permisos en lecturas indirectas (ADR-0012).
+- 2026-11-02: una única forma de unidades, con corchetes.
+- 2026-11-02: sin funciones definidas por el usuario, nunca.
+- 2026-11-02: strings con concatenación y comparación.
+- 2026-11-02: condicionales fuera de v1.
+- 2026-11-02: literales con la misma sintaxis que las expresiones (`1200[mm]`).
+- 2026-11-02: constantes físicas en el espacio de nombres reservado `const`.
+- 2026-11-02: referencias con namespace `ns.tabla.param` (ADR-0010).
+
+## Relacionado
+- Representación legible de expresiones (LaTeX): idea registrada, fuera del alcance de este ADR; ver [estudio](../studies/expression-rendering.md).

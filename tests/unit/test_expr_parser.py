@@ -1,0 +1,64 @@
+"""Expression parsing, reference extraction and rewriting (ADR-0003)."""
+
+from __future__ import annotations
+
+import pytest
+
+from cosmovars import ExpressionNotAllowed, ExpressionSyntaxError
+from cosmovars.expr import parse, rename_reference
+
+pytestmark = pytest.mark.milestone("M1")
+
+
+@pytest.mark.req("REQ-EXP-001")
+@pytest.mark.parametrize("text", ["1 + 2 * 3", "-(a - b) / c", "a // 2 % 3", "a ** 2", "+a"])
+def test_arithmetic_parses(text: str) -> None:
+    parse(text)
+
+
+@pytest.mark.req("REQ-EXP-004")
+def test_unit_literal_has_single_syntax() -> None:
+    assert parse("5[mm] + 2.5[kg*m/s**2]").references == ()  # units are not references
+    for alternative in ["5mm", "5 mm"]:
+        with pytest.raises(ExpressionSyntaxError):
+            parse(alternative)
+    assert [r.text for r in parse("5 * mm").references] == ["mm"]  # a parameter named mm
+
+
+@pytest.mark.req("REQ-EXP-005")
+def test_conditional_expression_is_not_allowed() -> None:
+    with pytest.raises(ExpressionNotAllowed):
+        parse("a if c else b")
+
+
+@pytest.mark.req("REQ-EXP-008")
+def test_syntax_error_reports_position() -> None:
+    with pytest.raises(ExpressionSyntaxError) as info:
+        parse("largo * (2 + ")
+    assert info.value.col is not None
+    assert info.value.text == "largo * (2 + "
+
+
+@pytest.mark.req("REQ-EXP-009", "REQ-EXP-003", "REQ-TAB-005")
+def test_references_are_extracted_without_evaluating() -> None:
+    expr = parse("largo + materiales.densidad * ns.tabla.param - sqrt(largo)")
+    assert [r.text for r in expr.references] == [
+        "largo",
+        "materiales.densidad",
+        "ns.tabla.param",
+        "largo",
+    ]
+    assert expr.references[1].col == len("largo + ")
+
+
+@pytest.mark.req("REQ-EXP-009")
+def test_function_names_and_math_constants_are_not_references() -> None:
+    assert [r.text for r in parse("sin(pi * x) + e").references] == ["x"]
+
+
+@pytest.mark.req("REQ-TAB-003")
+def test_rename_preserves_formatting() -> None:
+    expr = parse("largo  *  2 + otra.largo + (largo)")
+    assert rename_reference(expr, "largo", "longitud") == (
+        "longitud  *  2 + otra.largo + (longitud)"
+    )

@@ -1,0 +1,211 @@
+# Arquitectura
+
+> Estado: **Proposed**. Resume las propuestas de los [ADRs](adr/); si hay discrepancia, manda el ADR. Terminología en el [glosario](glossary.md).
+
+## 1. Visión general
+
+Cosmovars es un **núcleo Python** con toda la semántica (modelo, expresiones, unidades, grafo, evaluación, sesiones/variantes, versionado) y **adaptadores** alrededor: persistencia, formatos de import/export, CLI y servicio de red. El servicio es una capa fina: no contiene lógica de dominio.
+
+```mermaid
+flowchart TB
+  subgraph Clientes
+    PY[Script / notebook Python]
+    CLI[CLI cosmovars]
+    RM[Plugin Redmine cosmoSys]
+    UI[UI web]
+    OTH[Otros lenguajes]
+  end
+
+  subgraph Adaptadores
+    SVC["service (extra)<br/>REST/JSON + auth"]
+    IO["io: formatos<br/>csv, json · xlsx, yaml (extras)"]
+  end
+
+  subgraph Núcleo
+    ST[store<br/>Store · historial · tags · montajes]
+    WS[overlay · mounts<br/>Session · Variant · commit]
+    ENG[engine<br/>evaluación · snapshots]
+    GR[graph<br/>DAG · ciclos]
+    EXP[expr<br/>parser · evaluador]
+    BK[backends<br/>memory · jsonfile · sqlite]
+    UN[units<br/>puerto UnitSystem]
+    MOD[model<br/>Parameter · Table]
+  end
+
+  PY --> ST
+  CLI --> ST
+  CLI --> IO
+  RM --> SVC
+  UI --> SVC
+  OTH --> SVC
+  SVC --> ST
+  IO --> ST
+  ST --> WS --> ENG --> GR
+  ST --> BK
+  ENG --> EXP --> UN
+  GR --> MOD
+  EXP --> MOD
+  BK --> MOD
+```
+
+## 2. Capas y reglas de dependencia
+
+Un módulo solo puede importar capas **estrictamente inferiores** o módulos de su propio paquete. Lo verifica `tests/architecture/test_layering.py` (REQ-NFR-009), cuya tabla `LAYERS` debe mantenerse sincronizada con esta.
+
+| Nivel | Paquete / módulo | Responsabilidad |
+|---|---|---|
+| 0 | `errors`, `_planned`, `_version` | Excepciones y avisos, marcador de funcionalidad planificada, versión |
+| 1 | `_features`, `semantics` | Carga perezosa de extras (`require`), `FORMAT_VERSION`, `ENGINE_SEMANTICS`, cabecera del store |
+| 2 | `units` | Puerto `UnitSystem`, `Quantity`; backends `native` y `pint` (extra) |
+| 2 | `model` | `Parameter`, `Table`, `Ref`, `ResolvedValue`, tipos, validación |
+| 3 | `expr` | Parser AST con whitelist, extracción y reescritura de referencias, evaluador, funciones |
+| 3 | `backends` | Protocol `Backend` (CAS `append_revision`), `memory`, `jsonfile`, `sqlite` (solo stdlib) |
+| 4 | `graph` | DAG del store, orden topológico, ciclos, dependientes |
+| 5 | `engine` | Evaluación completa/incremental, `Snapshot` inmutable |
+| 6 | `overlay` | `ParameterSpace`, `Overlay` → `Session`/`Variant`, commit, conflictos, diff |
+| 6 | `mounts` | `Mount`: store montado como namespace |
+| 7 | `store` | `Store`: tablas, escrituras, historial, tags, variantes, montajes, semántica |
+| 8 | `io` | Formatos de import/export (registro enchufable; `xlsx`/`yaml` como extras) |
+| 9 | `cli`, `service` *(extra)* | Línea de comandos; app HTTP |
+| 10 | `cosmovars` (fachada) | API pública; no importa `io`, `cli` ni `service` |
+
+Los backends están en el nivel 3 (no junto a `io`) porque `Store` necesita un backend por defecto y `Store.open()` elige `jsonfile`/`sqlite` por la ruta; solo usan stdlib.
+
+Reglas adicionales:
+- Ningún módulo importa estáticamente dependencias fuera de la stdlib salvo las de la allowlist (`[tool.cosmovars] core-allowed-deps`, hoy vacía); las dependencias opcionales se cargan solo con `require()` y un extra declarado — REQ-NFR-001 (`tests/architecture/test_dependency_policy.py`).
+- Los módulos de features opcionales importan su dependencia **de forma perezosa** y lanzan `FeatureNotInstalled` si falta — REQ-NFR-002/003.
+- `service` nunca es importado por nada más; `import cosmovars` no carga ninguna dependencia opcional aunque esté instalada (`tests/architecture/test_optional_features.py`).
+
+## 3. Modelo de datos
+
+```mermaid
+classDiagram
+  class Store {
+    tables: dict~str, Table~
+    head: Revision
+  }
+  class Table {
+    name: str
+    description: str
+    parameters: dict~str, Parameter~
+  }
+  class Parameter {
+    name: str
+    type: ParamType  float|int|str|bool
+    unit: str|None
+    expression: str
+    description: str
+    tags: frozenset~str~
+    locked: bool
+    meta: dict
+  }
+  class ResolvedValue {
+    value: Any
+    unit: str|None
+    status: ok|error
+    error: EvalError|None
+    depends_on: frozenset~Ref~
+  }
+  class Snapshot {
+    revision: RevisionId
+    values: Mapping~Ref, ResolvedValue~
+  }
+  Store "1" o-- "*" Table
+  Table "1" o-- "*" Parameter
+  Snapshot "1" o-- "*" ResolvedValue
+```
+
+- `Ref` = `(namespace | None, table, name)`; textualmente `table.name` o `ns.table.name`. Namespaces de un único nivel con resolución relativa (namespace propio → raíz), ADR-0010. `const` es un nombre de tabla reservado en la raíz (constantes físicas de la librería).
+- `expression` es siempre texto del lenguaje de expresiones; un literal es una expresión sin referencias (`1200[mm]`). `unit` es la unidad declarada, a la que se convierte el resultado.
+- Las **definiciones** (`Parameter`) y los **valores** (`ResolvedValue` en un `Snapshot`) viven separados (ADR-0006). Los objetos del modelo son inmutables (`dataclass(frozen=True)`); editar = crear una versión nueva.
+
+## 4. Lenguaje de expresiones
+
+Subconjunto de Python parseado con `ast.parse(expr, mode="eval")` y validado contra una whitelist de nodos (ADR-0003):
+
+```text
+largo_total = largo + 2 * margen
+area        = largo_total * chasis.ancho
+masa        = area * espesor * materiales.densidad_al
+holgura     = max(5[mm], 0.01 * largo)
+angulo_rad  = atan2(alto, largo)
+cumple_masa = masa < 2[kg]
+etiqueta    = "chasis-" + materiales.nombre
+```
+
+- Referencias: `Name` (misma tabla) o `Attribute(Name)` (`tabla.param`). No se permite ningún otro acceso a atributos.
+- Unidades literales: una única forma, `5[mm]` (sintácticamente un `Subscript` sobre una constante; verificado con `ast.parse` en 3.10 y 3.12).
+- Sin condicionales en v1; sin funciones de usuario (solo las incorporadas).
+- La extracción de referencias se hace sobre el AST, sin evaluar (REQ-EXP-009).
+- La expresión se compila una vez y se cachea por texto.
+
+## 5. Evaluación
+
+```mermaid
+sequenceDiagram
+  participant W as Session
+  participant G as Graph
+  participant E as Engine
+  participant S as Snapshot (nuevo)
+  W->>G: set(param, nueva definición)
+  G->>G: actualizar aristas, detectar ciclo
+  G-->>E: dependientes transitivos en orden topológico
+  loop por cada afectado
+    E->>E: evaluar(expr, valores ya resueltos)
+  end
+  E->>S: copiar snapshot anterior + valores nuevos
+  S-->>W: snapshot publicado (swap atómico)
+```
+
+- Evaluación completa: `graphlib.TopologicalSorter` sobre todo el grafo; los nodos en ciclos se marcan `error` (REQ-DEP-001/002).
+- Evaluación incremental: solo el cierre de dependientes del parámetro cambiado (REQ-DEP-004); el resultado debe ser idéntico a la completa (REQ-DEP-005, test de propiedad).
+- Errores como valores: un error no aborta la evaluación; se propaga a dependientes con causa (REQ-DEP-006).
+
+## 6. Concurrencia, sesiones, variantes y commit
+
+```mermaid
+flowchart LR
+  R5[(Revisión 5<br/>snapshot 5)] --> R6[(Revisión 6<br/>snapshot 6)]
+  R5 -. base .-> WA[Session A<br/>cambios: x]
+  R5 -. base .-> WB[Session B<br/>cambios: y]
+  WA -- commit OK --> R6
+  WB -- commit: base=5 ≠ head=6<br/>¿toca lo mismo que 6? --> D{conflicto?}
+  D -- no: rebase automático --> R7[(Revisión 7)]
+  D -- sí --> X[ConflictError]
+```
+
+- **Lectores**: obtienen la referencia al snapshot publicado (una asignación atómica en CPython) y leen sin bloqueo (REQ-CON-001/002).
+- **Escritores** en el store: serializados con un `RLock` alrededor de commit (REQ-CON-003).
+- **Overlay** (mecanismo común): `dict` copy-on-write de cambios sobre la revisión base. Evalúa en local con su propio snapshot derivado. No bloquea a nadie (ADR-0007).
+- **Session**: overlay efímero con `commit`/`discard`. Commit con concurrencia optimista: si `base == head`, aplica; si no, comprueba si los parámetros tocados fueron modificados entre `base` y `head`: si no, rebase automático; si sí, `ConflictError` (REQ-OVL-003).
+- **Variant**: overlay persistente con nombre; puede seguir la base que evoluciona o anclarse a una revisión (REQ-OVL-005). Se edita mediante una sesión sobre la variante.
+
+### Varios stores y montajes
+Puede haber varios stores (p.ej. uno por proyecto raíz). Un store puede **montar** otro como namespace de solo lectura fijado a una revisión (`corp@v3`), con overrides locales que son un overlay sobre esa revisión. La evaluación siempre ocurre dentro de un único store. Ver ADR-0015.
+
+## 7. Persistencia e import/export
+
+- `store.Backend` (Protocol): `load() -> StoreState`, `append(changeset)`, `revisions()`, `read(revision)`.
+  - `memory` (tests, uso efímero), `jsonfile` (formato canónico de fichero, un JSON por store o por tabla, ordenado y estable para git), `sqlite` (servicio: transacciones, historial append-only).
+- `io` (registro de formatos): `csv` y `json` en núcleo; `xlsx` y `yaml` como extras. Cada formato declara si soporta modo `definitions`, `values` o ambos (ADR-0009, ADR-0014).
+
+## 8. Servicio
+
+- API REST/JSON (borrador en `docs/api/openapi.yaml`, fase B). Recursos: `tables`, `params`, `snapshot`, `sessions`, `variants`, `revisions`, `tags`.
+- Sesiones de servicio identificadas por id y ligadas al token que las crea; caducan por inactividad. Las variantes son persistentes y compartibles.
+- Autenticación por token; ACL por tabla (ADR-0012).
+- Un único proceso (uvicorn) con backend SQLite. Despliegue: `pip install cosmovars[service]`, imagen Docker, o servicio opcional en `cosmoSys_deploy` (patrón de `compose.kroki.yml`).
+
+## 9. Integración con cosmoSys
+
+```mermaid
+flowchart LR
+  RQ[Requisito / csDatum<br/>texto con referencias] --> P[Plugin Redmine<br/>cosmosys_vars]
+  P -- REST + token --> CV[cosmovars service]
+  CV --> DB[(SQLite)]
+  P -- iframe --> UIV[UI de tablas<br/>servida por cosmovars]
+```
+
+- El plugin (repositorio aparte) resuelve referencias del tipo `${cv:tabla.param}` (propuesta) consultando el snapshot, con caché corta.
+- Configuración en settings del plugin: URL y token (mismo patrón que kroki).
+- La UI de tablas podría servirla el propio servicio (HTML + JS sin build) y embeberse en una pestaña de proyecto.

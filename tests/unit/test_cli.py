@@ -1,0 +1,54 @@
+"""Command line interface (M2+)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from cosmovars import Store
+from cosmovars.cli import main
+
+
+@pytest.fixture
+def store_path(tmp_path: Path) -> Path:
+    path = tmp_path / "p.cvstore"
+    s = Store.open(path)
+    s.create_table("t")
+    s.set("t.a", "2[m]", unit="mm")
+    return path
+
+
+@pytest.mark.milestone("M2")
+def test_check_ok(store_path: Path) -> None:
+    assert main(["check", str(store_path)]) == 0
+
+
+@pytest.mark.milestone("M2")
+@pytest.mark.req("REQ-DEP-001")
+def test_check_reports_cycles(store_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    s = Store.open(store_path)
+    s.set("t.b", "c")
+    s.set("t.c", "b")
+    assert main(["check", str(store_path)]) == 1
+    assert "t.b" in capsys.readouterr().out
+
+
+@pytest.mark.milestone("M2")
+def test_eval_prints_value(store_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["eval", str(store_path), "t.a"]) == 0
+    assert capsys.readouterr().out.strip() == "t.a = 2000 mm"
+
+
+@pytest.mark.milestone("M3")
+@pytest.mark.req("REQ-OVL-009")
+def test_session_commands(store_path: Path) -> None:
+    assert main(["session", "list", str(store_path)]) == 0
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-OVL-009")
+def test_history_commands(store_path: Path) -> None:
+    assert main(["log", str(store_path)]) == 0
+    assert main(["tag", str(store_path), "v1"]) == 0
+    assert main(["variant", "list", str(store_path)]) == 0

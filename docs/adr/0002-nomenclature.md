@@ -1,0 +1,52 @@
+# ADR-0002: Nomenclatura del modelo
+
+- **Estado**: Accepted (2026-11-02)
+- **Fecha**: 2026-11-02
+- **Requisitos relacionados**: REQ-PAR-001…008, REQ-OVL-*
+
+## Contexto
+La spec usa indistintamente *constantes, parámetros, valores*. Necesitamos términos estables para código, API y documentación. Ver [glosario](../glossary.md).
+
+## Decisión
+- **Proyecto/paquete**: `cosmovars` (el nombre era tentativo; se mantiene). "vars" actúa como término paraguas.
+- **Elemento base**: `Parameter`. Un único concepto editable.
+- **Constantes**: no son un tipo ni un `kind`; una constante es un `Parameter` cuya expresión es un literal y con `locked=True`. Las constantes físicas universales (g₀, c, h…) no se definen en tablas: las aporta la librería en el espacio de nombres reservado `const` (ADR-0003); el catálogo depende de ADR-0004.
+- **Definición**: siempre una expresión (texto); un literal es una expresión sin referencias (ADR-0003). No hay tipos `Literal`/`Definition` separados.
+- **Valor calculado**: `ResolvedValue` (valor, unidad, estado, error), agrupado en un `Snapshot` inmutable. Es visible en la API (type hints, docs) pero rara vez se escribe; para el caso habitual se ofrece el atajo `store.value(ref)`, que devuelve directamente el valor/cantidad y lanza excepción si el parámetro está en error. En el servicio solo se exponen sus campos (`value`, `unit`, `status`, `error`). Alternativas descartadas: `Value` (ambiguo con el literal), `Result` (genérico), `EvaluatedValue` (equivalente, más largo).
+- **Agrupación**: `Table`; el conjunto de tablas con grafo e historial común es el **`Store`**. Se descarta `Database` porque se confunde con el backend de persistencia (SQLite, etc.), y `Project` porque colisiona con los proyectos de Redmine.
+- **Edición aislada**: dos términos explícitos en la API pública, aunque compartan implementación:
+  - **`Session`**: efímera, edición/evaluación aislada hasta `commit` o `discard`.
+  - **`Variant`**: persistente y con nombre (tabla/escenario de exploración).
+  - Ambas se apoyan en un mecanismo común interno, el **`Overlay`** (copy-on-write sobre una revisión base). Ver ADR-0007.
+
+## Alternativas consideradas
+### A. Tipos distintos `Constant`, `Parameter`, `Value`
+- Pros: refleja literalmente la spec.
+- Contras: la diferencia es solo de mutabilidad/definición; multiplica tipos y casos en API y formatos.
+
+### B. `Variable` / `Var` (en línea con el nombre "cosmovars")
+- Pros: coherente con el nombre del proyecto; familiar para programadores.
+- Contras: en contexto CAD "parámetro" es el término habitual; "variable" sugiere mutabilidad arbitraria.
+
+### C. `Datum` (como cosmoSys)
+- Pros: continuidad con `csDatum`.
+- Contras: en cosmoSys es texto libre sin semántica; reutilizar el nombre puede confundir.
+
+### D. Campo `kind: constant|parameter`
+- Pros: distinción visible y filtrable.
+- Contras: sin reglas propias que lo justifiquen; `locked` basta.
+
+### E. `Workspace` único para sesión y variante
+- Pros: un solo término.
+- Contras: menos explícito para el usuario; se prefiere nombrar los dos casos de uso.
+
+### Nombres de proyecto evaluados
+cosmotab, cosmoeq, cosmosheet, cosmopar, cosmoquant, cosmodim, cosmoform (libres en PyPI a 2026-11-02), cosmocalc (ocupado); cosmoval(s) descartado por proximidad a los "valis" de Valispace; `cosmoSys_*` reservado para el plugin Redmine (p.ej. `cosmoSys_Params`/`cosmoSys_Vars`).
+
+## Consecuencias
+- API: `store.table("chasis")["largo"]`, `store.snapshot()["chasis.largo"]` (→ `ResolvedValue`), `store.value("chasis.largo")` (→ valor), `store.session()`, `store.variant("ligero")`.
+- Formatos de fichero usan las mismas claves (`parameters`, `definition`, `unit`, `locked`…).
+- El servicio expone `/sessions` y `/variants` como recursos distintos.
+
+## Preguntas abiertas
+- Ninguna.

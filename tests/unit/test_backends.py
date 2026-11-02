@@ -1,0 +1,110 @@
+"""Persistence backends and their compare-and-swap contract (ADR-0009, ADR-0016)."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from cosmovars import FormatVersionError, HeadMoved, Semantics, Store
+from cosmovars.backends import Backend, Change, ChangeKind, Revision
+from cosmovars.backends.jsonfile import JsonFileBackend
+from cosmovars.backends.memory import MemoryBackend
+from cosmovars.backends.sqlite import SQLiteBackend
+from cosmovars.semantics import ENGINE_SEMANTICS, FORMAT_VERSION
+
+pytestmark = pytest.mark.milestone("M2")
+
+BACKENDS: dict[str, Callable[[Path], Backend]] = {
+    "memory": lambda _: MemoryBackend(),
+    "jsonfile": lambda tmp: JsonFileBackend(tmp / "p.cvstore"),
+    "sqlite": lambda tmp: SQLiteBackend(tmp / "p.sqlite3"),
+}
+PERSISTENT = ["jsonfile", "sqlite"]
+
+
+def revision(id: int, parent: int | None) -> Revision:
+    return Revision(id, parent, "test", datetime.now(UTC), "", Semantics(),
+                    [Change(ChangeKind.CREATE_TABLE, detail={"table": f"t{id}"})])  # fmt: skip
+
+
+def open_store(kind: str, tmp: Path) -> Store:
+    return Store.open(tmp / ("p.sqlite3" if kind == "sqlite" else "p.cvstore"))
+
+
+@pytest.mark.req("REQ-IO-009")
+@pytest.mark.parametrize("kind", list(BACKENDS))
+def test_compare_and_swap_rejects_stale_head(kind: str, tmp_path: Path) -> None:
+    backend = BACKENDS[kind](tmp_path)
+    head = backend.load().head
+    backend.append_revision(head, revision(1, head))
+    with pytest.raises(HeadMoved):
+        backend.append_revision(head, revision(2, head))
+    assert backend.load().head == 1
+
+
+@pytest.mark.req("REQ-IO-001")
+@pytest.mark.parametrize("kind", PERSISTENT)
+def test_store_round_trip(kind: str, tmp_path: Path) -> None:
+    s = open_store(kind, tmp_path)
+    s.create_table("geom", namespace="proy")
+    s.set("proy.geom.ancho", "120[mm]", unit="mm", tags={"geom"})
+    reopened = open_store(kind, tmp_path)
+    assert reopened.parameter("proy.geom.ancho") == s.parameter("proy.geom.ancho")
+    assert reopened.value("proy.geom.ancho") == pytest.approx(120)
+
+
+@pytest.mark.req("REQ-IO-002")
+def test_json_layout_is_one_file_per_table(tmp_path: Path) -> None:
+    s = open_store("jsonfile", tmp_path)
+    s.create_table("a")
+    s.create_table("b", namespace="ns")
+    root = tmp_path / "p.cvstore"
+    files = sorted(p.relative_to(root).as_posix() for p in root.rglob("*.json"))
+    assert files == ["store.json", "tables/a.json", "tables/ns/b.json"]
+    text = (root / "tables" / "a.json").read_text(encoding="utf-8")
+    assert text.endswith("\n")
+    assert "\n  " in text  # indented, diff-friendly
+
+
+@pytest.mark.req("REQ-IO-007")
+def test_sqlite_write_is_transactional(tmp_path: Path) -> None:
+    backend = SQLiteBackend(tmp_path / "p.sqlite3")
+    bad = Revision(1, None, "test", datetime.now(UTC), "", Semantics(),
+                   [Change(ChangeKind.SET, detail={"broken": object()})])  # fmt: skip
+    with pytest.raises(Exception):  # noqa: B017, PT011 - any serialisation failure
+        backend.append_revision(None, bad)
+    assert backend.load().head is None
+    assert backend.revisions() == []
+
+
+@pytest.mark.req("REQ-SEM-001")
+@pytest.mark.parametrize("kind", PERSISTENT)
+def test_header_is_written(kind: str, tmp_path: Path) -> None:
+    s = open_store(kind, tmp_path)
+    header = open_store(kind, tmp_path).header
+    assert header == s.header
+    assert header.format_version == FORMAT_VERSION
+    assert header.semantics.engine == ENGINE_SEMANTICS
+    assert header.written_by.startswith("cosmovars ")
+
+
+@pytest.mark.req("REQ-SEM-004")
+def test_newer_format_is_rejected(tmp_path: Path) -> None:
+    open_store("jsonfile", tmp_path).create_table("a")
+    header_file = tmp_path / "p.cvstore" / "store.json"
+    data = json.loads(header_file.read_text(encoding="utf-8"))
+    data["format_version"] = FORMAT_VERSION + 1
+    header_file.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(FormatVersionError):
+        open_store("jsonfile", tmp_path).tables()
+
+
+@pytest.mark.req("REQ-SEM-005")
+def test_store_keeps_its_pinned_semantics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    open_store("sqlite", tmp_path).create_table("a")
+    monkeypatch.setattr("cosmovars.semantics.ENGINE_SEMANTICS", ENGINE_SEMANTICS + 1)
+    assert open_store("sqlite", tmp_path).header.semantics.engine == ENGINE_SEMANTICS

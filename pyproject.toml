@@ -1,0 +1,102 @@
+[project]
+name = "cosmovars"
+version = "0.0.1"
+description = "Named parameters with units and math expressions, in tables, with dependency tracking, sessions, variants and history."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Miguel Torres" }]
+requires-python = ">=3.12"
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering",
+    "Typing :: Typed",
+]
+# The core has no runtime dependencies (ADR-0001). Optional features are extras (ADR-0014).
+dependencies = []
+
+[project.optional-dependencies]
+xlsx = ["openpyxl>=3.1"]
+yaml = ["PyYAML>=6.0"]
+pint = ["pint>=0.24"]
+service = ["starlette>=0.37", "uvicorn>=0.30"]
+all = ["cosmovars[xlsx,yaml,pint,service]"]
+
+[project.scripts]
+cosmovars = "cosmovars.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "hypothesis>=6.100",
+    "httpx>=0.27",        # starlette TestClient (service tests)
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "pre-commit>=4.0",
+]
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cosmovars"]
+
+# --- cosmovars project policy (read by tests/architecture) ------------------------------
+[tool.cosmovars]
+# Milestone currently being worked on. Tests marked with a later milestone are
+# expected to fail (strict xfail) until their milestone is reached. See docs/testing.md.
+current-milestone = "M0"
+# Third-party packages the core may import at module level (ADR-0001). Adding one
+# requires an ADR. Empty on purpose.
+core-allowed-deps = []
+# Modules that implement optional features. They may import their extra's dependency,
+# but only lazily (inside functions) through cosmovars._features.require (ADR-0014).
+optional-modules = [
+    "cosmovars.io.xlsx_io",
+    "cosmovars.io.yaml_io",
+    "cosmovars.units.pint_backend",
+    "cosmovars.service.app",
+]
+
+# --- tooling --------------------------------------------------------------------------
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = ["-ra", "--strict-markers", "-m", "not perf"]
+xfail_strict = true
+markers = [
+    "req(*ids): requirement IDs from docs/requirements.md covered by the test",
+    "milestone(name): roadmap milestone (M0..M6) that makes the test pass",
+    "perf: performance budget tests (run with -m perf)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "PT", "N"]
+ignore = ["RUF001", "RUF002", "RUF003", "N818"]  # non-ASCII in docs/units; exception names per ADR-0002
+
+[tool.ruff.lint.isort]
+known-first-party = ["cosmovars", "tests"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+strict = true
+warn_unreachable = true
+
+[[tool.mypy.overrides]]
+module = ["openpyxl.*", "yaml.*", "pint.*", "starlette.*", "uvicorn.*"]
+ignore_missing_imports = true
