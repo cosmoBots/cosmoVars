@@ -73,7 +73,7 @@ Los backends están en el nivel 3 (no junto a `io`) porque `Store` necesita un b
 
 Reglas adicionales:
 - Ningún módulo importa estáticamente dependencias fuera de la stdlib salvo las de la allowlist (`[tool.cosmovars] core-allowed-deps`, hoy vacía); las dependencias opcionales se cargan solo con `require()` y un extra declarado — REQ-NFR-001 (`tests/architecture/test_dependency_policy.py`).
-- Los módulos de features opcionales importan su dependencia **de forma perezosa** y lanzan `FeatureNotInstalled` si falta — REQ-NFR-002/003.
+- Los módulos de features opcionales importan su dependencia **de forma perezosa** y lanzan `FeatureNotInstalledError` si falta — REQ-NFR-002/003.
 - `service` nunca es importado por nada más; `import cosmovars` no carga ninguna dependencia opcional aunque esté instalada (`tests/architecture/test_optional_features.py`).
 
 ## 3. Modelo de datos
@@ -185,7 +185,7 @@ Puede haber varios stores (p.ej. uno por proyecto raíz). Un store puede **monta
 
 ## 7. Persistencia e import/export
 
-- `backends.Backend` (Protocol): `load() -> StoreState`, `append_revision(expected_head, revision)` (compare-and-swap, `HeadMoved`), `revisions()`, `read(revision)`, `save_tag()`, `tags()`.
+- `backends.Backend` (Protocol): `load() -> StoreState`, `append_revision(expected_head, revision)` (compare-and-swap, `HeadMovedError`), `revisions()`, `read(revision)`, `save_tag()`, `tags()`.
   - `memory` (tests, uso efímero), `jsonfile` (formato canónico: un directorio por store, un JSON por tabla, ordenado y estable para git), `sqlite` (servicio: transacciones, historial append-only).
 - `io` (registro de formatos): `csv`, `json` y `ods` en núcleo (stdlib); `xlsx` y `yaml` como extras. Cada formato declara si soporta modo `definitions`, `values` o ambos (ADR-0009, ADR-0014).
 - Hojas de cálculo (`ods`, `xlsx`) comparten layout y lógica en `io/sheets.py`: una hoja por tabla, manifiesto `cosmovars`, hoja de control `cosmovars_base`. El import con manifiesto construye una `Session` y aplica el diff a tres bandas (ADR-0009).

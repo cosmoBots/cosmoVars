@@ -29,11 +29,11 @@ class ExpressionSyntaxError(ExpressionError):
         self.col = col
 
 
-class ExpressionNotAllowed(ExpressionError):
+class ExpressionNotAllowedError(ExpressionError):
     """Syntactically valid Python that is outside the cosmovars expression language."""
 
 
-class ExpressionTooComplex(ExpressionError):
+class ExpressionTooComplexError(ExpressionError):
     """The expression exceeds a size, depth or magnitude limit."""
 
 
@@ -54,7 +54,7 @@ class CycleError(EvaluationError):
         self.path = tuple(path)
 
 
-class UnresolvedReference(EvaluationError):
+class UnresolvedReferenceError(EvaluationError):
     """The expression references a parameter that does not exist."""
 
     def __init__(self, ref: str) -> None:
@@ -80,7 +80,11 @@ class LockedParameterError(ModelError):
 
 
 # --- sessions, commits and history (ADR-0005, ADR-0007, ADR-0008) -----------------------
-class ConflictError(CosmovarsError):
+class CommitError(CosmovarsError):
+    """A commit, promote, mount update or sheet import was rejected; nothing was published."""
+
+
+class ConflictError(CommitError):
     """A commit touches parameters that changed in the base since the session started."""
 
     def __init__(self, conflicts: Sequence[str]) -> None:
@@ -88,12 +92,16 @@ class ConflictError(CosmovarsError):
         self.conflicts = tuple(conflicts)
 
 
-class StrictCommitError(CosmovarsError):
+class StrictCommitError(CommitError):
     """The commit would introduce errors forbidden by the ``strict`` policy."""
 
 
-class HeadMoved(CosmovarsError):
-    """Compare-and-swap failure: the persisted head is not the expected one (ADR-0009)."""
+class HeadMovedError(CosmovarsError):
+    """Compare-and-swap failure: the persisted head is not the expected one (ADR-0009).
+
+    Raised by backends; the core catches it and retries the rebase, so it rarely reaches
+    users. Deliberately not a :class:`CommitError`.
+    """
 
     def __init__(self, expected: object, actual: object) -> None:
         super().__init__(f"head moved: expected {expected!r}, found {actual!r}")
@@ -116,12 +124,12 @@ class CosmovarsWarning(UserWarning):
     """Base class of cosmovars warnings."""
 
 
-class ReferenceRetargeted(CosmovarsWarning):
+class ReferenceRetargetedWarning(CosmovarsWarning):
     """A relative reference now resolves to another table after creating/deleting one."""
 
 
 # --- optional features (ADR-0014) -------------------------------------------------------
-class FeatureNotInstalled(CosmovarsError, ImportError):
+class FeatureNotInstalledError(CosmovarsError, ImportError):
     """An optional feature is used but its extra is not installed."""
 
     def __init__(self, feature: str, extra: str) -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from cosmovars import CycleError, Ref, Status, Store, UnresolvedReference, UpstreamError
+from cosmovars import CycleError, Ref, Status, Store, UnresolvedReferenceError, UpstreamError
 from cosmovars.graph import DependencyGraph
 
 pytestmark = pytest.mark.milestone("M1")
@@ -73,7 +73,7 @@ def test_errors_propagate_with_cause(store: Store) -> None:
 def test_unresolved_reference_is_an_error_of_the_referrer(store: Store) -> None:
     store.set("t.a", "missing + 1")
     error = store.snapshot()["t.a"].error
-    assert isinstance(error, UnresolvedReference)
+    assert isinstance(error, UnresolvedReferenceError)
 
 
 @pytest.mark.req("REQ-DEP-008")

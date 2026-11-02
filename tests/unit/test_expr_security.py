@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from cosmovars import ExpressionError, ExpressionNotAllowed, ExpressionTooComplex, Store
+from cosmovars import ExpressionError, ExpressionNotAllowedError, ExpressionTooComplexError, Store
 from cosmovars.expr import ALLOWED_FUNCTIONS, parse
 from cosmovars.expr.parser import MAX_DEPTH, MAX_LENGTH
 
@@ -37,7 +37,7 @@ def test_forbidden_constructs(text: str) -> None:
 @pytest.mark.milestone("M1")
 @pytest.mark.req("REQ-EXP-011")
 def test_unknown_functions_are_not_allowed() -> None:
-    with pytest.raises(ExpressionNotAllowed):
+    with pytest.raises(ExpressionNotAllowedError):
         parse("my_function(1)")
 
 
@@ -54,7 +54,7 @@ def test_whitelist_has_no_dangerous_builtins() -> None:
     ["1 + " * (MAX_LENGTH // 4) + "1", "(" * (MAX_DEPTH + 1) + "1" + ")" * (MAX_DEPTH + 1)],
 )
 def test_oversized_expressions_are_rejected(text: str) -> None:
-    with pytest.raises(ExpressionTooComplex):
+    with pytest.raises(ExpressionTooComplexError):
         parse(text)
 
 
@@ -62,4 +62,4 @@ def test_oversized_expressions_are_rejected(text: str) -> None:
 @pytest.mark.req("REQ-EXP-007")
 def test_huge_exponent_is_an_error_not_a_hang(store: Store) -> None:
     store.set("t.p", "2 ** 10 ** 10")
-    assert isinstance(store.snapshot()["t.p"].error, ExpressionTooComplex)
+    assert isinstance(store.snapshot()["t.p"].error, ExpressionTooComplexError)

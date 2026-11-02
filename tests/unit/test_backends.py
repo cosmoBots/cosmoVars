@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from cosmovars import FormatVersionError, HeadMoved, Semantics, Store
+from cosmovars import FormatVersionError, HeadMovedError, Semantics, Store
 from cosmovars.backends import Backend, Change, ChangeKind, Revision
 from cosmovars.backends.jsonfile import JsonFileBackend
 from cosmovars.backends.memory import MemoryBackend
@@ -41,7 +41,7 @@ def test_compare_and_swap_rejects_stale_head(kind: str, tmp_path: Path) -> None:
     backend = BACKENDS[kind](tmp_path)
     head = backend.load().head
     backend.append_revision(head, revision(1, head))
-    with pytest.raises(HeadMoved):
+    with pytest.raises(HeadMovedError):
         backend.append_revision(head, revision(2, head))
     assert backend.load().head == 1
 

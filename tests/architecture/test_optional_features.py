@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from cosmovars import FeatureNotInstalled
+from cosmovars import FeatureNotInstalledError
 from cosmovars._features import require
 
 pytestmark = pytest.mark.milestone("M0")
@@ -52,7 +52,7 @@ def test_import_works_without_any_extra() -> None:
 
 @pytest.mark.req("REQ-NFR-003")
 def test_require_raises_feature_not_installed_naming_the_extra() -> None:
-    with pytest.raises(FeatureNotInstalled, match=r"pip install cosmovars\[xlsx\]") as info:
+    with pytest.raises(FeatureNotInstalledError, match=r"pip install cosmovars\[xlsx\]") as info:
         require("cosmovars_no_such_module", extra="xlsx", feature="Excel export")
     assert isinstance(info.value, ImportError)
     assert info.value.extra == "xlsx"
@@ -96,6 +96,6 @@ def test_using_a_missing_feature_names_its_extra(
     monkeypatch: pytest.MonkeyPatch, blocked: str, use: Callable[[], Any], extra: str
 ) -> None:
     monkeypatch.setitem(sys.modules, blocked, None)  # makes the import fail
-    with pytest.raises(FeatureNotInstalled) as info:
+    with pytest.raises(FeatureNotInstalledError) as info:
         use()
     assert info.value.extra == extra

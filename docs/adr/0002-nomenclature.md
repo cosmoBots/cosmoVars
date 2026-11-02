@@ -19,6 +19,23 @@ La spec usa indistintamente *constantes, parámetros, valores*. Necesitamos tér
   - **`Variant`**: persistente y con nombre (tabla/escenario de exploración).
   - Ambas se apoyan en un mecanismo común interno, el **`Overlay`** (copy-on-write sobre una revisión base). Ver ADR-0007.
 
+### Excepciones y avisos (acordado 2026-11-02)
+- **Una sola convención** (PEP 8, como la stdlib): toda excepción termina en `Error` y todo aviso en `Warning` (`UnresolvedReferenceError`, `FeatureNotInstalledError`, `ReferenceRetargetedWarning`). La comprueban ruff (`N818`) y `tests/unit/test_errors.py` (los avisos, que ruff no cubre).
+- Jerarquía con raíces `CosmovarsError` y `CosmovarsWarning`:
+  ```text
+  CosmovarsError
+  ├── ExpressionError ── ExpressionSyntaxError, ExpressionNotAllowedError, ExpressionTooComplexError
+  ├── EvaluationError ── UnitError, CycleError, UnresolvedReferenceError, UpstreamError
+  ├── ModelError ─────── LockedParameterError
+  ├── CommitError ────── ConflictError, StrictCommitError
+  ├── HeadMovedError     (CAS del backend; el core reintenta, no es CommitError)
+  ├── FormatVersionError
+  ├── SheetError
+  └── FeatureNotInstalledError (también ImportError)
+  CosmovarsWarning ───── ReferenceRetargetedWarning
+  ```
+- `CommitError` agrupa todo commit rechazado sin publicar nada (commit de sesión, `promote`, actualización de montaje, import de hoja), para capturarlos con un solo `except`.
+
 ## Alternativas consideradas
 ### A. Tipos distintos `Constant`, `Parameter`, `Value`
 - Pros: refleja literalmente la spec.
@@ -50,3 +67,6 @@ cosmotab, cosmoeq, cosmosheet, cosmopar, cosmoquant, cosmodim, cosmoform (libres
 
 ## Preguntas abiertas
 - Ninguna.
+
+## Historial de acuerdos
+- 2026-11-02: excepciones con sufijo `Error` y avisos con sufijo `Warning`, sin excepciones a la regla; base `CommitError` para commits rechazados.

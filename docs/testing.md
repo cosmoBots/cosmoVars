@@ -24,7 +24,7 @@ def test_self_reference_is_reported_as_cycle(): ...
 ## Niveles
 | Directorio | Qué valida | Hito |
 |---|---|---|
-| `tests/architecture/` | Dependencias del núcleo (allowlist), capas, `import cosmovars` sin extras, `FeatureNotInstalled`, API pública documentada, packaging, **trazabilidad REQ→tests** | M0 |
+| `tests/architecture/` | Dependencias del núcleo (allowlist), capas, `import cosmovars` sin extras, `FeatureNotInstalledError`, API pública documentada, packaging, **trazabilidad REQ→tests** | M0 |
 | `tests/unit/` | Modelo, unidades (parametrizado por backend `UnitSystem`), parser y evaluador de expresiones, seguridad de expresiones, grafo, engine, formatos, backends | M1–M2 |
 | `tests/property/` | Hypothesis: round-trip de unidades y serialización; *incremental ≡ completa* sobre grafos aleatorios; el parser nunca ejecuta código ni lanza excepciones no controladas (fuzzing) | M1–M2 |
 | `tests/concurrency/` | Lectores concurrentes con escritor nunca ven snapshots parciales; aislamiento de sesiones; conflictos de commit | M3 |
@@ -39,7 +39,7 @@ def test_self_reference_is_reported_as_cycle(): ...
 - **Errores** (REQ-DEP-006/007): referencia inexistente; división por cero; incompatibilidad de unidades; propagación con causa.
 - **Unidades** (REQ-UNI-*): `1[m] + 1[mm] == 1.001[m]`; `1[m] + 1[s]` error; `sin(90[deg]) == 1`; `°C` en suma → error; round-trip texto.
 - **Sesiones y variantes** (REQ-OVL-*): edición aislada; lectura heredada; diff; commit; conflicto; rebase sin solapamiento; variante que sigue la base vs anclada.
-- **IO** (REQ-IO-*): round-trip definiciones; export valores; feature xlsx ausente → `FeatureNotInstalled`.
+- **IO** (REQ-IO-*): round-trip definiciones; export valores; feature xlsx ausente → `FeatureNotInstalledError`.
 - **Hojas ODS/XLSX** (REQ-IO-011…013): mismo layout en ambos formatos; sin fórmulas; manifiesto y hoja base; ficheros guardados con LibreOffice en `tests/fixtures/` (celdas repetidas, `text:s`, saltos de línea, una fórmula introducida a mano); import a tres bandas: solo filas cambiadas, conflicto con `fail`/`ours`/`theirs`, `store_id` distinto rechazado.
 
 ## Matriz de trazabilidad

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from cosmovars import ExpressionNotAllowed, ExpressionSyntaxError
+from cosmovars import ExpressionNotAllowedError, ExpressionSyntaxError
 from cosmovars.expr import parse, rename_reference
 
 pytestmark = pytest.mark.milestone("M1")
@@ -27,7 +27,7 @@ def test_unit_literal_has_single_syntax() -> None:
 
 @pytest.mark.req("REQ-EXP-005")
 def test_conditional_expression_is_not_allowed() -> None:
-    with pytest.raises(ExpressionNotAllowed):
+    with pytest.raises(ExpressionNotAllowedError):
         parse("a if c else b")
 
 

@@ -12,7 +12,7 @@ Los parámetros forman un grafo de dependencias que puede cruzar tablas y namesp
 - Grafo **global del store**: nodos = `Ref(namespace, table, name)` (incluye namespaces montados, ADR-0015); aristas = referencias extraídas del AST sin evaluar.
 - Índices directo (`depends_on`) e inverso (`dependents`) mantenidos incrementalmente al cambiar una definición.
 - **Resolución relativa** (ADR-0010): una arista `tabla.param` desde un namespace depende de qué tablas existen. Al crear o borrar una tabla se recalculan solo las referencias relativas potencialmente afectadas; si alguna cambia de destino se emite el aviso de cambio de destino.
-- Referencias a parámetros inexistentes: el nodo queda en error (`UnresolvedReference`) y se mantiene una arista "pendiente" que se resuelve si el parámetro se crea después.
+- Referencias a parámetros inexistentes: el nodo queda en error (`UnresolvedReferenceError`) y se mantiene una arista "pendiente" que se resuelve si el parámetro se crea después.
 
 ### Evaluación
 - **Completa** con `graphlib.TopologicalSorter` (stdlib). Los ciclos se identifican con Tarjan (componentes fuertemente conexas); sus nodos se marcan `error(CycleError(path))` y se evalúa el resto.

@@ -64,8 +64,8 @@ def parse(text: str) -> Expression:
     """Parse and validate ``text``.
 
     Raises :class:`~cosmovars.errors.ExpressionSyntaxError`,
-    :class:`~cosmovars.errors.ExpressionNotAllowed` or
-    :class:`~cosmovars.errors.ExpressionTooComplex`.
+    :class:`~cosmovars.errors.ExpressionNotAllowedError` or
+    :class:`~cosmovars.errors.ExpressionTooComplexError`.
     """
     planned("M1", "Expression parser")
 

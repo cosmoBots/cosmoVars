@@ -79,7 +79,7 @@ class Backend(Protocol):
 
     def append_revision(self, expected_head: int | None, revision: Revision) -> None:
         """Compare-and-swap: persist ``revision`` only if the persisted head is
-        ``expected_head``; otherwise raise :class:`cosmovars.errors.HeadMoved`."""
+        ``expected_head``; otherwise raise :class:`cosmovars.errors.HeadMovedError`."""
         ...
 
     def revisions(self, since: int | None = None) -> Sequence[Revision]:
