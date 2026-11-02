@@ -27,7 +27,7 @@ def test_check_ok(store_path: Path) -> None:
 @pytest.mark.milestone("M2")
 @pytest.mark.req("REQ-DEP-001")
 def test_check_reports_cycles(store_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    s = Store.open(store_path)
+    s = Store.open(store_path, strict=False)
     s.set("t.b", "c")
     s.set("t.c", "b")
     assert main(["check", str(store_path)]) == 1

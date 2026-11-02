@@ -19,6 +19,11 @@ La spec usa indistintamente *constantes, parámetros, valores*. Necesitamos tér
   - **`Variant`**: persistente y con nombre (tabla/escenario de exploración).
   - Ambas se apoyan en un mecanismo común interno, el **`Overlay`** (copy-on-write sobre una revisión base). Ver ADR-0007.
 
+### Bloqueo de parámetros (acordado 2026-11-02)
+- `locked=True` hace del parámetro una constante: `set`, `delete` y `rename` lanzan `LockedParameterError` (`rename` también, porque reescribe referencias en otras tablas).
+- Desbloquear es un acto explícito y trazable: `store.lock(ref)` / `store.unlock(ref)`, cada uno registrado como cambio propio (`ChangeKind.LOCK`) en el historial.
+- Un parámetro `locked` de un store montado no se puede sobrescribir en el anfitrión (ADR-0015).
+
 ### Tipos de dato: sin `Fraction`, `Decimal` ni `complex` (acordado 2026-11-02)
 `ParamType` se mantiene en `float`, `int`, `str`, `bool`:
 - `Fraction`: la exactitud se pierde en cuanto interviene una función o un factor de conversión de unidades, y cambiaría la semántica de `a / b` entre enteros.
@@ -90,3 +95,4 @@ cosmotab, cosmoeq, cosmosheet, cosmopar, cosmoquant, cosmodim, cosmoform (libres
 - 2026-11-02: sin tipos `Fraction`, `Decimal` ni `complex`; `complex` al backlog.
 - 2026-11-02: nombres relativos solo dentro de una `TableView`, cualificados en todo lo demás; operaciones de tabla con nombre cualificado.
 - 2026-11-02: excepciones con sufijo `Error` y avisos con sufijo `Warning`, sin excepciones a la regla; base `CommitError` para commits rechazados.
+- 2026-11-02: `lock()`/`unlock()` explícitos; un parámetro bloqueado rechaza `set`, `delete` y `rename`.

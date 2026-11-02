@@ -113,12 +113,24 @@ class ResolvedValue:
     status: Status
     error: Exception | None = None
     depends_on: frozenset[Ref] = frozenset()
-    origin: str | None = None  # provenance for mounted values, e.g. "corp@v3" (REQ-STO-007)
+    origin: Origin | None = None  # provenance of mounted values (REQ-STO-007)
     tolerance: tuple[Any, Any] | None = None  # resolved (upper, lower) deviations
     uncertainty: Any = None
     min: Any = None
     max: Any = None
     warnings: tuple[ValueWarning, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Origin:
+    """Provenance of a value that comes from a mounted store (ADR-0015)."""
+
+    mount: str  # namespace of the mount, e.g. "corp"
+    at: str  # pinned revision or tag, e.g. "v1" or "42"
+    override: bool = False  # True if the host overrides the definition locally
+
+    def __str__(self) -> str:
+        return f"{self.mount}@{self.at}" + ("+local" if self.override else "")
 
 
 @dataclass(frozen=True, slots=True)

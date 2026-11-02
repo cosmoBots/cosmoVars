@@ -30,7 +30,13 @@ Dentro de una sesión todo está permitido (trabajo en curso). El commit exige u
 | `True` | rechaza | rechaza |
 | `False` | permite, con aviso | permite, con aviso |
 
-Las escrituras directas sin sesión siguen la misma política. "Nuevo" = no presente en el head antes del commit.
+"Nuevo" = no presente en el head antes del commit.
+
+**La política es del store** (`Store(strict="cycles")`, por defecto) y cada `commit(strict=…)` puede sobrescribirla. Escrituras directas sin sesión (acordado 2026-11-02):
+- Un ciclo nuevo se rechaza con `StrictCommitError` (con `"cycles"` o `True`).
+- Otros errores nuevos se aceptan **sin aviso**: al construir una tabla paso a paso hay referencias rotas temporales en cada línea (`a = b + 1` antes de definir `b`), y avisar de cada una sería ruido. Siguen visibles como valores y en `cosmovars check`.
+- Con `strict=True` una escritura directa que introduzca cualquier error se rechaza.
+- Los avisos del informe solo existen en commits de sesión (`CommitReport.warnings`).
 
 ### Renombrar y borrar
 - `rename()` **reescribe automáticamente** todas las expresiones del store que referencian el parámetro (también desde otras tablas y namespaces), en el mismo commit. La reescritura sustituye solo el token, usando las posiciones del AST, y conserva el formato del usuario.
@@ -61,3 +67,4 @@ Las escrituras directas sin sesión siguen la misma política. "Nuevo" = no pres
 ## Historial de acuerdos
 - 2026-11-02: nodos por campo para tolerancia, incertidumbre y límites (ADR-0017).
 - 2026-11-02: política `strict` con `"cycles"` por defecto; `rename()` con reescritura automática; `delete()` con dependientes en error; recálculo de referencias relativas al crear/borrar tablas.
+- 2026-11-02: política `strict` a nivel de store; escrituras directas rechazan ciclos y aceptan otros errores sin aviso.

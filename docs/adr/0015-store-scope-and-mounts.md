@@ -29,7 +29,7 @@ El montaje es un **overlay** (ADR-0007) cuya base es el store montado en la revi
 - Actualizar la revisión del montaje se comporta como un rebase:
   - Si el origen cambió un parámetro sobrescrito localmente → conflicto, resuelto con la política `on_conflict` (`fail` por defecto, `ours`, `theirs`), sin interacción en el core.
   - Si el origen borra un parámetro sobrescrito → el override queda como **huérfano**, con aviso.
-- **Procedencia visible**: el snapshot marca cada valor montado como "de `corp@v3`" o "override local de `corp@v3`"; UI y `diff()` lo muestran. Se puede listar todos los overrides sobre un montaje (auditoría).
+- **Procedencia visible**: `ResolvedValue.origin` es un `Origin(mount="corp", at="v3", override=False)`, cuyo texto es `corp@v3` o `corp@v3+local` si hay override; `None` para parámetros propios del anfitrión. UI, formatos y `diff()` lo muestran. Se puede listar todos los overrides sobre un montaje (auditoría).
 - Las variantes del anfitrión pueden tocar también parámetros montados: es un overlay normal sobre el estado del store (que ya incluye el montaje y sus overrides), no una variante de variante.
 
 ```text
@@ -63,3 +63,6 @@ store "corp"                       store "proyA"
 ## Preguntas abiertas
 - Nombre definitivo del concepto: "montaje" / `Mount`, `Import`, `Link`, `Dependency`…
 - Hito de implementación (propuesta: M4, junto con variantes, porque reutiliza el overlay y necesita historial para fijar revisiones).
+
+## Historial de acuerdos
+- 2026-11-02: procedencia estructurada (`Origin`) en lugar de texto libre.

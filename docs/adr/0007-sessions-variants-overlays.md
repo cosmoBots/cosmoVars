@@ -112,3 +112,4 @@ Variant "ligero" (track=head): overlay {materiales.densidad = 2.7[g/cm**3]}
 - 2026-11-02: `promote()` en v1 y nueva operación `materialize()` para convertir una variante en tablas nuevas independientes.
 - 2026-11-02: una variante puede abarcar varias tablas; los detalles de `materialize()` multi-tabla se deciden en M4.
 - 2026-11-02: `materialize()` se apoya en namespaces de un nivel (ADR-0010).
+- 2026-11-02: confirmado que cada escritura directa es una revisión; se agrupan con `update()`/`transaction()`, sin agrupación automática.

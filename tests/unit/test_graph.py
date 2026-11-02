@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
+import warnings
+
 import pytest
 
-from cosmovars import CycleError, Ref, Status, Store, UnresolvedReferenceError, UpstreamError
+from cosmovars import (
+    CycleError,
+    Ref,
+    Status,
+    Store,
+    StrictCommitError,
+    UnresolvedReferenceError,
+    UpstreamError,
+)
 from cosmovars.graph import DependencyGraph
 
 pytestmark = pytest.mark.milestone("M1")
@@ -49,7 +59,9 @@ def test_dependencies_and_dependents() -> None:
 
 
 @pytest.mark.req("REQ-DEP-002")
-def test_cycle_does_not_block_the_rest(store: Store) -> None:
+def test_cycle_does_not_block_the_rest() -> None:
+    store = Store(strict=False)  # cycles are rejected by default (REQ-DEP-012)
+    store.create_table("t")
     store.set("t.a", "b + 1")
     store.set("t.b", "a + 1")
     store.set("t.c", "2")
@@ -58,6 +70,25 @@ def test_cycle_does_not_block_the_rest(store: Store) -> None:
         assert snap[name].status is Status.ERROR
         assert isinstance(snap[name].error, CycleError)
     assert snap["t.c"].value == 2
+
+
+@pytest.mark.req("REQ-DEP-012")
+def test_direct_write_creating_a_cycle_is_rejected(store: Store) -> None:
+    store.set("t.a", "b + 1")  # b does not exist yet: accepted
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # ... and without any warning
+        store.set("t.c", "missing * 2")
+    with pytest.raises(StrictCommitError):
+        store.set("t.b", "a + 1")
+    assert isinstance(store.snapshot()["t.a"].error, UnresolvedReferenceError)
+
+
+@pytest.mark.req("REQ-DEP-012")
+def test_strict_true_store_rejects_any_new_error() -> None:
+    store = Store(strict=True)
+    store.create_table("t")
+    with pytest.raises(StrictCommitError):
+        store.set("t.a", "1 / 0")
 
 
 @pytest.mark.req("REQ-DEP-006")

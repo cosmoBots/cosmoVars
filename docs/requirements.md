@@ -18,7 +18,7 @@
 | REQ-PAR-003 | Un parámetro numérico puede tener una unidad; `str` y `bool` no. | MUST | M1 | test | Features |
 | REQ-PAR-004 | Un parámetro se define siempre mediante una expresión; un literal es una expresión sin referencias, con la misma sintaxis (`1200[mm]`). | MUST | M1 | test | Features, ADR-0003 |
 | REQ-PAR-005 | Un parámetro tiene descripción opcional y metadatos (`tags`, `meta`). | SHOULD | M1 | test | Features |
-| REQ-PAR-006 | Un parámetro puede marcarse como `locked` (constante): no editable salvo desbloqueo explícito. | SHOULD | M1 | test | Análisis 3.1 |
+| REQ-PAR-006 | Un parámetro puede marcarse como `locked` (constante): no se puede editar, borrar ni renombrar salvo desbloqueo explícito (`unlock`), que queda en el historial. | SHOULD | M1 | test | Análisis 3.1 |
 | REQ-PAR-007 | El valor evaluado se almacena separado de la definición e incluye valor, unidad, estado (`ok`/`error`) y mensaje de error. | MUST | M1 | test | Features |
 | REQ-PAR-008 | El valor resultante se convierte al tipo y unidad declarados; incompatibilidad → estado `error`. | MUST | M1 | test | Análisis 3.3 |
 | REQ-PAR-009 | Un parámetro numérico puede declarar una tolerancia como desviaciones con signo (superior, inferior), con forma abreviada simétrica. | SHOULD | M1 | test | ADR-0017 |
@@ -70,9 +70,10 @@
 | REQ-DEP-006 | Un error en un parámetro se propaga como error a sus dependientes, con causa identificable. | MUST | M1 | test | Análisis 3.4 |
 | REQ-DEP-007 | Una referencia a un parámetro inexistente es un error del parámetro que la contiene. | MUST | M1 | test | Análisis 3.4 |
 | REQ-DEP-008 | Se puede consultar el grafo: dependencias y dependientes de un parámetro. | SHOULD | M1 | test | Features |
-| REQ-DEP-009 | El commit aplica una política `strict`: por defecto (`"cycles"`) rechaza ciclos nuevos y permite otros errores nuevos con aviso; `True` rechaza cualquier error nuevo; `False` permite todo con aviso. | MUST | M3 | test | ADR-0005 |
+| REQ-DEP-009 | El commit aplica una política `strict`, la del store salvo que se indique otra: por defecto (`"cycles"`) rechaza ciclos nuevos y permite otros errores nuevos con aviso; `True` rechaza cualquier error nuevo; `False` permite todo con aviso. | MUST | M3 | test | ADR-0005 |
 | REQ-DEP-010 | Las referencias relativas afectadas se recalculan al crear o borrar tablas. | SHOULD | M1 | test | ADR-0005, ADR-0010 |
 | REQ-DEP-011 | Los campos de un parámetro (tolerancia, incertidumbre, límites) son nodos del grafo; su autorreferencia al nominal no es un ciclo. | SHOULD | M1 | test | ADR-0017 |
+| REQ-DEP-012 | Las escrituras directas aplican la política `strict` del store: con `"cycles"` (por defecto) un ciclo nuevo se rechaza y otros errores nuevos se aceptan sin aviso. | MUST | M1 | test | ADR-0005 |
 
 ## Tablas (TAB)
 
@@ -128,7 +129,7 @@
 | REQ-STO-004 | Actualizar la revisión de un montaje es un commit explícito en el anfitrión, con informe de los valores afectados. | SHOULD | M4 | test | ADR-0015 |
 | REQ-STO-005 | El anfitrión guarda una copia de las definiciones montadas y funciona sin acceso al store de origen. | SHOULD | M4 | test | ADR-0015 |
 | REQ-STO-006 | El anfitrión puede sobrescribir localmente parámetros montados, salvo los `locked`; las actualizaciones del montaje aplican las reglas de conflicto y huérfanos de los overlays. | SHOULD | M4 | test | ADR-0015 |
-| REQ-STO-007 | El snapshot indica la procedencia de cada valor montado (origen fijado u override local) y se pueden listar los overrides. | SHOULD | M4 | test | ADR-0015 |
+| REQ-STO-007 | El snapshot indica la procedencia estructurada de cada valor montado (montaje, revisión/tag, override local) y se pueden listar los overrides. | SHOULD | M4 | test | ADR-0015 |
 | REQ-STO-008 | Un store montado no puede montar a su vez otros stores (un solo nivel). | MUST | M4 | test | ADR-0015 |
 
 ## Formato y semántica (SEM)

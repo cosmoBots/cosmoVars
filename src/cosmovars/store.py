@@ -14,7 +14,15 @@ from cosmovars.backends.jsonfile import JsonFileBackend
 from cosmovars.backends.memory import MemoryBackend
 from cosmovars.backends.sqlite import SQLiteBackend
 from cosmovars.mounts import Mount
-from cosmovars.overlay import Diff, OnConflict, ParameterSpace, Session, Track, Variant
+from cosmovars.overlay import (
+    Diff,
+    OnConflict,
+    ParameterSpace,
+    Session,
+    Strict,
+    Track,
+    Variant,
+)
 from cosmovars.semantics import Semantics, StoreHeader
 from cosmovars.units.base import UnitSystem
 
@@ -22,22 +30,36 @@ from cosmovars.units.base import UnitSystem
 class Store(ParameterSpace):
     """A set of tables sharing one dependency graph and one history (ADR-0008).
 
-    Direct writes (:meth:`set`, :meth:`delete`…) are implicit commits; use
-    :meth:`update`/:meth:`transaction` to group them, or a :meth:`session` to isolate them.
+    Direct writes (:meth:`set`, :meth:`delete`…) are implicit commits, one revision each;
+    use :meth:`update`/:meth:`transaction` to group them, or a :meth:`session` to isolate
+    them.
+
+    ``strict`` is the store's consistency policy (ADR-0005): it applies to direct writes
+    and is the default of every commit. With ``"cycles"`` a direct write that creates a
+    cycle raises :class:`~cosmovars.errors.StrictCommitError`; other new errors (e.g. a
+    reference to a parameter not defined yet) are accepted silently and stay visible as
+    values.
     """
 
-    def __init__(self, backend: Backend | None = None, *, units: UnitSystem | None = None) -> None:
+    def __init__(
+        self,
+        backend: Backend | None = None,
+        *,
+        units: UnitSystem | None = None,
+        strict: Strict = "cycles",
+    ) -> None:
         self.backend: Backend = backend if backend is not None else MemoryBackend()
+        self.strict: Strict = strict
         self._units = units
         self._lock = threading.RLock()
 
     @classmethod
-    def open(cls, path: str | Path) -> Store:
+    def open(cls, path: str | Path, *, strict: Strict = "cycles") -> Store:
         """Open a store by path: ``*.cvstore`` directory (JSON) or ``*.sqlite3`` file."""
         path = Path(path)
         if path.suffix == ".sqlite3":
-            return cls(SQLiteBackend(path))
-        return cls(JsonFileBackend(path))
+            return cls(SQLiteBackend(path), strict=strict)
+        return cls(JsonFileBackend(path), strict=strict)
 
     # --- metadata -----------------------------------------------------------------------
     @property

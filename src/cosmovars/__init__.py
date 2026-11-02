@@ -39,6 +39,7 @@ from cosmovars.errors import (
     UpstreamError,
 )
 from cosmovars.model import (
+    Origin,
     Parameter,
     ParamType,
     Ref,
@@ -73,6 +74,7 @@ __all__ = [
     "LockedParameterError",
     "ModelError",
     "Mount",
+    "Origin",
     "ParamType",
     "Parameter",
     "Ref",

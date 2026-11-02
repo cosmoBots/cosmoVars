@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from cosmovars import LockedParameterError, ModelError, Store
+from cosmovars import LockedParameterError, ModelError, Origin, Store
 
 pytestmark = pytest.mark.milestone("M4")
 
@@ -67,8 +67,10 @@ def test_local_overrides_except_locked(host: Store) -> None:
     with pytest.raises(LockedParameterError):
         host.set("corp.mat.g", "10")
     snap = host.snapshot()
-    assert snap["corp.mat.rho_al"].origin == "local"
-    assert snap["corp.mat.g"].origin == "corp@v1"
+    assert snap["corp.mat.rho_al"].origin == Origin("corp", "v1", override=True)
+    assert snap["corp.mat.g"].origin == Origin("corp", "v1")
+    assert str(snap["corp.mat.rho_al"].origin) == "corp@v1+local"
+    assert snap["t.m"].origin is None
     assert list(host.mounts()["corp"].overrides) == ["mat.rho_al"]
 
 

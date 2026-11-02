@@ -109,6 +109,18 @@ def test_strict_cycles_is_the_default(base: Store) -> None:
 
 
 @pytest.mark.req("REQ-DEP-009")
+def test_commit_inherits_the_store_policy() -> None:
+    lax = Store(strict=False)
+    lax.create_table("t")
+    lax.set("t.a", "1")
+    s = lax.session()
+    s.set("t.a", "b")
+    s.set("t.b", "a")
+    report = s.commit()  # store policy False: the cycle is accepted with a warning
+    assert report.warnings
+
+
+@pytest.mark.req("REQ-DEP-009")
 def test_strict_true_rejects_any_new_error(base: Store) -> None:
     s = base.session()
     s.set("t.c", "1 / 0")

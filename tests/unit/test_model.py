@@ -14,6 +14,7 @@ from cosmovars import (
     Store,
     UnitError,
 )
+from cosmovars.backends import ChangeKind
 from cosmovars.expr import parse
 
 pytestmark = pytest.mark.milestone("M1")
@@ -74,6 +75,29 @@ def test_locked_parameter_cannot_be_edited(store: Store) -> None:
         store.set("t.g", "10[m/s**2]")
     with pytest.raises(LockedParameterError):
         store.delete("t.g")
+    with pytest.raises(LockedParameterError):
+        store.rename("t.g", "gravedad")
+
+
+@pytest.mark.req("REQ-PAR-006")
+def test_unlock_is_explicit(store: Store) -> None:
+    store.set("t.g", "9.80665[m/s**2]")
+    store.lock("t.g")
+    with pytest.raises(LockedParameterError):
+        store.set("t.g", "10[m/s**2]")
+    store.unlock("t.g")
+    store.set("t.g", "10[m/s**2]")
+    assert store.parameter("t.g").locked is False
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-PAR-006", "REQ-VER-001")
+def test_lock_changes_are_recorded(store: Store) -> None:
+    store.set("t.g", "1")
+    store.lock("t.g")
+    store.unlock("t.g")
+    kinds = [c.kind for rev in store.log()[:2] for c in rev.changes]
+    assert kinds == [ChangeKind.LOCK, ChangeKind.LOCK]
 
 
 @pytest.mark.req("REQ-PAR-007")

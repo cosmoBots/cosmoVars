@@ -18,8 +18,10 @@ class ChangeKind(enum.StrEnum):
     SET = "set"
     DELETE = "delete"
     RENAME = "rename"
+    LOCK = "lock"  # detail: {"locked": bool}
     CREATE_TABLE = "create_table"
     DELETE_TABLE = "delete_table"
+    RENAME_TABLE = "rename_table"
     MOUNT = "mount"
     SEMANTICS = "semantics"
 

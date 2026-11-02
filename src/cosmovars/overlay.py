@@ -113,6 +113,14 @@ class ParameterSpace:
         """Delete a parameter; its dependents end up in error (ADR-0005)."""
         planned("M1", "delete")
 
+    def lock(self, ref: str) -> None:
+        """Make a parameter a constant: ``set``, ``delete`` and ``rename`` are refused."""
+        planned("M1", "lock")
+
+    def unlock(self, ref: str) -> None:
+        """Allow editing a locked parameter again; recorded as its own change."""
+        planned("M1", "unlock")
+
     def rename(self, ref: str, new_name: str) -> None:
         """Rename a parameter, rewriting every reference in the store (ADR-0005)."""
         planned("M1", "rename")
@@ -259,10 +267,13 @@ class Session(Overlay):
         message: str = "",
         *,
         on_conflict: OnConflict = "fail",
-        strict: Strict = "cycles",
+        strict: Strict | None = None,
         author: str | None = None,
     ) -> CommitReport:
-        """Publish the changes; deterministic, never interactive (REQ-OVL-008)."""
+        """Publish the changes; deterministic, never interactive (REQ-OVL-008).
+
+        ``strict=None`` uses the store's policy (``Store.strict``, ADR-0005).
+        """
         planned("M3", "Session.commit")
 
     def discard(self) -> None:
