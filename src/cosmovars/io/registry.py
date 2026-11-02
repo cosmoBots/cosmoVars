@@ -10,9 +10,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
+    from cosmovars.overlay import OnConflict
     from cosmovars.store import Store
 
 #: ``definitions`` round-trips expressions; ``values`` exports evaluated results only.
@@ -29,14 +30,17 @@ class Format:
     extra: str | None = None  # optional dependency group, None if stdlib-only
     modes: tuple[Mode, ...] = ("definitions", "values")
     can_import: bool = True
+    #: Spreadsheet with manifest and base sheet: import is a three-way session (ADR-0009).
+    round_trip: bool = False
 
 
 FORMATS: dict[str, Format] = {
     "json": Format("json", (".json",), "cosmovars.io.json_io"),
     "csv": Format("csv", (".csv",), "cosmovars.io.csv_io"),
     "yaml": Format("yaml", (".yaml", ".yml"), "cosmovars.io.yaml_io", extra="yaml"),
-    # Excel: values plus the expression as text, never native formulas.
-    "xlsx": Format("xlsx", (".xlsx",), "cosmovars.io.xlsx_io", extra="xlsx"),
+    # Spreadsheets: values plus the expression as text, never native formulas.
+    "ods": Format("ods", (".ods",), "cosmovars.io.ods_io", round_trip=True),
+    "xlsx": Format("xlsx", (".xlsx",), "cosmovars.io.xlsx_io", extra="xlsx", round_trip=True),
 }
 
 
@@ -65,10 +69,24 @@ def export(
     writer(store, Path(path), mode=mode, tables=tables)
 
 
-def import_(store: Store, path: str | Path, *, format: str | None = None) -> None:
-    """Import definitions from ``path`` into ``store``."""
+def import_(
+    store: Store,
+    path: str | Path,
+    *,
+    format: str | None = None,
+    on_conflict: OnConflict = "fail",
+    force: bool = False,
+) -> Any:
+    """Import definitions from ``path`` into ``store``.
+
+    For round-trip spreadsheets (ODS/XLSX) the import is a session committed with
+    ``on_conflict``; ``force`` accepts a sheet exported from another store. Returns the
+    commit report when there is one.
+    """
     fmt = format_for(path, format)
     if not fmt.can_import:
         raise ValueError(f"format {fmt.name!r} is export-only")
-    reader: Callable[..., None] = import_module(fmt.module).import_
-    reader(store, Path(path))
+    reader: Callable[..., Any] = import_module(fmt.module).import_
+    if fmt.round_trip:
+        return reader(store, Path(path), on_conflict=on_conflict, force=force)
+    return reader(store, Path(path))

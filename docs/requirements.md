@@ -146,12 +146,15 @@
 | REQ-IO-002 | Existe un formato de fichero canónico, legible y apto para control de versiones (diff-friendly): un directorio por store con un fichero por tabla. | MUST | M2 | test | Usos, ADR-0009 |
 | REQ-IO-003 | Se exporta/importa CSV en modo *definiciones* (expresión, unidad, tipo, metadatos). | MUST | M2 | test | Features |
 | REQ-IO-004 | Se exporta CSV en modo *valores* (snapshot evaluado). | MUST | M2 | test | Features |
-| REQ-IO-005 | Se exporta/importa Excel (xlsx) como feature opcional, con valores evaluados y la expresión como texto; nunca fórmulas nativas de Excel. | SHOULD | M2 | test | Features, ADR-0009 |
+| REQ-IO-005 | Se exporta/importa Excel (xlsx) como feature opcional, con el mismo layout que ODS (REQ-IO-011); nunca fórmulas nativas. | SHOULD | M2 | test | Features, ADR-0009 |
 | REQ-IO-006 | Se soporta YAML como feature opcional. | COULD | M2 | test | Usos |
 | REQ-IO-007 | Existe un backend SQLite con escrituras transaccionales. | SHOULD | M2 | test | Usos |
 | REQ-IO-008 | Los formatos de import/export se registran de forma enchufable. | SHOULD | M2 | test | ADR-0014 |
 | REQ-IO-009 | Los backends implementan escritura compare-and-swap del head (`append_revision(expected_head, …)`), de modo que un backend SQL servidor (PostgreSQL) se pueda añadir sin cambiar el core. | SHOULD | M2 | test | ADR-0009 |
 | REQ-IO-010 | Backend PostgreSQL opcional (extra `postgres`). | COULD | Futuro | test | ADR-0009 |
+| REQ-IO-011 | Se exporta/importa ODS (LibreOffice) sin dependencias externas, en modos *definiciones* y *valores*, con la expresión como texto y nunca fórmulas nativas; se leen correctamente ficheros guardados por LibreOffice. | MUST | M2 | test | Integración cosmoSys, ADR-0009 |
+| REQ-IO-012 | Las hojas exportadas (ODS/XLSX) incluyen un manifiesto (formato, `store_id`, head base, semántica, id de export) y la definición base de cada fila. | SHOULD | M2 | test | ADR-0009 |
+| REQ-IO-013 | Importar una hoja con manifiesto aplica solo las filas cambiadas respecto a la base, como una sesión con detección de conflictos a tres bandas (base/actual/propuesto) y política `on_conflict`; se rechaza si el `store_id` no coincide. | SHOULD | M3 | test | ADR-0007, ADR-0009 |
 
 ## Servicio (SVC)
 

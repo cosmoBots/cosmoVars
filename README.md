@@ -6,14 +6,14 @@ Gestor de parámetros con nombre, tipo, unidad y expresiones matemáticas, al es
 # API pública definida; la lógica se implementa a partir de M1 (ver docs/roadmap.md)
 import cosmovars as cv
 
-store = cv.Store()                      # o cv.Store.open("proyA.cvstore")
+store = cv.Store()  # o cv.Store.open("proyA.cvstore")
 store.create_table("chasis")
 store.set("chasis.largo", "1200[mm]", unit="mm")
 store.set("chasis.margen", "15[mm]", unit="mm")
 store.set("chasis.largo_total", "largo + 2 * margen", unit="mm")
-store.value("chasis.largo_total")       # 1230.0
+store.value("chasis.largo_total")  # 1230.0
 
-with store.session() as s:              # edición aislada
+with store.session() as s:  # edición aislada
     s.set("chasis.margen", "20[mm]")
     s.commit("margen mayor")
 ```

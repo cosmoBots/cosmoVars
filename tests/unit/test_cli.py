@@ -52,3 +52,11 @@ def test_history_commands(store_path: Path) -> None:
     assert main(["log", str(store_path)]) == 0
     assert main(["tag", str(store_path), "v1"]) == 0
     assert main(["variant", "list", str(store_path)]) == 0
+
+
+@pytest.mark.milestone("M3")
+@pytest.mark.req("REQ-IO-013", "REQ-OVL-009")
+def test_import_sheet_with_conflict_policy(store_path: Path, tmp_path: Path) -> None:
+    sheet = tmp_path / "t.ods"
+    assert main(["export", str(store_path), str(sheet)]) == 0
+    assert main(["import", str(store_path), str(sheet), "--on-conflict", "ours"]) == 0

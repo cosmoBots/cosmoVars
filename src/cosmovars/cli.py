@@ -13,8 +13,8 @@ from cosmovars._version import __version__
 COMMANDS: dict[str, tuple[str, str]] = {
     "check": ("M2", "validate a store: syntax, units, cycles, unresolved references"),
     "eval": ("M2", "evaluate and print parameters"),
-    "export": ("M2", "export definitions or values to json/csv/yaml/xlsx"),
-    "import": ("M2", "import definitions from json/csv/yaml"),
+    "export": ("M2", "export definitions or values to json/csv/ods/xlsx/yaml"),
+    "import": ("M2", "import definitions from json/csv/ods/xlsx/yaml (--on-conflict for sheets)"),
     "session": ("M3", "open, diff, commit or discard sessions"),
     "variant": ("M4", "create, list, promote or materialize variants"),
     "log": ("M4", "show the revision history"),

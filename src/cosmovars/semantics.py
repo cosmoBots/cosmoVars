@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass, field
 
 from cosmovars._version import __version__
@@ -28,4 +29,6 @@ class StoreHeader:
 
     format_version: int = FORMAT_VERSION
     semantics: Semantics = field(default_factory=Semantics)
+    #: Identity of the store, checked when importing spreadsheets (ADR-0009).
+    store_id: str = field(default_factory=lambda: str(uuid.uuid4()))
     written_by: str = f"cosmovars {__version__}"

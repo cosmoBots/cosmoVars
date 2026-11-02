@@ -106,6 +106,11 @@ class FormatVersionError(CosmovarsError):
     """The store was written with an unsupported format version."""
 
 
+# --- import/export (ADR-0009) -------------------------------------------------------------
+class SheetError(CosmovarsError):
+    """Invalid spreadsheet: formula cells, broken layout or exported from another store."""
+
+
 # --- warnings ---------------------------------------------------------------------------
 class CosmovarsWarning(UserWarning):
     """Base class of cosmovars warnings."""

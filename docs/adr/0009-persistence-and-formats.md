@@ -2,7 +2,7 @@
 
 - **Estado**: Accepted (2026-11-02)
 - **Fecha**: 2026-11-02
-- **Requisitos relacionados**: REQ-IO-001…010
+- **Requisitos relacionados**: REQ-IO-001…013
 
 ## Contexto
 La spec menciona CSV, YAML, JSON, quizá SQLite para persistencia, y CSV/Excel para import/export, distinguiendo si se exporta el snapshot evaluado o también las expresiones.
@@ -51,11 +51,41 @@ Dos modos:
 |---|---|---|---|
 | CSV | import/export | export | stdlib |
 | JSON | import/export | export | stdlib |
+| **ODS** | import/export (expresión como texto) | export | **stdlib** (`zipfile` + `xml.etree`) |
 | XLSX | import/export (expresión como texto) | export | extra `xlsx` (openpyxl) |
 | YAML | import/export | export | extra `yaml` (PyYAML) |
 | TOML | import (stdlib `tomllib`) | — | stdlib; export requeriría `tomli-w` (extra) |
 
 Registro enchufable de formatos (ADR-0014).
+
+### Hojas de cálculo: ODS como formato de referencia (acordado 2026-11-02)
+LibreOffice es la herramienta de hoja de cálculo del ecosistema cosmoSys, que ya hace ida y vuelta con ODS (`cosmoSys/lib/cosmosys/ods_*.rb`). cosmovars adopta **ODS como formato de hoja de cálculo de referencia** y XLSX como alternativa opcional con **el mismo layout**.
+
+- **ODS en el núcleo, solo stdlib**: un `.ods` es un zip con XML; se escribe y lee con `zipfile` y `xml.etree`. Sin extra, compatible con pyodide.
+- **Layout común ODS/XLSX**:
+  - Una hoja por tabla (nombre cualificado `ns.tabla`), columnas `name`, `expression`, `unit`, `type`, `description`, `tags`, `locked` y, solo informativas, `value` y `status`.
+  - Hoja `cosmovars` (manifiesto): `format` (`cosmovars-sheet-v1`), `store_id`, `base_head`, `semantics`, `export_id`, `exported_at`, `written_by`.
+  - Hoja de control `cosmovars_base` (oculta): definición base de cada fila en el momento de exportar.
+  - Nunca fórmulas nativas: las celdas se escriben como texto o número (ver Consecuencias).
+- **Robustez frente a LibreOffice** (lecciones de cosmoSys):
+  - Al leer: expandir `table:number-columns-repeated` / `number-rows-repeated`, interpretar `text:s`, `text:line-break` y varios `text:p`, e ignorar celdas con fórmula (error en la fila).
+  - Al escribir: `mimetype` como primera entrada, sin comprimir.
+  - Fixtures reales guardados con LibreOffice en `tests/fixtures/`.
+- **Importar una hoja = sesión con conflictos a tres bandas** (ADR-0007):
+  - Para cada fila se compara la **base** (`cosmovars_base`), el valor **actual** en el store y el **propuesto** en la hoja.
+  - Solo se aplican las filas con propuesto ≠ base.
+  - Hay conflicto si actual ≠ base y propuesto ∉ {base, actual}; se resuelve con `on_conflict` (`fail` por defecto, `ours`, `theirs`), como cualquier commit.
+  - La base viaja en el fichero, así que funciona con cualquier backend, incluido `jsonfile`, que no guarda historial.
+  - Si el `store_id` del manifiesto no coincide con el del store, se rechaza salvo `force=True`.
+  - Una hoja sin manifiesto (hecha a mano) se importa contra el head actual, sin detección de conflictos.
+- El formato básico (export e import sin conflictos) llega en M2; el import como sesión con conflictos, en M3 junto con las sesiones.
+- Para la detección de store equivocado, `StoreHeader` incorpora un `store_id` (UUID generado al crear el store).
+
+Alternativas descartadas:
+- **odfpy** (puro Python): API de DOM de bajo nivel; las celdas repetidas y `text:s` se siguen tratando a mano, así que aporta poco a cambio de una dependencia.
+- **ezodf / pyexcel-ods3**: dependen de lxml (extensión C) y están poco mantenidos.
+- **ODS como extra**: contradice que sea el formato de referencia del ecosistema.
+- **Plantillas de usuario** (como `csExportTemplate.ods` de cosmoSys, con estilos propios): se aplaza; el layout generado es fijo en v1.
 
 ## Alternativas consideradas
 ### A. YAML como formato canónico
@@ -72,9 +102,11 @@ Registro enchufable de formatos (ADR-0014).
 
 ## Consecuencias
 - El fichero JSON es la forma recomendada de guardar tablas en repositorios.
-- **Excel nunca con fórmulas nativas** (decisión de principio, no solo de v1): abrirían una evaluación paralela no trazable. Se exportan los valores evaluados y la expresión como texto de referencia.
+- **Ninguna hoja de cálculo (ODS o Excel) lleva fórmulas nativas** (decisión de principio, no solo de v1): abrirían una evaluación paralela no trazable. Se exportan los valores evaluados y la expresión como texto. Al importar, una celda con fórmula es un error de esa fila.
+- Mantenemos un lector/escritor ODS propio (acotado al layout de cosmovars) y su batería de fixtures de LibreOffice.
 
 ## Historial de acuerdos
 - 2026-11-02: SQLite por defecto en servicio; PostgreSQL como extra futuro; BD como registro persistente con contrato compare-and-swap.
 - 2026-11-02: `jsonfile` con un fichero por tabla en un directorio por store.
 - 2026-11-02: Excel sin fórmulas nativas, nunca; solo valores + expresión como texto.
+- 2026-11-02: ODS como formato de hoja de cálculo de referencia, en el núcleo con stdlib; XLSX con el mismo layout como extra; importar una hoja es una sesión con conflictos a tres bandas y la base viaja en el fichero.

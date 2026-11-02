@@ -12,13 +12,14 @@ Algunas features necesitan dependencias que no todos los usuarios quieren (Excel
 
   | Extra | Dependencias | Feature | Estado |
   |---|---|---|---|
-  | `xlsx` | openpyxl | Import/export Excel (sin fórmulas nativas) | v1 (M2) |
+  | `xlsx` | openpyxl | Import/export Excel (mismo layout que ODS, sin fórmulas nativas) | v1 (M2) |
   | `yaml` | PyYAML | Import/export YAML | v1 (M2) |
   | `service` | starlette, uvicorn | Servicio REST + UI | v1 (M5) |
   | `postgres` | psycopg | Backend PostgreSQL (ADR-0009) | futuro |
   | `pint` | pint | Backend de unidades pint | según spike de ADR-0004 |
   | `all` | todas las anteriores | — | — |
 
+- **ODS no es un extra**: es el formato de hoja de cálculo de referencia y se implementa con la stdlib (ADR-0009).
 - **Import perezoso**: el módulo de la feature solo importa su dependencia al usarse, dentro de una función auxiliar `require("openpyxl", extra="xlsx")` que lanza `FeatureNotInstalled("Excel support requires: pip install cosmovars[xlsx]")`.
 - **Registro enchufable** de formatos (`cosmovars.io.registry`): los formatos se registran por nombre y extensión; los opcionales se registran siempre (aparecen como disponibles/no disponibles) pero fallan con el mensaje anterior si falta la dependencia.
 - Posibilidad de formatos de terceros mediante *entry points* (`cosmovars.formats`), en el futuro.
@@ -39,3 +40,4 @@ Algunas features necesitan dependencias que no todos los usuarios quieren (Excel
 
 ## Historial de acuerdos
 - 2026-11-02: features con dependencias propias como extras, import perezoso con `FeatureNotInstalled`, registro enchufable de formatos, CI con y sin extras.
+- 2026-11-02: ODS en el núcleo (stdlib), no como extra.

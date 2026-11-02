@@ -1,6 +1,7 @@
-"""Excel import/export: values plus the expression as text, never native formulas (ADR-0009).
+"""Excel import/export (extra ``xlsx``) with the same layout as ODS (ADR-0009).
 
-Import reads the expression column; evaluated values are informative only.
+Values plus the expression as text, never native formulas. Layout and round-trip logic
+live in :mod:`cosmovars.io.sheets`; this module only reads and writes cells.
 """
 
 from __future__ import annotations
@@ -11,9 +12,23 @@ from typing import TYPE_CHECKING
 from cosmovars._features import require
 from cosmovars._planned import planned
 from cosmovars.io.registry import Mode
+from cosmovars.io.sheets import Workbook
 
 if TYPE_CHECKING:
+    from cosmovars.overlay import CommitReport, OnConflict
     from cosmovars.store import Store
+
+
+def write_workbook(workbook: Workbook, path: Path) -> None:
+    """Write sheets as plain text/number cells (never formulas)."""
+    require("openpyxl", extra="xlsx", feature="Excel export")
+    planned("M2", "XLSX writer")
+
+
+def read_workbook(path: Path) -> Workbook:
+    """Read every sheet as plain cell values."""
+    require("openpyxl", extra="xlsx", feature="Excel import")
+    planned("M2", "XLSX reader")
 
 
 def export(
@@ -24,7 +39,9 @@ def export(
     planned("M2", "xlsx export")
 
 
-def import_(store: Store, path: Path) -> None:
-    """Read definitions (expression column) from ``path`` into ``store``."""
+def import_(
+    store: Store, path: Path, *, on_conflict: OnConflict = "fail", force: bool = False
+) -> CommitReport | None:
+    """Read ``path`` into ``store`` (three-way session if it has a manifest)."""
     require("openpyxl", extra="xlsx", feature="Excel import")
     planned("M2", "xlsx import")

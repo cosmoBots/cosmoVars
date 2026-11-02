@@ -185,9 +185,10 @@ Puede haber varios stores (p.ej. uno por proyecto raíz). Un store puede **monta
 
 ## 7. Persistencia e import/export
 
-- `store.Backend` (Protocol): `load() -> StoreState`, `append(changeset)`, `revisions()`, `read(revision)`.
-  - `memory` (tests, uso efímero), `jsonfile` (formato canónico de fichero, un JSON por store o por tabla, ordenado y estable para git), `sqlite` (servicio: transacciones, historial append-only).
-- `io` (registro de formatos): `csv` y `json` en núcleo; `xlsx` y `yaml` como extras. Cada formato declara si soporta modo `definitions`, `values` o ambos (ADR-0009, ADR-0014).
+- `backends.Backend` (Protocol): `load() -> StoreState`, `append_revision(expected_head, revision)` (compare-and-swap, `HeadMoved`), `revisions()`, `read(revision)`, `save_tag()`, `tags()`.
+  - `memory` (tests, uso efímero), `jsonfile` (formato canónico: un directorio por store, un JSON por tabla, ordenado y estable para git), `sqlite` (servicio: transacciones, historial append-only).
+- `io` (registro de formatos): `csv`, `json` y `ods` en núcleo (stdlib); `xlsx` y `yaml` como extras. Cada formato declara si soporta modo `definitions`, `values` o ambos (ADR-0009, ADR-0014).
+- Hojas de cálculo (`ods`, `xlsx`) comparten layout y lógica en `io/sheets.py`: una hoja por tabla, manifiesto `cosmovars`, hoja de control `cosmovars_base`. El import con manifiesto construye una `Session` y aplica el diff a tres bandas (ADR-0009).
 
 ## 8. Servicio
 
