@@ -17,11 +17,24 @@ Los parámetros pueden definirse con expresiones que referencian otros parámetr
 - **Unidades**: una única forma, con corchetes: `5[mm]`, `9.81[m/s**2]`. El contenido del corchete es una expresión de unidad (nombres de unidad, `*`, `/`, `**`). Se descartan `5mm`, `5 mm` y `5*mm`.
 - **Literales**: no hay una sintaxis aparte. Un literal es una expresión sin referencias: `1200[mm]`, `0.3`, `"acero"`, `True`. Misma sintaxis en UI, ficheros y API. Los importadores que reciban valor y unidad en columnas separadas (`1200` | `mm`) construyen `1200[mm]`.
 - **Constantes matemáticas**: `pi`, `e`, `tau`.
-- **Constantes físicas**: espacio de nombres reservado **`const`**, que se comporta como una tabla de solo lectura aportada por la librería: `const.g0`, `const.c`, `const.h`… `const` no puede usarse como nombre de tabla. El catálogo concreto depende del motor de unidades (ADR-0004). Conceptualmente es un montaje integrado y no editable (ADR-0015).
+- **Constantes físicas**: tabla reservada **`const`** de la raíz, de solo lectura y aportada por la librería: `const.g0`, `const.c`, `const.h`… (sintácticamente `tabla.param`). `const` no puede usarse como nombre de tabla en ningún ámbito ni como namespace, de modo que ninguna tabla `ns.const` puede taparla por la resolución relativa (ADR-0010). El catálogo concreto depende del motor de unidades (ADR-0004). Conceptualmente es un montaje integrado y no editable (ADR-0015).
 - **Strings**: concatenación (`+`) y comparación (`==`, `!=`, `<`…). Sin formato ni slicing.
 - **Lógica**: comparaciones y `and`/`or`/`not`, con resultado `bool` (p.ej. `cumple = masa < 2[kg]`).
 - **Funciones**: solo las de la lista blanca incorporada por cosmovars (`sin, cos, tan, asin, acos, atan, atan2, sqrt, exp, log, log10, abs, min, max, round, floor, ceil, hypot, radians, degrees`…), sin kwargs, `*args` ni `**kwargs`. **No habrá funciones definidas por el usuario.**
 - **Excluido en v1**: condicional `a if c else b` (`IfExp`), por falta de caso de uso. Técnicamente no complicaría el DAG (sus dependencias serían la unión de ambas ramas) y se puede añadir más adelante sin romper nada.
+
+### Nombres reservados (acordado 2026-11-03)
+Ningún parámetro, tabla ni namespace puede llamarse como algo que el lenguaje ya da significado (`ModelError`):
+- palabras clave de Python (`and`, `if`, `lambda`…) y `True`, `False`, `None`;
+- constantes matemáticas `pi`, `e`, `tau`;
+- funciones de la lista blanca (`sin`, `min`, `max`…);
+- `const`.
+
+Las *soft keywords* (`match`, `case`, `type`, `_`) no se reservan: son identificadores válidos en una expresión. La lista vive en un único sitio (`cosmovars._names`) que usan el modelo y el parser.
+
+- Pros: un nombre en una expresión significa siempre lo mismo; nada que leer de más (`max` es siempre la función).
+- Contras: nombres habituales como `e` (espesor) o `min` no se pueden usar. Y **añadir una función a la lista blanca es un cambio incompatible** para los stores que tengan un parámetro con ese nombre: exige subir la versión de formato con una migración que lo detecte (ADR-0016).
+- Alternativa descartada: reservar solo palabras clave y constantes, permitiendo nombres de función (`min(…)` y `min` son sintácticamente distintos). Más flexible y sin coste al añadir funciones, pero un mismo nombre tendría dos significados según el contexto.
 
 ### Evaluación
 - **Intérprete propio** que recorre el AST; no se usan `eval()` ni `compile()` de Python. Control total de la semántica (unidades, errores) y de los límites.
@@ -86,6 +99,8 @@ Como el AST nunca se ejecuta con `eval`, el `TypeError` que daría Python al eje
 - 2026-11-02: literales con la misma sintaxis que las expresiones (`1200[mm]`).
 - 2026-11-02: constantes físicas en el espacio de nombres reservado `const`.
 - 2026-11-02: referencias con namespace `ns.tabla.param` (ADR-0010).
+- 2026-11-03: nombres reservados para parámetros, tablas y namespaces: palabras clave, `True`/`False`/`None`, `pi`/`e`/`tau`, funciones de la lista blanca y `const`. Añadir una función es un cambio de formato.
+- 2026-11-03: `const` es una tabla reservada de la raíz (no un namespace), prohibida como nombre de tabla en cualquier ámbito y como namespace.
 
 ## Relacionado
 - Representación legible de expresiones (LaTeX): idea registrada, fuera del alcance de este ADR; ver [estudio](../studies/expression-rendering.md).

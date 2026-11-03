@@ -33,7 +33,7 @@ Regla: **una versión de paquete no cambia valores**. Si un cambio puede alterar
 - **Formato antiguo**: migración explícita (`cosmovars migrate`, con copia de seguridad; en SQLite puede ser automática pero siempre con aviso). Nunca en silencio.
 - **Formato más nuevo** que el soportado: se rechaza o se abre en solo lectura. No hay downgrade.
 - **Semántica fijada por el store**: el store sigue evaluando con la semántica de su cabecera aunque se actualice cosmovars; la librería mantiene disponibles las ediciones anteriores del catálogo de constantes y de la semántica soportada.
-- **Semántica no disponible** (p.ej. se retiró `engine: 1`): el store se abre con aviso, se reevalúa con la semántica actual y se comparan los tags con sus valores congelados, mostrando diferencias.
+- **Semántica no disponible** (p.ej. se retiró `engine: 1`): el store se abre con aviso (`SemanticsUnavailableWarning`, ADR-0002), se reevalúa con la semántica actual y se comparan los tags con sus valores congelados, mostrando diferencias.
 
 ### Adopción de una semántica nueva
 - Es un **commit explícito** ("actualizar semántica a engine 2 / CODATA-2022") con informe de los valores que cambian. Mismo patrón que actualizar un montaje (ADR-0015): `const` es un montaje integrado, y fijar su edición equivale a fijar `const@CODATA-2018`.
@@ -60,3 +60,4 @@ Regla: **una versión de paquete no cambia valores**. Si un cambio puede alterar
 
 ## Historial de acuerdos
 - 2026-11-02: separar formato, semántica y paquete; cabecera explícita en JSON y SQLite; semántica fijada por store y adopción explícita con informe; suite de valores de referencia en CI.
+- 2026-11-03: el aviso de semántica no disponible es `SemanticsUnavailableWarning`.

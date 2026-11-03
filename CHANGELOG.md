@@ -16,7 +16,13 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Parameter fields `tolerance` (signed deviations), `uncertainty` (1σ) and `min`/`max`, with non-blocking `ValueWarning`s.
 - Store-level `strict` policy, explicit `lock()`/`unlock()`, structured `Origin` for mounted values, `CommitError` base class.
 - AI assistant context in `CLAUDE.md`.
+- Reserved names for parameters, tables and namespaces (keywords, `True`/`False`/`None`, `pi`/`e`/`tau`, built-in functions, `const`) in `cosmovars._names`.
+- `FieldRef`: internal graph node for tolerance, uncertainty and bounds fields.
+- `FormatNotSupportedError` and `SemanticsUnavailableWarning`.
 
 ### Changed
 - Exceptions renamed with an `Error` suffix and warnings with `Warning` (`UnresolvedReferenceError`, `HeadMovedError`, `FeatureNotInstalledError`, `ReferenceRetargetedWarning`…).
 - Table operations take qualified names (`"ligero.chasis"`) instead of a `namespace=` argument.
+- `ValueWarning`, `WarningCode` and `ResolvedValue.warnings` renamed to `Notice`, `NoticeCode` and `ResolvedValue.notices`.
+- Unknown or export-only formats raise `FormatNotSupportedError` instead of `ValueError`.
+- Relative references resolve by table existence; creating or deleting the table emits `ReferenceRetargetedWarning`.

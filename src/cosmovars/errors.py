@@ -115,6 +115,10 @@ class FormatVersionError(CosmovarsError):
 
 
 # --- import/export (ADR-0009) -------------------------------------------------------------
+class FormatNotSupportedError(CosmovarsError, ValueError):
+    """No import/export format for that name or suffix, or the format is export-only."""
+
+
 class SheetError(CosmovarsError):
     """Invalid spreadsheet: formula cells, broken layout or exported from another store."""
 
@@ -126,6 +130,10 @@ class CosmovarsWarning(UserWarning):
 
 class ReferenceRetargetedWarning(CosmovarsWarning):
     """A relative reference now resolves to another table after creating/deleting one."""
+
+
+class SemanticsUnavailableWarning(CosmovarsWarning):
+    """The store's pinned semantics is not available; values use the current one (ADR-0016)."""
 
 
 # --- optional features (ADR-0014) -------------------------------------------------------

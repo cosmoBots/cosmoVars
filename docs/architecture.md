@@ -54,7 +54,7 @@ Un módulo solo puede importar capas **estrictamente inferiores** o módulos de 
 
 | Nivel | Paquete / módulo | Responsabilidad |
 |---|---|---|
-| 0 | `errors`, `_planned`, `_version` | Excepciones y avisos, marcador de funcionalidad planificada, versión |
+| 0 | `errors`, `_planned`, `_version`, `_names` | Excepciones y avisos, marcador de funcionalidad planificada, versión, nombres del lenguaje (funciones, constantes, reservados) |
 | 1 | `_features`, `semantics` | Carga perezosa de extras (`require`), `FORMAT_VERSION`, `ENGINE_SEMANTICS`, cabecera del store |
 | 2 | `units` | Puerto `UnitSystem`, `Quantity`; backends `native` y `pint` (extra) |
 | 2 | `model` | `Parameter`, `Table`, `Ref`, `ResolvedValue`, tipos, validación |
@@ -107,13 +107,13 @@ classDiagram
     value: Any
     unit: str|None
     status: ok|error
-    error: EvalError|None
+    error: EvaluationError|None
     depends_on: frozenset~Ref~
     tolerance: (float, float)|None
     uncertainty: float|None
     min: float|None
     max: float|None
-    warnings: tuple~ValueWarning~
+    notices: tuple~Notice~
   }
   class Snapshot {
     revision: RevisionId
@@ -124,9 +124,10 @@ classDiagram
   Snapshot "1" o-- "*" ResolvedValue
 ```
 
-- `Ref` = `(namespace | None, table, name)`; textualmente `table.name` o `ns.table.name`. Namespaces de un único nivel con resolución relativa (namespace propio → raíz), ADR-0010. `const` es un nombre de tabla reservado en la raíz (constantes físicas de la librería).
+- `Ref` = `(namespace | None, table, name)`; textualmente `table.name` o `ns.table.name`. Namespaces de un único nivel con resolución relativa (namespace propio → raíz), ADR-0010. La tabla se decide por existencia (si existe `ns.tabla`, manda aunque le falte el parámetro). `const` es una tabla reservada de la raíz (constantes físicas de la librería), prohibida como nombre en cualquier ámbito, igual que el resto de nombres reservados (ADR-0003).
 - `expression` es siempre texto del lenguaje de expresiones; un literal es una expresión sin referencias (`1200[mm]`). `unit` es la unidad declarada, a la que se convierte el resultado.
-- `tolerance` (desviaciones con signo), `uncertainty` (1σ) y `min`/`max` son expresiones opcionales que pueden usar el nominal del propio parámetro; no se propagan. Las violaciones son avisos (`warnings`), no errores (ADR-0017).
+- `tolerance` (desviaciones con signo), `uncertainty` (1σ) y `min`/`max` son expresiones opcionales que pueden usar el nominal del propio parámetro; no se propagan (ni sus valores ni sus errores). Las violaciones son avisos (`notices`), no errores (ADR-0017). En el grafo cada campo es un nodo interno `FieldRef` (ADR-0005).
+- Validación (ADR-0002): `Parameter` comprueba solo lo independiente del contexto (nombre no reservado, unidad solo en numéricos, campos solo en numéricos); la sintaxis y las unidades las comprueba `set()`, y los cargadores dejan las definiciones rotas como valores en error.
 - Las **definiciones** (`Parameter`) y los **valores** (`ResolvedValue` en un `Snapshot`) viven separados (ADR-0006). Los objetos del modelo son inmutables (`dataclass(frozen=True)`); editar = crear una versión nueva.
 
 ## 4. Lenguaje de expresiones

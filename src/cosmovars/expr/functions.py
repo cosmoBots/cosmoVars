@@ -1,17 +1,11 @@
 """Built-in functions and constants of the expression language (ADR-0003).
 
-This whitelist is the complete set: there are no user-defined functions (REQ-EXP-011).
+The names live in :mod:`cosmovars._names`, shared with the model that reserves them;
+this module will hold their implementations.
 """
 
 from __future__ import annotations
 
-ALLOWED_FUNCTIONS: frozenset[str] = frozenset(
-    {
-        "sin", "cos", "tan", "asin", "acos", "atan", "atan2",
-        "sqrt", "exp", "log", "log10", "hypot",
-        "abs", "min", "max", "round", "floor", "ceil",
-        "radians", "degrees",
-    }
-)  # fmt: skip
+from cosmovars._names import ALLOWED_FUNCTIONS, MATH_CONSTANTS
 
-MATH_CONSTANTS: frozenset[str] = frozenset({"pi", "e", "tau"})
+__all__ = ["ALLOWED_FUNCTIONS", "MATH_CONSTANTS"]

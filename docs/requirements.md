@@ -13,7 +13,7 @@
 
 | ID | Requisito | Prioridad | Hito | Verificación | Origen |
 |---|---|---|---|---|---|
-| REQ-PAR-001 | Un parámetro tiene un nombre que es un identificador válido (`[A-Za-z_][A-Za-z0-9_]*`), único dentro de su tabla. | MUST | M1 | test | Features |
+| REQ-PAR-001 | Un parámetro tiene un nombre que es un identificador válido (`[A-Za-z_][A-Za-z0-9_]*`), único dentro de su tabla y distinto de los nombres reservados del lenguaje (palabras clave, `True`/`False`/`None`, `pi`/`e`/`tau`, funciones incorporadas, `const`); lo mismo aplica a tablas y namespaces. | MUST | M1 | test | Features |
 | REQ-PAR-002 | Un parámetro tiene un tipo de dato entre `float`, `int`, `str`, `bool`. | MUST | M1 | test | Features |
 | REQ-PAR-003 | Un parámetro numérico puede tener una unidad; `str` y `bool` no. | MUST | M1 | test | Features |
 | REQ-PAR-004 | Un parámetro se define siempre mediante una expresión; un literal es una expresión sin referencias, con la misma sintaxis (`1200[mm]`). | MUST | M1 | test | Features, ADR-0003 |
@@ -24,7 +24,7 @@
 | REQ-PAR-009 | Un parámetro numérico puede declarar una tolerancia como desviaciones con signo (superior, inferior), con forma abreviada simétrica. | SHOULD | M1 | test | ADR-0017 |
 | REQ-PAR-010 | Un parámetro numérico puede declarar una incertidumbre típica (1σ). | SHOULD | M1 | test | ADR-0017 |
 | REQ-PAR-011 | Un parámetro numérico puede declarar límites `min`/`max`. | SHOULD | M1 | test | ADR-0017 |
-| REQ-PAR-012 | Tolerancia, incertidumbre y límites son expresiones con unidad compatible, pueden referenciar otros parámetros y el nominal del propio parámetro, y no se propagan a los dependientes. | SHOULD | M1 | test | ADR-0017 |
+| REQ-PAR-012 | Tolerancia, incertidumbre y límites son expresiones con unidad compatible, pueden referenciar otros parámetros y el nominal del propio parámetro, y no se propagan a los dependientes (ni sus valores ni sus errores). | SHOULD | M1 | test | ADR-0017 |
 | REQ-PAR-013 | Un nominal o rango de tolerancia fuera de límites, o una tolerancia/incertidumbre más estrecha que la inducida por sus entradas directas, produce un aviso en el valor resuelto sin marcarlo como error. | SHOULD | M1 | test | ADR-0017 |
 
 ## Expresiones (EXP)
@@ -43,7 +43,7 @@
 | REQ-EXP-010 | Las expresiones con strings admiten concatenación y comparación. | SHOULD | M1 | test | ADR-0003 |
 | REQ-EXP-011 | Solo se pueden usar las funciones que incorpora cosmovars; no hay mecanismo de funciones definidas por el usuario. | MUST | M1 | test | ADR-0003 |
 | REQ-EXP-012 | Una expresión (y su parámetro) se puede representar de forma legible para humanos, p.ej. en LaTeX. | COULD | Por definir | test | Autor (2026-11-02), ver `studies/expression-rendering.md` |
-| REQ-EXP-013 | Las constantes físicas están disponibles en el espacio de nombres reservado `const` (`const.g0`), que no puede usarse como nombre de tabla. | SHOULD | M1 | test | ADR-0003 |
+| REQ-EXP-013 | Las constantes físicas están disponibles en la tabla reservada `const` de la raíz (`const.g0`); `const` no puede usarse como nombre de tabla en ningún ámbito ni como namespace. | SHOULD | M1 | test | ADR-0003 |
 
 ## Unidades (UNI)
 
@@ -72,7 +72,7 @@
 | REQ-DEP-008 | Se puede consultar el grafo: dependencias y dependientes de un parámetro. | SHOULD | M1 | test | Features |
 | REQ-DEP-009 | El commit aplica una política `strict`, la del store salvo que se indique otra: por defecto (`"cycles"`) rechaza ciclos nuevos y permite otros errores nuevos con aviso; `True` rechaza cualquier error nuevo; `False` permite todo con aviso. | MUST | M3 | test | ADR-0005 |
 | REQ-DEP-010 | Las referencias relativas afectadas se recalculan al crear o borrar tablas. | SHOULD | M1 | test | ADR-0005, ADR-0010 |
-| REQ-DEP-011 | Los campos de un parámetro (tolerancia, incertidumbre, límites) son nodos del grafo; su autorreferencia al nominal no es un ciclo. | SHOULD | M1 | test | ADR-0017 |
+| REQ-DEP-011 | Los campos de un parámetro (tolerancia, incertidumbre, límites) son nodos del grafo; su autorreferencia al nominal no es un ciclo, ni lo son los límites cruzados entre parámetros (`a.max = b`, `b.min = a`). | SHOULD | M1 | test | ADR-0017 |
 | REQ-DEP-012 | Las escrituras directas aplican la política `strict` del store: con `"cycles"` (por defecto) un ciclo nuevo se rechaza y otros errores nuevos se aceptan sin aviso. | MUST | M1 | test | ADR-0005 |
 
 ## Tablas (TAB)
@@ -84,8 +84,8 @@
 | REQ-TAB-003 | Renombrar un parámetro reescribe automáticamente todas las referencias del store conservando el formato; borrar un parámetro referenciado deja a sus dependientes en error y lo informa. | SHOULD | M1 | test | ADR-0005 |
 | REQ-TAB-004 | Las tablas se pueden listar, y sus parámetros buscar/filtrar por nombre, tag y descripción. | SHOULD | M2 | test | cosmoSys |
 | REQ-TAB-005 | Las tablas pueden agruparse en namespaces de un único nivel; las referencias admiten `ns.tabla.param`. | SHOULD | M1 | test | ADR-0010 |
-| REQ-TAB-006 | Dentro de un namespace, `tabla.param` se resuelve primero en el namespace y después en la raíz. | SHOULD | M1 | test | ADR-0010 |
-| REQ-TAB-007 | Se avisa cuando una referencia relativa cambia de tabla destino por crear o borrar tablas. | SHOULD | M1 | test | ADR-0010 |
+| REQ-TAB-006 | Dentro de un namespace, `tabla.param` se resuelve primero en el namespace y después en la raíz, según exista la tabla (no el parámetro). | SHOULD | M1 | test | ADR-0010 |
+| REQ-TAB-007 | Se avisa al crear o borrar una tabla cuando una referencia relativa cambia por ello de tabla destino. | SHOULD | M1 | test | ADR-0010 |
 
 ## Sesiones, variantes y overlays (OVL)
 

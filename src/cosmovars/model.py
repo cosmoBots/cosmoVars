@@ -10,11 +10,9 @@ from typing import Any
 
 from cosmovars._planned import planned
 
-#: Identifier syntax for parameters, tables and namespaces (REQ-PAR-001).
+#: Identifier syntax for parameters, tables and namespaces (REQ-PAR-001). Names in
+#: :data:`cosmovars._names.RESERVED_NAMES` are refused as well (ADR-0003).
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-
-#: Table name reserved for the physical constants provided by the library (ADR-0003).
-RESERVED_CONSTANTS_TABLE = "const"
 
 
 class ParamType(enum.StrEnum):
@@ -33,8 +31,8 @@ class Status(enum.StrEnum):
     ERROR = "error"
 
 
-class WarningCode(enum.StrEnum):
-    """Kinds of warnings attached to a resolved value (ADR-0017)."""
+class NoticeCode(enum.StrEnum):
+    """Kinds of notices attached to a resolved value (ADR-0017)."""
 
     OUT_OF_BOUNDS = "out_of_bounds"
     TOLERANCE_OUT_OF_BOUNDS = "tolerance_out_of_bounds"
@@ -106,7 +104,12 @@ class Parameter:
 
 @dataclass(frozen=True, slots=True)
 class ResolvedValue:
-    """Result of evaluating a parameter (REQ-PAR-007). Never edited directly."""
+    """Result of evaluating a parameter (REQ-PAR-007). Never edited directly.
+
+    ``value`` is the nominal. If a field (tolerance, bounds…) cannot be evaluated the
+    status is ``error`` but ``value`` keeps the nominal, which dependents still use:
+    fields propagate neither values nor errors (ADR-0005).
+    """
 
     value: Any
     unit: str | None
@@ -118,7 +121,7 @@ class ResolvedValue:
     uncertainty: Any = None
     min: Any = None
     max: Any = None
-    warnings: tuple[ValueWarning, ...] = ()
+    notices: tuple[Notice, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,10 +137,13 @@ class Origin:
 
 
 @dataclass(frozen=True, slots=True)
-class ValueWarning:
-    """A non-blocking finding about a resolved value; the value stays usable."""
+class Notice:
+    """A non-blocking finding about a resolved value; the value stays usable.
 
-    code: WarningCode
+    Data of the value, like ``ResolvedValue.error``, not a Python warning (ADR-0002).
+    """
+
+    code: NoticeCode
     message: str
 
 
@@ -152,10 +158,15 @@ class Table:
 
 
 def validate_parameter(param: Parameter) -> None:
-    """Check name, type/unit coherence and expression syntax (REQ-PAR-001..004)."""
+    """Check the context-free rules (ADR-0002), raising :class:`ModelError`.
+
+    Name (identifier, not reserved), unit only on numeric types, tolerance/uncertainty/
+    bounds only on numeric types. Expression syntax and units depend on the store's
+    unit system and are checked by ``ParameterSpace.set`` (REQ-PAR-001..004).
+    """
     planned("M1", "Parameter validation")
 
 
 def validate_table_name(name: str, *, namespace: str | None = None) -> None:
-    """Check a table or namespace name, including the reserved ``const`` (REQ-EXP-013)."""
+    """Check a table or namespace name: identifier, not reserved (``const`` included)."""
     planned("M1", "Table name validation")

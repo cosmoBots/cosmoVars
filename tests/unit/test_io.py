@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from cosmovars import ParamType, Store
+from cosmovars import FormatNotSupportedError, ParamType, Store
 from cosmovars import io as cvio
 
 pytestmark = pytest.mark.milestone("M2")
@@ -69,7 +69,7 @@ def test_csv_values_include_tolerances_bounds_and_warnings(sample: Store, tmp_pa
     assert (float(ancho["tol_upper"]), float(ancho["tol_lower"])) == pytest.approx((0.2, -0.1))
     assert float(ancho["uncertainty"]) == pytest.approx(0.05)
     assert (float(ancho["min"]), float(ancho["max"])) == pytest.approx((0, 150))
-    assert "out_of_bounds" in rows["alto"]["warnings"]
+    assert "out_of_bounds" in rows["alto"]["notices"]
 
 
 @pytest.mark.req("REQ-IO-005")
@@ -116,3 +116,15 @@ def test_formats_are_pluggable(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     store = Store()
     cvio.export(store, tmp_path / "x.fake")
     assert calls == [(store, tmp_path / "x.fake", {"mode": "definitions", "tables": None})]
+
+
+@pytest.mark.milestone("M0")
+@pytest.mark.req("REQ-IO-008")
+def test_unknown_format_is_a_cosmovars_error(tmp_path: Path) -> None:
+    for call in (
+        lambda: cvio.format_for(tmp_path / "x.unknown"),
+        lambda: cvio.format_for(tmp_path / "x.json", "unknown"),
+    ):
+        with pytest.raises(FormatNotSupportedError):
+            call()
+    assert issubclass(FormatNotSupportedError, ValueError)

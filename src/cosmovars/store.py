@@ -112,7 +112,10 @@ class Store(ParameterSpace):
         planned("M4", "Store.revert")
 
     def tag(self, name: str, *, revision: int | None = None, variant: str | None = None) -> Tag:
-        """Create an immutable tag freezing values and semantics (REQ-VER-007)."""
+        """Create an immutable tag freezing values and semantics (REQ-VER-007).
+
+        Raises :class:`~cosmovars.errors.ModelError` if the tag already exists.
+        """
         planned("M4", "Store.tag")
 
     def tags(self) -> Mapping[str, Tag]:

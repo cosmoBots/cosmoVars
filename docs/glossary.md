@@ -5,7 +5,7 @@
 | Término (código) | Español | Definición |
 |---|---|---|
 | **Parameter** | Parámetro | Elemento base: nombre + tipo + unidad + expresión + metadatos. Es la *fuente*, lo que el usuario edita. |
-| **Constant** | Constante | No es un tipo distinto: un `Parameter` cuya expresión es un literal y con `locked=True`. Las constantes físicas universales no van en tablas: las aporta la librería en el espacio de nombres reservado `const` (`const.g0`, `const.c`…). |
+| **Constant** | Constante | No es un tipo distinto: un `Parameter` cuya expresión es un literal y con `locked=True`. Las constantes físicas universales no van en tablas del usuario: las aporta la librería en la tabla reservada `const` (`const.g0`, `const.c`…). |
 | **Expression** (definición) | Expresión | Lo que fija el valor de un parámetro. Siempre es un texto en el lenguaje de expresiones (ADR-0003). |
 | **Literal** | Literal | No es una sintaxis aparte: una expresión sin referencias (`1200[mm]`, `0.3`, `"acero"`, `True`). |
 | **Reference** | Referencia | Mención a otro parámetro dentro de una expresión: `largo` (misma tabla) o `chasis.largo` (otra tabla). |
@@ -15,7 +15,9 @@
 | **Table** | Tabla | Conjunto con nombre de parámetros. Unidad de organización, permisos y export. |
 | **Tolerance** | Tolerancia | Desviaciones admitidas (superior, inferior, con signo) respecto al nominal. Se guarda, no se propaga (ADR-0017). |
 | **Uncertainty** | Incertidumbre | Incertidumbre típica (1σ) del valor. Se guarda, no se propaga. |
-| **Bounds** | Límites | `min`/`max` del valor resuelto; violarlos produce un aviso. |
+| **Bounds** | Límites | `min`/`max` del valor resuelto; violarlos produce un aviso (`Notice`). |
+| **Notice** | Aviso | Hallazgo no bloqueante sobre un valor resuelto (`ResolvedValue.notices`, con un `NoticeCode`): fuera de límites, tolerancia más estrecha que la inducida… Es un dato del valor, no un warning de Python (ADR-0002). |
+| **Reserved name** | Nombre reservado | Nombre que no puede usarse para parámetros, tablas ni namespaces: palabras clave, `True`/`False`/`None`, `pi`/`e`/`tau`, funciones incorporadas y `const` (ADR-0003). |
 | **TableView** | Vista de tabla | Acceso vivo a una tabla con nombres de parámetro relativos (`chasis.value("largo")`); delega en el store, sesión o variante. |
 | **Namespace** | Espacio de nombres | Agrupación de tablas de un único nivel (`ligero.chasis`). Dentro de un namespace, `tabla.param` se resuelve primero en el propio namespace y después en la raíz. |
 | **Store** | Almacén | Conjunto de tablas que comparten un grafo de dependencias y un historial. Equivale a una "base de datos" de cosmovars. Típicamente uno por proyecto raíz; puede haber varios. |

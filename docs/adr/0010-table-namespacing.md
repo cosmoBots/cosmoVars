@@ -11,7 +11,7 @@ Los parámetros se agrupan en tablas, con acceso `tabla.param`. La spec pregunta
 **Namespaces de un único nivel**, sin jerarquías.
 
 - Un store contiene tablas en la **raíz** y tablas dentro de **namespaces**. Un namespace es solo un nombre identificador que agrupa tablas; no se anidan.
-- Nombres de tabla y namespace: identificadores únicos en su ámbito. `const` está reservado como tabla de la raíz (constantes físicas, ADR-0003) y no puede usarse como namespace.
+- Nombres de tabla y namespace: identificadores únicos en su ámbito. `const` está reservado como tabla de la raíz (constantes físicas, ADR-0003): no puede usarse como nombre de tabla en ningún namespace ni como namespace. Se aplican además los nombres reservados de ADR-0003.
 - **Sintaxis de referencia**: el número de segmentos indica el significado, sin ambigüedad:
 
   | Referencia | Significado |
@@ -21,6 +21,8 @@ Los parámetros se agrupan en tablas, con acceso `tabla.param`. La spec pregunta
   | `ligero.materiales.densidad` | namespace + tabla + parámetro (absoluta) |
 
 - **Resolución relativa**: dentro de una tabla del namespace `ns`, la referencia `tabla.param` se busca primero en `ns.tabla` y, si no existe, en la `tabla` de la raíz. Desde la raíz, `tabla.param` siempre es la raíz.
+  - **Se decide por existencia de la tabla, no del parámetro** (acordado 2026-11-03): si existe `ns.tabla`, la referencia apunta a ella aunque `param` no exista todavía, y queda en error (`UnresolvedReferenceError`) hasta que se defina. El cambio de destino, y su aviso, ocurren al crear o borrar la tabla. Es predecible y coincide con `materialize()`, que copia tablas completas.
+  - Alternativa descartada: resolver por parámetro, cayendo a la raíz si falta en `ns.tabla`. Sería un overlay implícito por parámetro, con más sombras posibles y difícil de razonar.
 - **Aviso de cambio de destino**: si la creación o el borrado de una tabla hace que una referencia relativa pase a resolverse en otra tabla (p.ej. se crea `ligero.materiales` y `materiales.densidad` en `ligero.chasis` deja de apuntar a la raíz), el grafo lo detecta y lo notifica, igual que los parámetros huérfanos (ADR-0007).
 - **Uso en `materialize()`**: `variant.materialize(namespace="ligero")` copia las tablas al namespace manteniendo sus nombres; las referencias entre tablas copiadas se resuelven solas por la regla relativa, sin reescribir expresiones. Las tablas no copiadas siguen resolviéndose en la raíz (detalles en M4, ADR-0007).
 - Permisos asignables por namespace además de por tabla (ADR-0012).
@@ -50,3 +52,4 @@ Los parámetros se agrupan en tablas, con acceso `tabla.param`. La spec pregunta
 
 ## Historial de acuerdos
 - 2026-11-02: namespaces de un único nivel con resolución relativa (namespace propio → raíz); `materialize` se apoya en ellos.
+- 2026-11-03: resolución relativa por existencia de la tabla; aviso de cambio de destino al crear o borrar la tabla; `const` prohibido como tabla en cualquier namespace.

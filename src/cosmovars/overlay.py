@@ -105,7 +105,9 @@ class ParameterSpace:
         """Create or update the parameter ``ref`` (``table.name`` / ``ns.table.name``).
 
         ``None`` keeps the current value of a field. ``tolerance`` is one expression
-        (symmetric) or signed ``(upper, lower)`` deviations (ADR-0017).
+        (symmetric) or signed ``(upper, lower)`` deviations (ADR-0017). Raises
+        :class:`~cosmovars.errors.ExpressionError` for invalid syntax and
+        :class:`~cosmovars.errors.UnitError` for unknown units (ADR-0002).
         """
         planned("M1", "set")
 

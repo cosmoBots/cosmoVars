@@ -6,7 +6,7 @@ import dataclasses
 
 import pytest
 
-from cosmovars import Semantics, Store
+from cosmovars import Semantics, SemanticsUnavailableWarning, Store
 
 pytestmark = pytest.mark.milestone("M4")
 
@@ -26,5 +26,5 @@ def test_adopting_new_semantics_is_an_explicit_commit(store: Store) -> None:
 def test_unavailable_semantics_warns_and_checks_tags(store: Store) -> None:
     store.set("t.a", "1")
     store.tag("v1")
-    with pytest.warns(UserWarning, match="semantics"):
+    with pytest.warns(SemanticsUnavailableWarning):
         store.adopt_semantics(Semantics(engine=999))

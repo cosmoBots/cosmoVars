@@ -32,7 +32,7 @@ Acordado el 2026-11-02:
   - `on_conflict="ours"` (gana la sesión) / `"theirs"` (gana la base).
   - Rebase automático cuando no hay solapamiento.
   - Primitivas para construir la interacción en otras capas: `diff()`, `conflicts()`, `apply(resolution)`.
-  - El commit devuelve un **informe** (valores que cambiaron respecto a lo que la sesión veía, efectos del rebase); consultarlo es opcional. Opción `strict=True` para rechazar el commit si algún valor acaba en error.
+  - El commit devuelve un **informe** (valores que cambiaron respecto a lo que la sesión veía, efectos del rebase); consultarlo es opcional. Política `strict` de ADR-0005, que manda: por defecto la del store (`commit(strict=None)`); `True` rechaza el commit si introduce algún error **nuevo** (no presente en el head antes del commit).
 - **Interacción (API, UI, CLI)**: revisión y resolución conflicto a conflicto, construida sobre las primitivas.
   - API: `GET /sessions/{s}/conflicts`, `POST /sessions/{s}/commit?on_conflict=…`, `POST /variants/{v}/promote`.
   - UI: vista de diff y resolución parámetro a parámetro.
@@ -113,3 +113,4 @@ Variant "ligero" (track=head): overlay {materiales.densidad = 2.7[g/cm**3]}
 - 2026-11-02: una variante puede abarcar varias tablas; los detalles de `materialize()` multi-tabla se deciden en M4.
 - 2026-11-02: `materialize()` se apoya en namespaces de un nivel (ADR-0010).
 - 2026-11-02: confirmado que cada escritura directa es una revisión; se agrupan con `update()`/`transaction()`, sin agrupación automática.
+- 2026-11-03: `strict` del commit según ADR-0005 (errores nuevos; por defecto la política del store).

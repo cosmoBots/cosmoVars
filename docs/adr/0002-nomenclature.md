@@ -10,7 +10,7 @@ La spec usa indistintamente *constantes, parámetros, valores*. Necesitamos tér
 ## Decisión
 - **Proyecto/paquete**: `cosmovars` (el nombre era tentativo; se mantiene). "vars" actúa como término paraguas.
 - **Elemento base**: `Parameter`. Un único concepto editable.
-- **Constantes**: no son un tipo ni un `kind`; una constante es un `Parameter` cuya expresión es un literal y con `locked=True`. Las constantes físicas universales (g₀, c, h…) no se definen en tablas: las aporta la librería en el espacio de nombres reservado `const` (ADR-0003); el catálogo depende de ADR-0004.
+- **Constantes**: no son un tipo ni un `kind`; una constante es un `Parameter` cuya expresión es un literal y con `locked=True`. Las constantes físicas universales (g₀, c, h…) no se definen en tablas: las aporta la librería en la tabla reservada `const` de la raíz (ADR-0003, ADR-0010); el catálogo depende de ADR-0004.
 - **Definición**: siempre una expresión (texto); un literal es una expresión sin referencias (ADR-0003). No hay tipos `Literal`/`Definition` separados.
 - **Valor calculado**: `ResolvedValue` (valor, unidad, estado, error), agrupado en un `Snapshot` inmutable. Es visible en la API (type hints, docs) pero rara vez se escribe; para el caso habitual se ofrece el atajo `store.value(ref)`, que devuelve directamente el valor/cantidad y lanza excepción si el parámetro está en error. En el servicio solo se exponen sus campos (`value`, `unit`, `status`, `error`). Alternativas descartadas: `Value` (ambiguo con el literal), `Result` (genérico), `EvaluatedValue` (equivalente, más largo).
 - **Agrupación**: `Table`; el conjunto de tablas con grafo e historial común es el **`Store`**. Se descarta `Database` porque se confunde con el backend de persistencia (SQLite, etc.), y `Project` porque colisiona con los proyectos de Redmine.
@@ -53,10 +53,24 @@ Tolerancia e incertidumbre no son tipos sino campos del parámetro (ADR-0017).
   ├── CommitError ────── ConflictError, StrictCommitError
   ├── HeadMovedError     (CAS del backend; el core reintenta, no es CommitError)
   ├── FormatVersionError
+  ├── FormatNotSupportedError (también ValueError)
   ├── SheetError
   └── FeatureNotInstalledError (también ImportError)
-  CosmovarsWarning ───── ReferenceRetargetedWarning
+  CosmovarsWarning ───── ReferenceRetargetedWarning, SemanticsUnavailableWarning
   ```
+- Ninguna operación de cosmovars lanza excepciones genéricas (`ValueError`, `KeyError`…) por errores del usuario (acordado 2026-11-03): un formato desconocido o solo de exportación es `FormatNotSupportedError` (que sigue siendo un `ValueError`), un tag duplicado es `ModelError`, y la semántica no disponible avisa con `SemanticsUnavailableWarning` (ADR-0016).
+
+### Avisos de un valor: `Notice` (acordado 2026-11-03)
+- Los hallazgos no bloqueantes sobre un valor resuelto (límites, tolerancias…, ADR-0017) son **datos** del valor, no warnings de Python: no se emiten con `warnings.warn` ni se filtran. Se llaman **`Notice`** (con `code: NoticeCode` y `message`) y viven en `ResolvedValue.notices`, igual que el error vive en `ResolvedValue.error`.
+- Así el sufijo `Warning` queda reservado, sin excepciones, a subclases de `CosmovarsWarning`.
+- Alternativas descartadas: llamarlo `ValueWarning` sin ser un `Warning` (rompe la convención); convertirlo en subclase de `CosmovarsWarning` (los filtros de `warnings` no aplican porque la evaluación no emite avisos, ADR-0005, y las instancias de excepción se comparan por identidad, lo que rompe la igualdad de valores resueltos).
+- Si `cosmovars check` u otra capa quisiera emitirlos como warnings de Python, los convertiría en ese momento sin cambiar el modelo.
+
+### Validación de las definiciones (acordado 2026-11-03)
+- `Parameter` solo valida lo que no depende del contexto: nombre (identificador no reservado, ADR-0003), que `str`/`bool` no lleven unidad y que tolerancia, incertidumbre y límites solo se usen en tipos numéricos (ADR-0017). Lanza `ModelError`.
+- La sintaxis de la expresión y la validez de las unidades se comprueban en `set()` del espacio (store, sesión o variante), que conoce el `UnitSystem` del store: lanza `ExpressionError` o `UnitError` en el momento.
+- Los cargadores (backends, import) no lanzan por una expresión o unidad rota: la definición se carga y el parámetro queda en error como valor (ADR-0005), para no impedir abrir un store.
+- Motivo: las capas impiden que `model` importe `expr` o `units`, y la validez de una unidad depende del `UnitSystem` de cada store (unidades propias, backend), así que no se puede decidir al construir el objeto.
 - `CommitError` agrupa todo commit rechazado sin publicar nada (commit de sesión, `promote`, actualización de montaje, import de hoja), para capturarlos con un solo `except`.
 
 ## Alternativas consideradas
@@ -96,3 +110,6 @@ cosmotab, cosmoeq, cosmosheet, cosmopar, cosmoquant, cosmodim, cosmoform (libres
 - 2026-11-02: nombres relativos solo dentro de una `TableView`, cualificados en todo lo demás; operaciones de tabla con nombre cualificado.
 - 2026-11-02: excepciones con sufijo `Error` y avisos con sufijo `Warning`, sin excepciones a la regla; base `CommitError` para commits rechazados.
 - 2026-11-02: `lock()`/`unlock()` explícitos; un parámetro bloqueado rechaza `set`, `delete` y `rename`.
+- 2026-11-03: `ValueWarning`/`WarningCode`/`ResolvedValue.warnings` pasan a `Notice`/`NoticeCode`/`ResolvedValue.notices`; nuevos `FormatNotSupportedError` y `SemanticsUnavailableWarning`; sin excepciones genéricas en la API.
+- 2026-11-03: `Parameter` valida solo lo independiente del contexto; sintaxis y unidades en `set()`; los cargadores dejan las definiciones rotas como valores en error.
+- 2026-11-03: `const` es una tabla reservada (no un namespace), ver ADR-0010.

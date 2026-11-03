@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from cosmovars import Store
+from cosmovars import ModelError, Store
 from cosmovars._version import __version__
 from cosmovars.semantics import Semantics
 
@@ -46,7 +46,7 @@ def test_tags_freeze_values_semantics_and_version(history: tuple[Store, list[int
     assert {str(k): v.value for k, v in tag.values.items()}["t.a"] == 2
     assert tag.semantics == Semantics()
     assert tag.package_version == __version__
-    with pytest.raises(ValueError, match="exists"):
+    with pytest.raises(ModelError, match="exists"):
         store.tag("v1")
 
 

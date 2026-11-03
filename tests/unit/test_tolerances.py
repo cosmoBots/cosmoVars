@@ -6,20 +6,20 @@ import pytest
 
 from cosmovars import (
     ModelError,
+    NoticeCode,
     Parameter,
     ParamType,
     Status,
     Store,
     UnresolvedReferenceError,
-    WarningCode,
 )
 from cosmovars.model import tolerance_pair
 
 pytestmark = pytest.mark.milestone("M1")
 
 
-def codes(store: Store, ref: str) -> set[WarningCode]:
-    return {w.code for w in store.snapshot()[ref].warnings}
+def codes(store: Store, ref: str) -> set[NoticeCode]:
+    return {n.code for n in store.snapshot()[ref].notices}
 
 
 @pytest.fixture
@@ -62,7 +62,7 @@ def test_bounds_can_come_from_another_table(geom: Store) -> None:
     geom.set("geom.ancho", "120[mm]", unit="mm", min="0[mm]", max="req.ancho_max")
     assert geom.snapshot()["geom.ancho"].max == pytest.approx(150)
     geom.set("req.ancho_max", "100[mm]", unit="mm")
-    assert WarningCode.OUT_OF_BOUNDS in codes(geom, "geom.ancho")
+    assert NoticeCode.OUT_OF_BOUNDS in codes(geom, "geom.ancho")
 
 
 @pytest.mark.req("REQ-PAR-012", "REQ-DEP-011")
@@ -79,7 +79,7 @@ def test_fields_are_not_propagated(geom: Store) -> None:
     geom.set("geom.a", "10[mm]", unit="mm", tolerance="0.1[mm]", uncertainty="0.1[mm]")
     geom.set("geom.b", "a * 2", unit="mm")
     result = geom.snapshot()["geom.b"]
-    assert (result.tolerance, result.uncertainty, result.warnings) == (None, None, ())
+    assert (result.tolerance, result.uncertainty, result.notices) == (None, None, ())
 
 
 @pytest.mark.req("REQ-PAR-012")
@@ -90,6 +90,28 @@ def test_broken_field_puts_the_parameter_in_error(geom: Store) -> None:
     error = geom.snapshot()["geom.b"].error
     assert isinstance(error, UnresolvedReferenceError)
     assert "max" in str(error)
+
+
+@pytest.mark.req("REQ-PAR-012", "REQ-DEP-011")
+def test_field_errors_do_not_reach_dependents(geom: Store) -> None:
+    geom.set("geom.a", "10[mm]", unit="mm", max="req.missing")
+    geom.set("geom.b", "a * 2", unit="mm")
+    assert geom.snapshot()["geom.a"].status is Status.ERROR
+    assert geom.snapshot()["geom.a"].value == pytest.approx(10)  # the nominal is kept
+    assert geom.snapshot()["geom.b"].status is Status.OK
+    assert geom.value("geom.b") == pytest.approx(20)
+
+
+@pytest.mark.req("REQ-DEP-011")
+def test_crossed_bounds_are_not_a_cycle(geom: Store) -> None:
+    geom.create_table("eje")
+    geom.create_table("agujero")
+    geom.set("eje.d", "19.98[mm]", unit="mm", max="agujero.d")
+    geom.set("agujero.d", "20[mm]", unit="mm", min="eje.d")  # strict="cycles" accepts it
+    assert geom.snapshot()["eje.d"].status is Status.OK
+    assert geom.snapshot()["agujero.d"].status is Status.OK
+    geom.set("agujero.d", "19.9[mm]", unit="mm")
+    assert NoticeCode.OUT_OF_BOUNDS in codes(geom, "eje.d")
 
 
 @pytest.mark.req("REQ-PAR-009", "REQ-PAR-010", "REQ-PAR-011")
@@ -105,13 +127,13 @@ def test_bounds_violation_is_a_warning_not_an_error(geom: Store) -> None:
     result = geom.snapshot()["geom.a"]
     assert result.status is Status.OK
     assert result.value == pytest.approx(12)
-    assert codes(geom, "geom.a") == {WarningCode.OUT_OF_BOUNDS}
+    assert codes(geom, "geom.a") == {NoticeCode.OUT_OF_BOUNDS}
 
 
 @pytest.mark.req("REQ-PAR-013")
 def test_tolerance_range_outside_bounds(geom: Store) -> None:
     geom.set("geom.a", "9.9[mm]", unit="mm", tolerance="0.2[mm]", max="10[mm]")
-    assert codes(geom, "geom.a") == {WarningCode.TOLERANCE_OUT_OF_BOUNDS}
+    assert codes(geom, "geom.a") == {NoticeCode.TOLERANCE_OUT_OF_BOUNDS}
 
 
 @pytest.mark.req("REQ-PAR-013")
@@ -120,7 +142,7 @@ def test_tolerance_tighter_than_inputs(geom: Store, declared: str, warned: bool)
     geom.set("geom.a", "10[mm]", unit="mm", tolerance="0.1[mm]")
     geom.set("geom.b", "10[mm]", unit="mm", tolerance="0.1[mm]")
     geom.set("geom.c", "a + b", unit="mm", tolerance=declared)  # worst case induces ±0.2
-    assert (WarningCode.TOLERANCE_TIGHTER_THAN_INPUTS in codes(geom, "geom.c")) is warned
+    assert (NoticeCode.TOLERANCE_TIGHTER_THAN_INPUTS in codes(geom, "geom.c")) is warned
 
 
 @pytest.mark.req("REQ-PAR-013")
@@ -129,7 +151,7 @@ def test_uncertainty_lower_than_inputs(geom: Store, declared: str, warned: bool)
     geom.set("geom.a", "10[mm]", unit="mm", uncertainty="0.1[mm]")
     geom.set("geom.b", "10[mm]", unit="mm", uncertainty="0.1[mm]")
     geom.set("geom.c", "a + b", unit="mm", uncertainty=declared)  # RSS induces 0.141
-    assert (WarningCode.UNCERTAINTY_LOWER_THAN_INPUTS in codes(geom, "geom.c")) is warned
+    assert (NoticeCode.UNCERTAINTY_LOWER_THAN_INPUTS in codes(geom, "geom.c")) is warned
 
 
 @pytest.mark.req("REQ-PAR-013")

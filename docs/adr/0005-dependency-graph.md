@@ -13,12 +13,16 @@ Los parámetros forman un grafo de dependencias que puede cruzar tablas y namesp
 - Índices directo (`depends_on`) e inverso (`dependents`) mantenidos incrementalmente al cambiar una definición.
 - **Resolución relativa** (ADR-0010): una arista `tabla.param` desde un namespace depende de qué tablas existen. Al crear o borrar una tabla se recalculan solo las referencias relativas potencialmente afectadas; si alguna cambia de destino se emite el aviso de cambio de destino.
 - **Nodos por campo** (ADR-0017): además del nominal, cada campo declarado (`tolerance`, `uncertainty`, `min`, `max`) es un nodo (`ancho#max`). Un campo puede depender del nominal de su propio parámetro (tolerancias relativas); el nominal nunca depende de sus campos, por lo que no hay ciclo.
+  - **Representación interna** (acordado 2026-11-03): el nodo de un campo es un `FieldRef(ref, field)` que solo existe dentro de `graph` y `engine` (nodos `Ref | FieldRef`). La API pública no cambia: `Ref` sigue teniendo tres partes, el `Snapshot` solo contiene parámetros y los campos resueltos se leen en su `ResolvedValue` (`.tolerance`, `.max`…), porque las expresiones nunca pueden leer un campo.
+  - Así se evitan ciclos falsos: dos piezas que se acotan mutuamente (`eje.d` con `max="agujero.d"` y `agujero.d` con `min="eje.d"`) no forman ciclo, porque los nominales no dependen de sus límites. Y cambiar la referencia de un límite solo reevalúa ese campo, no el nominal ni sus dependientes.
+  - Alternativas descartadas: un cuarto componente `field` en `Ref` (superficie pública nueva para algo que las expresiones no leen); un nodo por parámetro con la unión de dependencias (ciclos falsos y reglas especiales para la autorreferencia).
 - Referencias a parámetros inexistentes: el nodo queda en error (`UnresolvedReferenceError`) y se mantiene una arista "pendiente" que se resuelve si el parámetro se crea después.
 
 ### Evaluación
 - **Completa** con `graphlib.TopologicalSorter` (stdlib). Los ciclos se identifican con Tarjan (componentes fuertemente conexas); sus nodos se marcan `error(CycleError(path))` y se evalúa el resto.
 - **Incremental**: al cambiar `p`, cierre transitivo de dependientes de `p`, ordenado topológicamente; solo se reevalúan esos nodos.
 - **Errores como valores**: un nodo en error propaga `error(UpstreamError(cause=ref))` a sus dependientes; nunca aborta la evaluación global.
+- **Los campos no se propagan, ni sus valores ni sus errores** (acordado 2026-11-03): los dependientes de un parámetro solo dependen de su nominal. Un campo que no se puede evaluar deja el parámetro en error (ADR-0017), pero sus dependientes se siguen evaluando con el nominal, que es válido. Propagarlo haría depender a los dependientes de los campos y reintroduciría los ciclos falsos anteriores.
 - Propiedad verificable: *incremental ≡ completa* (test con hypothesis sobre grafos aleatorios). La evaluación completa se mantiene como modo de referencia.
 
 ### Consistencia en el commit: `strict`
@@ -68,3 +72,4 @@ Dentro de una sesión todo está permitido (trabajo en curso). El commit exige u
 - 2026-11-02: nodos por campo para tolerancia, incertidumbre y límites (ADR-0017).
 - 2026-11-02: política `strict` con `"cycles"` por defecto; `rename()` con reescritura automática; `delete()` con dependientes en error; recálculo de referencias relativas al crear/borrar tablas.
 - 2026-11-02: política `strict` a nivel de store; escrituras directas rechazan ciclos y aceptan otros errores sin aviso.
+- 2026-11-03: nodos de campo como `FieldRef` interno a `graph`/`engine`; los campos no propagan ni valores ni errores a los dependientes.

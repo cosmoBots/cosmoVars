@@ -27,11 +27,13 @@ from cosmovars.errors import (
     ExpressionSyntaxError,
     ExpressionTooComplexError,
     FeatureNotInstalledError,
+    FormatNotSupportedError,
     FormatVersionError,
     HeadMovedError,
     LockedParameterError,
     ModelError,
     ReferenceRetargetedWarning,
+    SemanticsUnavailableWarning,
     SheetError,
     StrictCommitError,
     UnitError,
@@ -39,6 +41,8 @@ from cosmovars.errors import (
     UpstreamError,
 )
 from cosmovars.model import (
+    Notice,
+    NoticeCode,
     Origin,
     Parameter,
     ParamType,
@@ -46,8 +50,6 @@ from cosmovars.model import (
     ResolvedValue,
     Status,
     Table,
-    ValueWarning,
-    WarningCode,
 )
 from cosmovars.mounts import Mount
 from cosmovars.overlay import CommitReport, Conflict, Diff, Session, TableView, Variant
@@ -69,11 +71,14 @@ __all__ = [
     "ExpressionSyntaxError",
     "ExpressionTooComplexError",
     "FeatureNotInstalledError",
+    "FormatNotSupportedError",
     "FormatVersionError",
     "HeadMovedError",
     "LockedParameterError",
     "ModelError",
     "Mount",
+    "Notice",
+    "NoticeCode",
     "Origin",
     "ParamType",
     "Parameter",
@@ -81,6 +86,7 @@ __all__ = [
     "ReferenceRetargetedWarning",
     "ResolvedValue",
     "Semantics",
+    "SemanticsUnavailableWarning",
     "Session",
     "SheetError",
     "Snapshot",
@@ -93,8 +99,6 @@ __all__ = [
     "UnitError",
     "UnresolvedReferenceError",
     "UpstreamError",
-    "ValueWarning",
     "Variant",
-    "WarningCode",
     "__version__",
 ]

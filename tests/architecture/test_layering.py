@@ -14,6 +14,7 @@ LAYERS: dict[str, int] = {
     "cosmovars.errors": 0,
     "cosmovars._planned": 0,
     "cosmovars._version": 0,
+    "cosmovars._names": 0,
     "cosmovars._features": 1,
     "cosmovars.semantics": 1,
     "cosmovars.units": 2,

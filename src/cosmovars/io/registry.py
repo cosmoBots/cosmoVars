@@ -12,6 +12,8 @@ from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from cosmovars.errors import FormatNotSupportedError
+
 if TYPE_CHECKING:
     from cosmovars.overlay import OnConflict
     from cosmovars.store import Store
@@ -47,12 +49,14 @@ FORMATS: dict[str, Format] = {
 def format_for(path: str | Path, name: str | None = None) -> Format:
     """Resolve a format by explicit name or by file suffix."""
     if name is not None:
+        if name not in FORMATS:
+            raise FormatNotSupportedError(f"no format named {name!r}")
         return FORMATS[name]
     suffix = Path(path).suffix.lower()
     for fmt in FORMATS.values():
         if suffix in fmt.suffixes:
             return fmt
-    raise ValueError(f"no format registered for {suffix!r}")
+    raise FormatNotSupportedError(f"no format registered for {suffix!r}")
 
 
 def export(
@@ -85,7 +89,7 @@ def import_(
     """
     fmt = format_for(path, format)
     if not fmt.can_import:
-        raise ValueError(f"format {fmt.name!r} is export-only")
+        raise FormatNotSupportedError(f"format {fmt.name!r} is export-only")
     reader: Callable[..., Any] = import_module(fmt.module).import_
     if fmt.round_trip:
         return reader(store, Path(path), on_conflict=on_conflict, force=force)

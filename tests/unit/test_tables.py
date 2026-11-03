@@ -17,6 +17,13 @@ def test_table_names_are_unique(store: Store) -> None:
         store.create_table("not valid")
 
 
+@pytest.mark.req("REQ-PAR-001", "REQ-EXP-013")
+@pytest.mark.parametrize("name", ["const", "ns.const", "const.t", "pi", "max", "if", "None"])
+def test_reserved_table_and_namespace_names(store: Store, name: str) -> None:
+    with pytest.raises(ModelError):
+        store.create_table(name)
+
+
 @pytest.mark.req("REQ-TAB-002")
 def test_create_rename_delete_tables_and_parameters(store: Store) -> None:
     store.set("t.a", "1")
@@ -80,9 +87,10 @@ def test_creating_a_table_retargets_relative_references_with_warning() -> None:
     s.set("mat.rho", "1")
     s.set("ns.geo.m", "mat.rho")
     assert s.value("ns.geo.m") == 1
-    s.create_table("ns.mat")
     with pytest.warns(ReferenceRetargetedWarning):
-        s.set("ns.mat.rho", "2")
+        s.create_table("ns.mat")  # the table decides, even before it has the parameter
+    assert isinstance(s.snapshot()["ns.geo.m"].error, UnresolvedReferenceError)
+    s.set("ns.mat.rho", "2")
     assert s.value("ns.geo.m") == 2
     with pytest.warns(ReferenceRetargetedWarning):
         s.delete_table("ns.mat")

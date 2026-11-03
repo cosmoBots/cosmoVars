@@ -22,14 +22,14 @@ Los **presupuestos** (de error, de masa, ópticos…) tienen lógica propia: un 
 - **Tolerancia con desviaciones con signo** (superior, inferior), como ISO 286. Así se representan ajustes con ambas desviaciones del mismo lado (eje g6: `("-0.007[mm]", "-0.020[mm]")`). Una expresión única es la forma abreviada simétrica: `"0.2[mm]"` ≡ `("+0.2[mm]", "-0.2[mm]")`. Se almacena siempre el par.
 - **Incertidumbre solo típica** (σ). El factor de cobertura *k*, la distribución y las correlaciones son cosa de las herramientas de encima.
 - **Referencia al propio parámetro**: las expresiones de los campos pueden usar el nominal del propio parámetro, lo que da tolerancias y límites relativos sin sintaxis nueva: `tolerance="0.01 * ancho"` dentro de `ancho`. No existe sintaxis para leer un campo desde una expresión: las expresiones solo ven nominales.
-- Los campos se evalúan como el valor: errores como valores (ADR-0005) y conversión a la unidad declarada (REQ-PAR-008). Si un campo no se puede evaluar (unidad incompatible, referencia inexistente…), **el parámetro queda en error** indicando el campo: la definición está incompleta. Que un límite esté en error no se confunde con que se viole.
+- Los campos se evalúan como el valor: errores como valores (ADR-0005) y conversión a la unidad declarada (REQ-PAR-008). Si un campo no se puede evaluar (unidad incompatible, referencia inexistente…), **el parámetro queda en error** indicando el campo: la definición está incompleta. Que un límite esté en error no se confunde con que se viole. El error de un campo no llega a los dependientes, que se evalúan con el nominal (ADR-0005).
 - Solo para parámetros numéricos (`float`, `int`); en `str`/`bool` es un error de modelo.
 
 ### Sin propagación
 Las expresiones calculan solo nominales. Tolerancias e incertidumbres **no se propagan**: cada parámetro relevante declara las suyas. cosmovars guarda y expone la información; la combinación (lineal, RSS, Monte Carlo…) corresponde a quien la usa.
 
 ### Avisos (no errores)
-`ResolvedValue` incorpora `warnings`: el valor sigue en estado `ok` y es utilizable. Se guardan como valores (igual que los errores) y los muestran `cosmovars check`, la UI y la API.
+`ResolvedValue` incorpora `notices` (`Notice` con `code: NoticeCode` y `message`, ADR-0002): el valor sigue en estado `ok` y es utilizable. Se guardan como valores (igual que los errores) y los muestran `cosmovars check`, la UI y la API.
 
 | Código | Cuándo |
 |---|---|
@@ -47,10 +47,10 @@ Las expresiones calculan solo nominales. Tolerancias e incertidumbres **no se pr
 Bloquear un commit por límites (`strict` con `"bounds"`) queda como evolución futura.
 
 ### Grafo
-Cada campo es un nodo propio del grafo (`ancho`, `ancho#tolerance`, `ancho#max`…), que depende de las referencias de su expresión y, si se usa, del nominal del propio parámetro. El nominal nunca depende de sus campos, así que la autorreferencia de un campo no es un ciclo (ADR-0005).
+Cada campo es un nodo propio del grafo (`ancho`, `ancho#tolerance`, `ancho#max`…; internamente un `FieldRef`, ADR-0005), que depende de las referencias de su expresión y, si se usa, del nominal del propio parámetro. El nominal nunca depende de sus campos, así que la autorreferencia de un campo no es un ciclo (ADR-0005).
 
 ### Formatos
-JSON, CSV, ODS/XLSX y la API incluyen `tol_upper`, `tol_lower`, `uncertainty`, `min`, `max` (definiciones como expresión; en modo valores, resueltos) y los avisos.
+JSON, CSV, ODS/XLSX y la API incluyen `tol_upper`, `tol_lower`, `uncertainty`, `min`, `max` (definiciones como expresión; en modo valores, resueltos) y los avisos (columna `notices`).
 
 ## Alternativas consideradas
 ### A. Tolerancia/incertidumbre en la expresión (`tol(5[mm], 0.1[mm])`, `5[mm] +- 0.1[mm]`)
@@ -82,3 +82,4 @@ JSON, CSV, ODS/XLSX y la API incluyen `tol_upper`, `tol_lower`, `uncertainty`, `
 ## Historial de acuerdos
 - 2026-11-02: campos de tolerancia, incertidumbre y límites en el parámetro, como expresiones; sin propagación; autorreferencia al nominal para valores relativos; incertidumbre solo típica; límites como aviso por defecto; aviso si lo declarado es más estrecho que lo inducido por las entradas.
 - 2026-11-02: tolerancia como desviaciones con signo (superior, inferior), estilo ISO 286, con forma abreviada simétrica; descartadas las magnitudes positivas +/−. Un campo que no se puede evaluar deja el parámetro en error.
+- 2026-11-03: los avisos se llaman `Notice`/`NoticeCode` y viven en `ResolvedValue.notices` (ADR-0002); el error de un campo no se propaga a los dependientes (ADR-0005).

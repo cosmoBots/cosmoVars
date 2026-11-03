@@ -14,6 +14,7 @@ from cosmovars import (
     Store,
     UnitError,
 )
+from cosmovars._names import ALLOWED_FUNCTIONS, MATH_CONSTANTS, RESERVED_NAMES
 from cosmovars.backends import ChangeKind
 from cosmovars.expr import parse
 
@@ -28,7 +29,21 @@ def test_invalid_parameter_names_are_rejected(name: str) -> None:
 
 
 @pytest.mark.req("REQ-PAR-001")
-@pytest.mark.parametrize("name", ["a", "_a", "largo_total", "L2"])
+@pytest.mark.parametrize("name", ["and", "True", "None", "pi", "e", "tau", "sin", "min", "const"])
+def test_reserved_parameter_names_are_rejected(name: str) -> None:
+    with pytest.raises(ModelError):
+        Parameter(name, "1")
+
+
+@pytest.mark.milestone("M0")
+@pytest.mark.req("REQ-PAR-001")
+def test_reserved_names_cover_the_language() -> None:
+    assert ALLOWED_FUNCTIONS | MATH_CONSTANTS | {"const", "and", "True", "None"} <= RESERVED_NAMES
+    assert not {"match", "case", "type", "_"} & RESERVED_NAMES  # soft keywords stay valid
+
+
+@pytest.mark.req("REQ-PAR-001")
+@pytest.mark.parametrize("name", ["a", "_a", "largo_total", "L2", "type", "emax"])
 def test_valid_parameter_names(name: str) -> None:
     assert Parameter(name, "1").name == name
 
