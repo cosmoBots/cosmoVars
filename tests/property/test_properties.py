@@ -8,8 +8,11 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from cosmovars import ExpressionError, Store
+from cosmovars import ExpressionError, Parameter, Ref, Store
+from cosmovars.engine import evaluate_all
 from cosmovars.expr import parse
+from cosmovars.graph import DependencyGraph
+from cosmovars.units import get_unit_system
 
 pytestmark = pytest.mark.milestone("M1")
 
@@ -38,13 +41,18 @@ def test_incremental_equals_full_evaluation(case: tuple[list[tuple[str, str]], i
     incremental.snapshot()
     incremental.set(f"t.p{changed}", new_expr)
 
-    full = Store()
-    full.create_table("t")
+    # Reference: the full evaluation, called directly so the store cannot reuse anything.
+    params: dict[Ref, Parameter] = {}
+    graph = DependencyGraph()
     for ref, expr in defs:
-        full.set(ref, new_expr if ref == f"t.p{changed}" else expr)
+        key = Ref.parse(ref)
+        params[key] = Parameter(key.name, new_expr if ref == f"t.p{changed}" else expr)
+        deps = {Ref(None, "t", span.text) for span in parse(params[key].expression).references}
+        graph.set_dependencies(key, deps)
+    full = evaluate_all(params, graph, get_unit_system())
 
     assert {k: v.value for k, v in incremental.snapshot().items()} == {
-        k: v.value for k, v in full.snapshot().items()
+        k: v.value for k, v in full.items()
     }
 
 

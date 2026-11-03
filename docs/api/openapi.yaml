@@ -38,9 +38,24 @@ paths:
       responses:
         "201": {description: Creada}
         "403": {description: Sin permiso}
+  /tables/{table}:
+    parameters:
+      - $ref: "#/components/parameters/table"
+    get:
+      summary: Descripción de una tabla
+      responses:
+        "200": {description: Tabla}
+    patch:
+      summary: Cambia la descripción o renombra la tabla (reescribe referencias)
+      responses:
+        "200": {description: Actualizada}
+    delete:
+      summary: Borra una tabla
+      responses:
+        "204": {description: Borrada}
   /tables/{table}/params:
     parameters:
-      - {name: table, in: path, required: true, schema: {type: string}}
+      - $ref: "#/components/parameters/table"
     get:
       summary: Definiciones de los parámetros de una tabla
       responses:
@@ -53,8 +68,16 @@ paths:
                 additionalProperties: {$ref: "#/components/schemas/Parameter"}
   /tables/{table}/params/{name}:
     parameters:
-      - {name: table, in: path, required: true, schema: {type: string}}
+      - $ref: "#/components/parameters/table"
       - {name: name, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Definición de un parámetro
+      responses:
+        "200":
+          description: Definición
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Parameter"}
     put:
       summary: Crea o actualiza un parámetro (commit implícito)
       requestBody:
@@ -71,7 +94,7 @@ paths:
         "204": {description: Borrado}
   /tables/{table}/snapshot:
     parameters:
-      - {name: table, in: path, required: true, schema: {type: string}}
+      - $ref: "#/components/parameters/table"
       - {name: at, in: query, required: false, schema: {type: string}, description: Revisión o tag}
     get:
       summary: Valores resueltos de una tabla
@@ -105,7 +128,9 @@ paths:
               properties:
                 message: {type: string}
                 on_conflict: {type: string, enum: [fail, ours, theirs], default: fail}
-                strict: {oneOf: [{type: boolean}, {const: cycles}], default: cycles}
+                strict:
+                  oneOf: [{type: boolean}, {const: cycles}]
+                  description: Si se omite, la política del store (ADR-0005)
       responses:
         "200": {description: CommitReport}
         "409": {description: Conflictos (lista)}
@@ -124,6 +149,13 @@ paths:
       responses:
         "201": {description: Creado}
 components:
+  parameters:
+    table:
+      name: table
+      in: path
+      required: true
+      description: Nombre cualificado de la tabla, `tabla` o `ns.tabla` (ADR-0002)
+      schema: {type: string, examples: [chasis, ligero.chasis]}
   securitySchemes:
     bearer: {type: http, scheme: bearer}
   schemas:
@@ -153,6 +185,15 @@ components:
         description: {type: string}
         tags: {type: array, items: {type: string}}
         locked: {type: boolean}
+        tolerance:
+          description: Una expresión (simétrica) o desviaciones con signo [superior, inferior] (ADR-0017)
+          oneOf:
+            - {type: string}
+            - {type: array, items: {type: string}, minItems: 2, maxItems: 2}
+            - {type: "null"}
+        uncertainty: {type: [string, "null"], description: Expresión, 1σ}
+        min: {type: [string, "null"], description: Expresión}
+        max: {type: [string, "null"], description: Expresión}
     ResolvedValue:
       type: object
       properties:
@@ -160,4 +201,32 @@ components:
         unit: {type: [string, "null"]}
         status: {type: string, enum: [ok, error]}
         error: {type: [string, "null"]}
-        origin: {type: [string, "null"]}
+        tolerance:
+          description: Desviaciones resueltas [superior, inferior]
+          oneOf:
+            - {type: array, items: {type: number}, minItems: 2, maxItems: 2}
+            - {type: "null"}
+        uncertainty: {type: [number, "null"]}
+        min: {type: [number, "null"]}
+        max: {type: [number, "null"]}
+        notices: {type: array, items: {$ref: "#/components/schemas/Notice"}}
+        origin:
+          oneOf:
+            - {$ref: "#/components/schemas/Origin"}
+            - {type: "null"}
+    Notice:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [out_of_bounds, tolerance_out_of_bounds, tolerance_tighter_than_inputs, uncertainty_lower_than_inputs]
+        message: {type: string}
+    Origin:
+      description: Procedencia de un valor montado (ADR-0015)
+      type: object
+      required: [mount, at]
+      properties:
+        mount: {type: string, examples: [corp]}
+        at: {type: string, examples: [v1, "42"]}
+        override: {type: boolean, default: false}

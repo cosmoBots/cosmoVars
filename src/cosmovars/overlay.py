@@ -52,7 +52,9 @@ class CommitReport:
     revision: int
     rebased: bool = False
     changed_values: Mapping[str, tuple[Any, Any]] = field(default_factory=dict)
-    warnings: tuple[str, ...] = ()
+    #: Errors not present in the head before the commit, accepted by the ``strict``
+    #: policy (ADR-0005): ref -> error. Rejected ones raise ``StrictCommitError``.
+    new_errors: Mapping[str, Exception] = field(default_factory=dict)
 
 
 class ParameterSpace:
@@ -307,8 +309,18 @@ class Variant(Overlay):
         """Overrides whose base parameter was deleted (REQ-OVL-011)."""
         planned("M4", "Variant.orphans")
 
-    def promote(self, *, on_conflict: OnConflict = "fail", message: str = "") -> CommitReport:
-        """Apply the variant's changes to the main line (REQ-OVL-012)."""
+    def promote(
+        self,
+        message: str = "",
+        *,
+        on_conflict: OnConflict = "fail",
+        strict: Strict | None = None,
+        author: str | None = None,
+    ) -> CommitReport:
+        """Apply the variant's changes to the main line (REQ-OVL-012).
+
+        Same rules and arguments as :meth:`Session.commit`.
+        """
         planned("M4", "Variant.promote")
 
     def materialize(

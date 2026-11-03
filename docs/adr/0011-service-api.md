@@ -11,8 +11,8 @@ El servicio da funcionalidad cosmovars a aplicaciones no Python (principalmente 
 - **REST/JSON sobre HTTP**, contrato **OpenAPI** mantenido en `docs/api/openapi.yaml` y validado por tests.
 - Recursos (borrador):
   - `GET /health`
-  - `GET/POST /tables`, `GET/PATCH/DELETE /tables/{t}`
-  - `GET/PUT/DELETE /tables/{t}/params/{p}`
+  - `GET/POST /tables`, `GET/PATCH/DELETE /tables/{t}` (`{t}` cualificado: `tabla` o `ns.tabla`)
+  - `GET /tables/{t}/params` (definiciones de la tabla), `GET/PUT/DELETE /tables/{t}/params/{p}`
   - `GET /tables/{t}/snapshot` (valores), `GET /snapshot?refs=a.b,c.d` (lectura masiva)
   - `POST /sessions`, `GET/DELETE /sessions/{s}`, `PUT /sessions/{s}/tables/{t}/params/{p}`, `GET /sessions/{s}/diff`, `POST /sessions/{s}/commit`
   - `GET/POST /variants`, `GET/DELETE /variants/{v}`, `GET /variants/{v}/snapshot`, `POST /variants/{v}/sessions`, `POST /variants/{v}/promote`, `POST /variants/{v}/materialize`

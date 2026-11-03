@@ -18,7 +18,7 @@ flowchart TB
 
   subgraph Adaptadores
     SVC["service (extra)<br/>REST/JSON + auth"]
-    IO["io: formatos<br/>csv, json · xlsx, yaml (extras)"]
+    IO["io: formatos<br/>csv, json, ods · xlsx, yaml (extras)"]
   end
 
   subgraph Núcleo
@@ -82,7 +82,8 @@ Reglas adicionales:
 classDiagram
   class Store {
     tables: dict~str, Table~
-    head: Revision
+    head: int|None
+    strict: Strict
   }
   class Table {
     name: str
@@ -109,25 +110,33 @@ classDiagram
     status: ok|error
     error: EvaluationError|None
     depends_on: frozenset~Ref~
+    origin: Origin|None
     tolerance: (float, float)|None
     uncertainty: float|None
     min: float|None
     max: float|None
     notices: tuple~Notice~
   }
+  class Origin {
+    mount: str
+    at: str
+    override: bool
+  }
   class Snapshot {
-    revision: RevisionId
+    revision: int|None
     values: Mapping~Ref, ResolvedValue~
   }
   Store "1" o-- "*" Table
   Table "1" o-- "*" Parameter
   Snapshot "1" o-- "*" ResolvedValue
+  ResolvedValue "1" o-- "0..1" Origin
 ```
 
 - `Ref` = `(namespace | None, table, name)`; textualmente `table.name` o `ns.table.name`. Namespaces de un único nivel con resolución relativa (namespace propio → raíz), ADR-0010. La tabla se decide por existencia (si existe `ns.tabla`, manda aunque le falte el parámetro). `const` es una tabla reservada de la raíz (constantes físicas de la librería), prohibida como nombre en cualquier ámbito, igual que el resto de nombres reservados (ADR-0003).
 - `expression` es siempre texto del lenguaje de expresiones; un literal es una expresión sin referencias (`1200[mm]`). `unit` es la unidad declarada, a la que se convierte el resultado.
 - `tolerance` (desviaciones con signo), `uncertainty` (1σ) y `min`/`max` son expresiones opcionales que pueden usar el nominal del propio parámetro; no se propagan (ni sus valores ni sus errores). Las violaciones son avisos (`notices`), no errores (ADR-0017). En el grafo cada campo es un nodo interno `FieldRef` (ADR-0005).
 - Validación (ADR-0002): `Parameter` comprueba solo lo independiente del contexto (nombre no reservado, unidad solo en numéricos, campos solo en numéricos); la sintaxis y las unidades las comprueba `set()`, y los cargadores dejan las definiciones rotas como valores en error.
+- Los ids de revisión son `int` (`r42` solo en CLI/REST); un `str` es siempre un tag (ADR-0008). `Origin` es la procedencia estructurada de los valores que vienen de un montaje (ADR-0015).
 - Las **definiciones** (`Parameter`) y los **valores** (`ResolvedValue` en un `Snapshot`) viven separados (ADR-0006). Los objetos del modelo son inmutables (`dataclass(frozen=True)`); editar = crear una versión nueva.
 
 ## 4. Lenguaje de expresiones
@@ -144,8 +153,8 @@ cumple_masa = masa < 2[kg]
 etiqueta    = "chasis-" + materiales.nombre
 ```
 
-- Referencias: `Name` (misma tabla) o `Attribute(Name)` (`tabla.param`). No se permite ningún otro acceso a atributos.
-- Unidades literales: una única forma, `5[mm]` (sintácticamente un `Subscript` sobre una constante; verificado con `ast.parse` en 3.10 y 3.12).
+- Referencias: `Name` (`param`, misma tabla), `Attribute(Name)` (`tabla.param`) o `Attribute(Attribute(Name))` (`ns.tabla.param`), con resolución relativa (ADR-0010). Constantes físicas en la tabla reservada `const` (`const.g0`). No se permite ningún otro acceso a atributos.
+- Unidades literales: una única forma, `5[mm]` (sintácticamente un `Subscript` sobre una constante; verificado con `ast.parse` en las versiones soportadas, 3.12+).
 - Sin condicionales en v1; sin funciones de usuario (solo las incorporadas).
 - La extracción de referencias se hace sobre el AST, sin evaluar (REQ-EXP-009).
 - La expresión se compila una vez y se cachea por texto.
@@ -182,13 +191,16 @@ flowchart LR
   WA -- commit OK --> R6
   WB -- commit: base=5 ≠ head=6<br/>¿toca lo mismo que 6? --> D{conflicto?}
   D -- no: rebase automático --> R7[(Revisión 7)]
-  D -- sí --> X[ConflictError]
+  D -- sí --> P{on_conflict}
+  P -- fail --> X[ConflictError]
+  P -- ours / theirs --> R7
 ```
 
 - **Lectores**: obtienen la referencia al snapshot publicado (una asignación atómica en CPython) y leen sin bloqueo (REQ-CON-001/002).
 - **Escritores** en el store: serializados con un `RLock` alrededor de commit (REQ-CON-003).
 - **Overlay** (mecanismo común): `dict` copy-on-write de cambios sobre la revisión base. Evalúa en local con su propio snapshot derivado. No bloquea a nadie (ADR-0007).
-- **Session**: overlay efímero con `commit`/`discard`. Commit con concurrencia optimista: si `base == head`, aplica; si no, comprueba si los parámetros tocados fueron modificados entre `base` y `head`: si no, rebase automático; si sí, `ConflictError` (REQ-OVL-003).
+- **Session**: overlay efímero con `commit`/`discard`. Commit con concurrencia optimista: si `base == head`, aplica; si no, comprueba si los parámetros tocados fueron modificados entre `base` y `head`: si no, rebase automático; si sí, aplica la política `on_conflict` del commit: `fail` (por defecto, `ConflictError`), `ours` o `theirs` (REQ-OVL-003, REQ-OVL-008). El core nunca espera a un humano; la resolución interactiva la hacen API/UI/CLI con `conflicts()` y `apply()`.
+- **`strict`** (ADR-0005): política de consistencia del store, sobrescribible en cada `commit(strict=…)`. Con `"cycles"` (por defecto) se rechazan los ciclos nuevos y el resto de errores nuevos se aceptan y se listan en `CommitReport.new_errors`; `True` rechaza cualquier error nuevo (`StrictCommitError`). Las escrituras directas (`set()`, `update()`, `transaction()`) son commits implícitos con la misma política, pero sin informe.
 - **Variant**: overlay persistente con nombre; puede seguir la base que evoluciona o anclarse a una revisión (REQ-OVL-005). Se edita mediante una sesión sobre la variante.
 
 ### Varios stores y montajes
@@ -203,10 +215,10 @@ Puede haber varios stores (p.ej. uno por proyecto raíz). Un store puede **monta
 
 ## 8. Servicio
 
-- API REST/JSON (borrador en `docs/api/openapi.yaml`, fase B). Recursos: `tables`, `params`, `snapshot`, `sessions`, `variants`, `revisions`, `tags`.
+- API REST/JSON con las rutas de ADR-0011 (Proposed, se revisa antes de M5); borrador del contrato en `docs/api/openapi.yaml`, del que hoy solo está servido `/health`. Recursos: `tables` (nombre cualificado `ns.tabla`), `params`, `snapshot`, `sessions`, `variants`, `revisions`, `tags`, `evaluate`. Los ids de revisión se escriben `r42`.
 - Sesiones de servicio identificadas por id y ligadas al token que las crea; caducan por inactividad. Las variantes son persistentes y compartibles.
 - Autenticación por token; ACL por tabla (ADR-0012).
-- Un único proceso (uvicorn) con backend SQLite. Despliegue: `pip install cosmovars[service]`, imagen Docker, o servicio opcional en `cosmoSys_deploy` (patrón de `compose.kroki.yml`).
+- Un único proceso (uvicorn) con backend SQLite. Despliegue: `pip install cosmovars[service]`, imagen Docker (instalada desde `uv.lock`), o servicio opcional en `cosmoSys_deploy` (patrón de `compose.kroki.yml`).
 
 ## 9. Integración con cosmoSys
 

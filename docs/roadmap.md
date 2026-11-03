@@ -2,7 +2,7 @@
 
 > Estado: **borrador**. Los hitos se ajustarán al cerrar los ADRs. Cada hito tiene criterio de salida: sus tests (`@pytest.mark.milestone("Mx")`) pasan y dejan de ser `xfail`.
 
-## M0 — Fundamentos (en curso)
+## M0 — Fundamentos (completado 2026-11-03)
 - Análisis de spec, requisitos, glosario, arquitectura, ADRs (*Proposed*).
 - Revisión e iteración de ADRs con el autor.
 - Esqueleto del proyecto: `pyproject`, uv, ruff, mypy, pytest, pre-commit, CI, Docker stub.
@@ -35,7 +35,7 @@
 ## M3 — Sesiones y concurrencia
 - Overlay copy-on-write; sesiones opcionales con diff, discard, commit optimista determinista (`on_conflict=fail|ours|theirs`), rebase automático, informe de commit.
 - CLI sin comando de sesión (son efímeras): los conflictos se ven al importar hojas.
-- Import de hojas ODS/XLSX como sesión con conflictos a tres bandas (`cosmovars import x.ods --on-conflict=ours`).
+- Import de hojas ODS/XLSX como sesión con conflictos a tres bandas (`cosmovars import proyA.cvstore x.ods --on-conflict ours`).
 - Garantías de thread-safety y tests de concurrencia.
 
 ## M4 — Versionado

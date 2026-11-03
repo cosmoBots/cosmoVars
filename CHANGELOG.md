@@ -19,6 +19,9 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Reserved names for parameters, tables and namespaces (keywords, `True`/`False`/`None`, `pi`/`e`/`tau`, built-in functions, `const`) in `cosmovars._names`.
 - `FieldRef`: internal graph node for tolerance, uncertainty and bounds fields.
 - `FormatNotSupportedError` and `SemanticsUnavailableWarning`.
+- `current_semantics()`, read at call time, as the semantics new stores are pinned to.
+- Named evaluation limits `MAX_EXPONENT` and `MAX_STRING_LENGTH`; arithmetic and comparison declared on the `Quantity` protocol.
+- Spreadsheet columns `tol_upper`, `tol_lower`, `uncertainty`, `min`, `max` and informative `notices`.
 
 ### Changed
 - Exceptions renamed with an `Error` suffix and warnings with `Warning` (`UnresolvedReferenceError`, `HeadMovedError`, `FeatureNotInstalledError`, `ReferenceRetargetedWarning`…).
@@ -26,3 +29,10 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - `ValueWarning`, `WarningCode` and `ResolvedValue.warnings` renamed to `Notice`, `NoticeCode` and `ResolvedValue.notices`.
 - Unknown or export-only formats raise `FormatNotSupportedError` instead of `ValueError`.
 - Relative references resolve by table existence; creating or deleting the table emits `ReferenceRetargetedWarning`.
+- `CommitReport.warnings` replaced by `CommitReport.new_errors` (ref -> error).
+- `Variant.promote(message, *, on_conflict, strict, author)` mirrors `Session.commit`; `Store.update_mount` and `Store.adopt_semantics` return a `CommitReport`; `Store.open` accepts `units=`.
+- `UpstreamError.cause` holds the `Ref` of the parameter in error.
+- mypy checks `tests/` too; CI syncs with `--locked`; the Docker image installs from `uv.lock` with uv.
+
+### Fixed
+- Sorting `Ref`s with and without namespace no longer raises `TypeError` (root first).

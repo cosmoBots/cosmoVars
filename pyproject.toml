@@ -93,7 +93,9 @@ known-first-party = ["cosmovars", "tests"]
 
 [tool.mypy]
 python_version = "3.12"
-files = ["src"]
+files = ["src", "tests"]
+mypy_path = ["src", "."]
+explicit_package_bases = true
 strict = true
 warn_unreachable = true
 

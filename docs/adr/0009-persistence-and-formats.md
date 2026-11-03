@@ -10,7 +10,7 @@ La spec menciona CSV, YAML, JSON, quizá SQLite para persistencia, y CSV/Excel p
 ## Decisión
 Separar **persistencia** (backend del store, con fidelidad completa) de **import/export** (intercambio, posiblemente con pérdida):
 
-### Backends de persistencia (`cosmovars.store`)
+### Backends de persistencia (`cosmovars.backends`)
 | Backend | Uso | Dependencia |
 |---|---|---|
 | `memory` | Tests, scripts efímeros | stdlib |
@@ -21,7 +21,7 @@ Separar **persistencia** (backend del store, con fidelidad completa) de **import
 Estructura de `jsonfile` (acordado 2026-11-02):
 ```text
 proyA.cvstore/
-├── store.json              # cabecera: format_version, semantics, written_by (ADR-0016) + head
+├── store.json              # cabecera: format_version, semantics, store_id, written_by (ADR-0016) + head
 ├── tables/
 │   ├── chasis.json         # un fichero por tabla de la raíz
 │   └── ligero/             # un subdirectorio por namespace (ADR-0010)
@@ -34,7 +34,7 @@ Diffs y conflictos de git quedan localizados por tabla. Un fichero JSON único s
 
 #### Papel de la base de datos (acordado 2026-11-02)
 - La BD es el **registro persistente**, no el coordinador de concurrencia. El aislamiento multiusuario (sesiones/variantes) y la serialización de escrituras los hace el core (ADR-0006, ADR-0007); las lecturas se sirven del snapshot en memoria.
-- **Contrato compare-and-swap**: `append_revision(expected_head, changeset)` escribe la revisión y avanza el head **solo si** el head persistido sigue siendo `expected_head`; si no, no escribe nada y lanza `HeadMovedError(actual=…)`. Todo en una operación atómica.
+- **Contrato compare-and-swap**: `append_revision(expected_head, revision)` escribe la revisión (con sus cambios, `Change`) y avanza el head **solo si** el head persistido sigue siendo `expected_head`; si no, no escribe nada y lanza `HeadMovedError(actual=…)`. Todo en una operación atómica.
   - *Por qué, si el core ya tiene lock*: el lock solo protege dentro de un proceso. CAS protege frente a la CLI escribiendo mientras corre el servicio, dos instancias apuntando por error a la misma BD, cambios externos en ficheros JSON (`git pull`, edición manual) y un futuro PostgreSQL multi-proceso. Sin CAS, un commit podría pisar a otro en silencio.
   - *Si falla*: el core no publica nada (memoria intacta), recarga el head real y repite el rebase (ADR-0007): sin solapamiento reintenta; con solapamiento aplica `on_conflict`.
   - *Implementación*: SQLite con `BEGIN IMMEDIATE` → leer head → comparar → insertar → actualizar head → `COMMIT`. PostgreSQL con transacción y `SELECT … FOR UPDATE` (o `UPDATE … WHERE head = :expected`). `jsonfile`: el head es un **contador entero** guardado en `store.json` (como en los demás backends; cada escritura lo incrementa). Al cargar se calcula además una **huella del contenido** de los ficheros; al escribir se toma un fichero de bloqueo, se comprueba que el head y la huella no cambiaron (si alguien editó los ficheros a mano o hizo `git pull`, `HeadMovedError`) y se escribe mediante fichero temporal + renombrado atómico. Sin historial interno, `read(revision)` solo admite el head; otra revisión lanza `ModelError`.
@@ -44,8 +44,8 @@ Diffs y conflictos de git quedan localizados por tabla. Un fichero JSON único s
 
 ### Formatos de import/export (`cosmovars.io`)
 Dos modos:
-- `definitions`: nombre, tipo, unidad, expresión (los literales usan la misma sintaxis, `1200[mm]`), descripción, tags, locked. Al importar con valor y unidad en columnas separadas se construye `valor[unidad]`.
-- `values`: nombre, valor resuelto, unidad, estado (snapshot).
+- `definitions`: nombre, tipo, unidad, expresión (los literales usan la misma sintaxis, `1200[mm]`), tolerancia (`tol_upper`, `tol_lower`), incertidumbre, `min`, `max` (todas expresiones, ADR-0017), descripción, tags, locked. Al importar con valor y unidad en columnas separadas se construye `valor[unidad]`.
+- `values`: nombre, valor resuelto, unidad, estado, campos resueltos de ADR-0017 y avisos (`notices`) (snapshot).
 
 | Formato | definitions | values | Dependencia |
 |---|---|---|---|
@@ -54,7 +54,6 @@ Dos modos:
 | **ODS** | import/export (expresión como texto) | export | **stdlib** (`zipfile` + `xml.etree`) |
 | XLSX | import/export (expresión como texto) | export | extra `xlsx` (openpyxl) |
 | YAML | import/export | export | extra `yaml` (PyYAML) |
-| TOML | import (stdlib `tomllib`) | — | stdlib; export requeriría `tomli-w` (extra) |
 
 Registro enchufable de formatos (ADR-0014).
 
@@ -63,7 +62,7 @@ LibreOffice es la herramienta de hoja de cálculo del ecosistema cosmoSys, que y
 
 - **ODS en el núcleo, solo stdlib**: un `.ods` es un zip con XML; se escribe y lee con `zipfile` y `xml.etree`. Sin extra, compatible con pyodide.
 - **Layout común ODS/XLSX**:
-  - Una hoja por tabla (nombre cualificado `ns.tabla`), columnas `name`, `expression`, `unit`, `type`, `description`, `tags`, `locked` y, solo informativas, `value` y `status`.
+  - Una hoja por tabla (nombre cualificado `ns.tabla`), columnas `name`, `expression`, `unit`, `type`, `tol_upper`, `tol_lower`, `uncertainty`, `min`, `max`, `description`, `tags`, `locked` y, solo informativas, `value`, `status` y `notices` (`DEFINITION_COLUMNS`/`VALUE_COLUMNS` en `io/sheets.py`).
   - Hoja `cosmovars` (manifiesto): `format` (`cosmovars-sheet-v1`), `store_id`, `base_head`, `semantics`, `export_id`, `exported_at`, `written_by`.
   - Hoja de control `cosmovars_base` (oculta): definición base de cada fila en el momento de exportar.
   - Nunca fórmulas nativas: las celdas se escriben como texto o número (ver Consecuencias).
@@ -110,4 +109,5 @@ Alternativas descartadas:
 - 2026-11-02: `jsonfile` con un fichero por tabla en un directorio por store.
 - 2026-11-02: Excel sin fórmulas nativas, nunca; solo valores + expresión como texto.
 - 2026-11-02: ODS como formato de hoja de cálculo de referencia, en el núcleo con stdlib; XLSX con el mismo layout como extra; importar una hoja es una sesión con conflictos a tres bandas y la base viaja en el fichero.
+- 2026-11-03: columnas de tolerancia, incertidumbre, límites y avisos en los modos y en el layout de hojas (ADR-0017, REQ-IO-014); TOML retirado de la tabla de formatos (no salía de la spec ni de ninguna decisión; queda solo como alternativa C descartada); correcciones de nombres (`cosmovars.backends`, `append_revision(expected_head, revision)`).
 - 2026-11-03: head de `jsonfile` = contador entero en `store.json` + huella del contenido para detectar ediciones externas; `read()` solo del head.

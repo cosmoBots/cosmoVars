@@ -108,8 +108,8 @@ def test_commit_inherits_the_store_policy() -> None:
     s = lax.session()
     s.set("t.a", "b")
     s.set("t.b", "a")
-    report = s.commit()  # store policy False: the cycle is accepted with a warning
-    assert report.warnings
+    report = s.commit()  # store policy False: the cycle is accepted and reported
+    assert set(report.new_errors) == {"t.a", "t.b"}
 
 
 @pytest.mark.req("REQ-DEP-009")
@@ -118,5 +118,5 @@ def test_strict_true_rejects_any_new_error(base: Store) -> None:
     s.set("t.c", "1 / 0")
     with pytest.raises(StrictCommitError):
         s.commit(strict=True)
-    report = s.commit()  # default policy only rejects cycles: warns
-    assert report.warnings
+    report = s.commit()  # default policy only rejects cycles: reports it
+    assert set(report.new_errors) == {"t.c"}

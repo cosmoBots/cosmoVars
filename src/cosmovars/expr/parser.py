@@ -34,6 +34,10 @@ ALLOWED_NODES: tuple[type[ast.AST], ...] = (
 MAX_LENGTH = 2_000
 MAX_DEPTH = 50
 MAX_NODES = 500
+#: Checked while evaluating (ADR-0003): largest absolute exponent of ``**`` and longest
+#: string a concatenation may produce.
+MAX_EXPONENT = 64
+MAX_STRING_LENGTH = 256
 
 
 @dataclass(frozen=True, slots=True)

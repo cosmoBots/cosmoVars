@@ -48,7 +48,11 @@ def covered_ids() -> set[str]:
                 and isinstance(node.func, ast.Attribute)
                 and node.func.attr == "req"
             ):
-                ids |= {a.value for a in node.args if isinstance(a, ast.Constant)}
+                ids |= {
+                    a.value
+                    for a in node.args
+                    if isinstance(a, ast.Constant) and isinstance(a.value, str)
+                }
     return ids
 
 

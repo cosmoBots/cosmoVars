@@ -7,7 +7,7 @@
 |---|---|
 | [uv](https://docs.astral.sh/uv/) | Versiones de Python, entornos virtuales, dependencias, lockfile (`uv.lock`), build |
 | ruff | Lint y formato |
-| mypy | Tipado estático (`strict` en el núcleo) |
+| mypy | Tipado estático `strict` de `src` y `tests` |
 | pytest (+ hypothesis) | Tests |
 | pre-commit | Hooks locales: ruff, mypy, formato de mensajes de commit, espacios/EOF |
 | GitHub Actions | CI (se traduce a GitLab CI si el remoto acaba allí) |
@@ -17,7 +17,7 @@ Sin nox/tox: la matriz local se cubre con `uv run --python X`; la completa la ej
 
 ## Puesta en marcha
 ```bash
-uv python install 3.12 3.13
+uv python install 3.12 3.13 3.14
 uv sync                      # núcleo + grupo dev
 uv sync --all-extras         # + features opcionales
 uv run pre-commit install --hook-type pre-commit --hook-type commit-msg
@@ -43,7 +43,7 @@ Los hooks locales (ruff, mypy) se ejecutan con `uv run`, así que `uv` debe esta
 
 ## Definición de "hecho" para un cambio
 1. Tests nuevos/actualizados con marcadores `req`/`milestone`.
-2. `uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run pytest` en verde.
+2. `uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest` en verde.
 3. Docs actualizadas (requisitos, ADR, CHANGELOG) si aplica.
 
 ## Release

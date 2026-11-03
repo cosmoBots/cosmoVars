@@ -13,6 +13,7 @@ from importlib import import_module
 
 import pytest
 
+from tests.architecture.conftest import Import
 from tests.support import PYPROJECT
 
 pytestmark = [pytest.mark.milestone("M0"), pytest.mark.req("REQ-NFR-001")]
@@ -33,12 +34,14 @@ def require_calls(tree: ast.Module) -> list[tuple[str, str]]:
             module = node.args[0]
             extra = next(k.value for k in node.keywords if k.arg == "extra")
             assert isinstance(module, ast.Constant)
+            assert isinstance(module.value, str)
             assert isinstance(extra, ast.Constant)
+            assert isinstance(extra.value, str)
             calls.append((module.value, extra.value))
     return calls
 
 
-def test_only_stdlib_or_allowlisted_imports(imports: list) -> None:
+def test_only_stdlib_or_allowlisted_imports(imports: list[Import]) -> None:
     allowed = set(sys.stdlib_module_names) | {"cosmovars"} | set(CONFIG["core-allowed-deps"])
     bad = [
         f"{i.module}:{i.lineno} imports {i.target}"

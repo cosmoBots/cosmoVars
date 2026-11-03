@@ -23,9 +23,11 @@ Regla: **una versión de paquete no cambia valores**. Si un cambio puede alterar
   {
     "format_version": 1,
     "semantics": {"engine": 1, "constants": "CODATA-2022", "units": "<huella del registro de unidades>"},
+    "store_id": "<UUID generado al crear el store>",
     "written_by": "cosmovars 0.4.2"
   }
   ```
+  `store_id` identifica el store al importar hojas de cálculo (ADR-0009). Un store nuevo se fija a la semántica actual del motor (`current_semantics()`).
 - **Cada revisión** registra la semántica con la que se hizo commit.
 - **Cada tag** congela valores resueltos + semántica + versión del paquete (ADR-0008).
 
@@ -61,3 +63,4 @@ Regla: **una versión de paquete no cambia valores**. Si un cambio puede alterar
 ## Historial de acuerdos
 - 2026-11-02: separar formato, semántica y paquete; cabecera explícita en JSON y SQLite; semántica fijada por store y adopción explícita con informe; suite de valores de referencia en CI.
 - 2026-11-03: el aviso de semántica no disponible es `SemanticsUnavailableWarning`.
+- 2026-11-03: la cabecera incluye `store_id` (ADR-0009); los stores nuevos se fijan con `current_semantics()`, leído en cada llamada.

@@ -63,9 +63,13 @@ class UnresolvedReferenceError(EvaluationError):
 
 
 class UpstreamError(EvaluationError):
-    """A parameter this one depends on is in error."""
+    """A parameter this one depends on is in error.
 
-    def __init__(self, cause: str) -> None:
+    ``cause`` is the :class:`~cosmovars.model.Ref` of that parameter (typed ``object``
+    because this module is below ``model`` in the layering).
+    """
+
+    def __init__(self, cause: object) -> None:
         super().__init__(f"depends on a parameter in error: {cause}")
         self.cause = cause
 

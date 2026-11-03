@@ -14,7 +14,7 @@ from cosmovars.backends import Backend, Change, ChangeKind, Revision
 from cosmovars.backends.jsonfile import JsonFileBackend
 from cosmovars.backends.memory import MemoryBackend
 from cosmovars.backends.sqlite import SQLiteBackend
-from cosmovars.semantics import ENGINE_SEMANTICS, FORMAT_VERSION
+from cosmovars.semantics import ENGINE_SEMANTICS, FORMAT_VERSION, current_semantics
 
 pytestmark = pytest.mark.milestone("M2")
 
@@ -93,7 +93,7 @@ def test_sqlite_write_is_transactional(tmp_path: Path) -> None:
     with pytest.raises(Exception):  # noqa: B017, PT011 - any serialisation failure
         backend.append_revision(None, bad)
     assert backend.load().head is None
-    assert backend.revisions() == []
+    assert SQLiteBackend(tmp_path / "p.sqlite3").load().head is None  # nothing persisted
 
 
 @pytest.mark.req("REQ-SEM-001")
@@ -120,6 +120,8 @@ def test_newer_format_is_rejected(tmp_path: Path) -> None:
 
 @pytest.mark.req("REQ-SEM-005")
 def test_store_keeps_its_pinned_semantics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A newer engine reads ``ENGINE_SEMANTICS`` at call time (``current_semantics``)."""
     open_store("sqlite", tmp_path).create_table("a")
     monkeypatch.setattr("cosmovars.semantics.ENGINE_SEMANTICS", ENGINE_SEMANTICS + 1)
+    assert current_semantics().engine == ENGINE_SEMANTICS + 1  # the patch is effective
     assert open_store("sqlite", tmp_path).header.semantics.engine == ENGINE_SEMANTICS

@@ -8,8 +8,10 @@
 | **Constant** | Constante | No es un tipo distinto: un `Parameter` cuya expresión es un literal y con `locked=True`. Las constantes físicas universales no van en tablas del usuario: las aporta la librería en la tabla reservada `const` (`const.g0`, `const.c`…). |
 | **Expression** (definición) | Expresión | Lo que fija el valor de un parámetro. Siempre es un texto en el lenguaje de expresiones (ADR-0003). |
 | **Literal** | Literal | No es una sintaxis aparte: una expresión sin referencias (`1200[mm]`, `0.3`, `"acero"`, `True`). |
-| **Reference** | Referencia | Mención a otro parámetro dentro de una expresión: `largo` (misma tabla) o `chasis.largo` (otra tabla). |
+| **Reference** | Referencia | Mención a otro parámetro dentro de una expresión: `largo` (misma tabla), `chasis.largo` (otra tabla) o `ligero.chasis.largo` (con namespace). Resolución relativa en ADR-0010. |
 | **Resolved value** | Valor resuelto | Resultado de evaluar la definición: valor, unidad, estado (`ok`/`error`) y error. No se edita. |
+| **Lock** | Bloqueo | `lock()`/`unlock()` explícitos y registrados en el historial; un parámetro bloqueado (`locked=True`) rechaza `set`, `delete` y `rename` (`LockedParameterError`). |
+| **Origin** | Procedencia | Dato estructurado (`mount`, `at`, `override`) de un valor que viene de un montaje: `ResolvedValue.origin`, textualmente `corp@v1` o `corp@v1+local` (ADR-0015). |
 | **Quantity** | Cantidad | Número + unidad, manipulado por el `UnitSystem`. |
 | **UnitSystem** | Sistema de unidades | Interfaz (puerto) que parsea, opera y convierte unidades. Implementación intercambiable (pint, propia…). |
 | **Table** | Tabla | Conjunto con nombre de parámetros. Unidad de organización, permisos y export. |
@@ -20,6 +22,7 @@
 | **Reserved name** | Nombre reservado | Nombre que no puede usarse para parámetros, tablas ni namespaces: palabras clave, `True`/`False`/`None`, `pi`/`e`/`tau`, funciones incorporadas y `const` (ADR-0003). |
 | **TableView** | Vista de tabla | Acceso vivo a una tabla con nombres de parámetro relativos (`chasis.value("largo")`); delega en el store, sesión o variante. |
 | **Namespace** | Espacio de nombres | Agrupación de tablas de un único nivel (`ligero.chasis`). Dentro de un namespace, `tabla.param` se resuelve primero en el propio namespace y después en la raíz. |
+| **ParameterSpace** | Espacio de parámetros | Operaciones de lectura y escritura comunes al store, las sesiones y las variantes, con nombres cualificados. |
 | **Store** | Almacén | Conjunto de tablas que comparten un grafo de dependencias y un historial. Equivale a una "base de datos" de cosmovars. Típicamente uno por proyecto raíz; puede haber varios. |
 | **Mount** (provisional) | Montaje | Otro store incorporado como namespace de solo lectura, fijado a una revisión o tag (`corp@v3`) o siguiendo su head (`track="head"`), con posibles overrides locales (es un overlay). Ver ADR-0015. |
 | **Dependency graph** | Grafo de dependencias | DAG de referencias entre parámetros (de todo el store). |
@@ -33,6 +36,8 @@
 | **Conflict** | Conflicto | Un commit cuya revisión base ya no es la última y en la que otro commit tocó los mismos parámetros. |
 | **Tag** | Etiqueta | Nombre fijo e inmutable asociado a una revisión (p.ej. `v1.0-PDR`); no puede tener la forma `r<n>`. |
 | **Branch** | Rama | No es un concepto propio en v1: el papel de rama lo cumple la `Variant`. |
+| **Semantics** | Semántica | Todo lo que puede cambiar un valor resuelto además de las definiciones: versión del motor, edición del catálogo de constantes y huella del registro de unidades. Cada store queda fijado a la suya (ADR-0016). |
+| **StoreHeader** | Cabecera del store | `format_version`, `semantics`, `store_id` y `written_by`, escrita por todos los backends (ADR-0016). |
 | **Backend** | Backend | Implementación de persistencia del store (memoria, JSON, SQLite). |
-| **Format** | Formato | Codificador/decodificador de import/export (CSV, JSON, XLSX, YAML). |
+| **Format** | Formato | Codificador/decodificador de import/export (CSV, JSON, ODS; XLSX y YAML como extras). ODS es el formato de hoja de cálculo de referencia (ADR-0009). |
 | **Extra / Feature opcional** | Extra | Funcionalidad que requiere una dependencia opcional; se instala con `pip install cosmovars[<extra>]`. |

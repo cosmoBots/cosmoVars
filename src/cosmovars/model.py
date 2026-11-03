@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import enum
+import functools
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -55,13 +56,25 @@ def tolerance_pair(spec: ToleranceSpec) -> tuple[str, str]:
     return (upper, lower)
 
 
-@dataclass(frozen=True, slots=True, order=True)
+@functools.total_ordering
+@dataclass(frozen=True, slots=True)
 class Ref:
-    """Fully qualified reference to a parameter: ``[namespace.]table.name``."""
+    """Fully qualified reference to a parameter: ``[namespace.]table.name``.
+
+    Ordered by namespace (root first), table and name, so mixed refs sort.
+    """
 
     namespace: str | None
     table: str
     name: str
+
+    def _key(self) -> tuple[bool, str, str, str]:
+        return (self.namespace is not None, self.namespace or "", self.table, self.name)
+
+    def __lt__(self, other: object) -> bool:
+        if not isinstance(other, Ref):
+            return NotImplemented
+        return self._key() < other._key()
 
     @classmethod
     def parse(cls, text: str) -> Ref:

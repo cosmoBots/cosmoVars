@@ -1,14 +1,21 @@
 # cosmovars service image (ADR-0011). Single process, SQLite on a volume (ADR-0009).
+# Dependencies come from uv.lock, the same versions as development and CI.
 FROM python:3.12-slim
+
+COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /usr/local/bin/uv
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    COSMOVARS_DATA=/data
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    COSMOVARS_DATA=/data \
+    PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app
-COPY pyproject.toml README.md LICENSE ./
+COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src ./src
-RUN pip install --no-cache-dir ".[service]" \
+RUN uv sync --locked --no-dev --no-editable --extra service \
     && useradd --system --home /app cosmovars \
     && mkdir -p /data && chown cosmovars /data
 

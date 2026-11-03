@@ -23,9 +23,13 @@ SHEET_FORMAT = "cosmovars-sheet-v1"
 MANIFEST_SHEET = "cosmovars"
 BASE_SHEET = "cosmovars_base"  # hidden control sheet with the base definitions
 
-#: Editable columns, in order. ``value`` and ``status`` are informative only.
-DEFINITION_COLUMNS = ("name", "expression", "unit", "type", "description", "tags", "locked")
-VALUE_COLUMNS = ("value", "status")
+#: Editable columns, in order; tolerance, uncertainty and bounds are expressions
+#: (ADR-0017). ``value``, ``status`` and ``notices`` are informative only.
+DEFINITION_COLUMNS = (
+    "name", "expression", "unit", "type", "tol_upper", "tol_lower", "uncertainty", "min", "max",
+    "description", "tags", "locked",
+)  # fmt: skip
+VALUE_COLUMNS = ("value", "status", "notices")
 MANIFEST_KEYS = (
     "format", "store_id", "base_head", "semantics", "export_id", "exported_at", "written_by",
 )  # fmt: skip

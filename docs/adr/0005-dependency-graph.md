@@ -40,7 +40,7 @@ Dentro de una sesión todo está permitido (trabajo en curso). El commit exige u
 - Un ciclo nuevo se rechaza con `StrictCommitError` (con `"cycles"` o `True`).
 - Otros errores nuevos se aceptan **sin aviso**: al construir una tabla paso a paso hay referencias rotas temporales en cada línea (`a = b + 1` antes de definir `b`), y avisar de cada una sería ruido. Siguen visibles como valores y en `cosmovars check`.
 - Con `strict=True` una escritura directa que introduzca cualquier error se rechaza.
-- Los avisos del informe solo existen en commits de sesión (`CommitReport.warnings`).
+- Los errores nuevos aceptados solo se informan en commits de sesión, en `CommitReport.new_errors` (referencia → error); "con aviso" en la tabla significa eso, no un `Notice` ni un warning de Python.
 
 ### Renombrar y borrar
 - `rename()` **reescribe automáticamente** todas las expresiones del store que referencian el parámetro (también desde otras tablas y namespaces), en el mismo commit. La reescritura sustituye solo el token, usando las posiciones del AST, y conserva el formato del usuario.
@@ -73,3 +73,4 @@ Dentro de una sesión todo está permitido (trabajo en curso). El commit exige u
 - 2026-11-02: política `strict` con `"cycles"` por defecto; `rename()` con reescritura automática; `delete()` con dependientes en error; recálculo de referencias relativas al crear/borrar tablas.
 - 2026-11-02: política `strict` a nivel de store; escrituras directas rechazan ciclos y aceptan otros errores sin aviso.
 - 2026-11-03: nodos de campo como `FieldRef` interno a `graph`/`engine`; los campos no propagan ni valores ni errores a los dependientes.
+- 2026-11-03: el informe del commit lista los errores nuevos aceptados en `CommitReport.new_errors` (antes `warnings: tuple[str]`).

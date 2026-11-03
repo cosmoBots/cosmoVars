@@ -20,7 +20,7 @@ No se diseña "por si un día hay 500 usuarios" (spec). Si llega, se abordará e
 - **Montajes de un solo nivel**: un store montado no monta otros.
 - **Conflictos por parámetro**, sin merge 3-way de expresiones.
 - **Versionado propio y simple** (changesets + checkpoints), no un git de datos completo; Dolt descartado por peso operativo.
-- **Excel**: expresiones como texto, no como fórmulas Excel.
+- **Hojas de cálculo (ODS, XLSX)**: expresiones como texto, nunca fórmulas nativas (ADR-0009).
 - **Permisos por tabla**, no por parámetro.
 - **Sin caché distribuida**, sin cola de mensajes, sin base de datos servidor.
 
@@ -29,7 +29,7 @@ No se diseña "por si un día hay 500 usuarios" (spec). Si llega, se abordará e
 |---|---|---|
 | Evaluación completa, tabla sintética de 200 params con unidades | < 50 ms | REQ-NFR-006 |
 | Reevaluación incremental tras cambiar un parámetro | < 5 ms | REQ-NFR-007 |
-| Lectura de un valor del snapshot | O(1), < 10 µs | REQ-NFR-008 |
+| Lectura de un valor del snapshot por referencia textual (`snapshot["t.p"]`, incluye parsear la referencia) | O(1), < 20 µs | REQ-NFR-008 |
 | `import cosmovars` (sin extras) | < 100 ms | — |
 | Memoria del servicio en reposo | < 100 MB | — |
 

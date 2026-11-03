@@ -148,3 +148,10 @@ def test_incompatible_declared_unit_is_an_error(store: Store) -> None:
 def test_ref_parse_and_str_round_trip(text: str, ref: Ref) -> None:
     assert Ref.parse(text) == ref
     assert str(ref) == text
+
+
+@pytest.mark.milestone("M0")
+@pytest.mark.req("REQ-TAB-005")
+def test_mixed_refs_sort_root_first() -> None:
+    refs = [Ref("ns", "a", "x"), Ref(None, "b", "y"), Ref(None, "a", "z")]
+    assert sorted(refs) == [Ref(None, "a", "z"), Ref(None, "b", "y"), Ref("ns", "a", "x")]

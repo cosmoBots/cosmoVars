@@ -4,9 +4,15 @@ from __future__ import annotations
 
 import pytest
 
-from cosmovars import ExpressionError, ExpressionNotAllowedError, ExpressionTooComplexError, Store
+from cosmovars import (
+    ExpressionError,
+    ExpressionNotAllowedError,
+    ExpressionTooComplexError,
+    ParamType,
+    Store,
+)
 from cosmovars.expr import ALLOWED_FUNCTIONS, parse
-from cosmovars.expr.parser import MAX_DEPTH, MAX_LENGTH
+from cosmovars.expr.parser import MAX_DEPTH, MAX_LENGTH, MAX_STRING_LENGTH
 
 FORBIDDEN = [
     "__import__('os')",
@@ -63,3 +69,14 @@ def test_oversized_expressions_are_rejected(text: str) -> None:
 def test_huge_exponent_is_an_error_not_a_hang(store: Store) -> None:
     store.set("t.p", "2 ** 10 ** 10")
     assert isinstance(store.snapshot()["t.p"].error, ExpressionTooComplexError)
+
+
+@pytest.mark.milestone("M1")
+@pytest.mark.req("REQ-EXP-007")
+def test_string_growth_is_limited(store: Store) -> None:
+    """Doubling a string through references hits ``MAX_STRING_LENGTH``."""
+    store.set("t.s0", '"x"', type=ParamType.STR)
+    steps = MAX_STRING_LENGTH.bit_length() + 1
+    for i in range(1, steps + 1):
+        store.set(f"t.s{i}", f"s{i - 1} + s{i - 1}", type=ParamType.STR)
+    assert isinstance(store.snapshot()[f"t.s{steps}"].error, ExpressionTooComplexError)

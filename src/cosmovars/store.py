@@ -6,7 +6,6 @@ import threading
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import Any
 
 from cosmovars._planned import planned
 from cosmovars.backends.base import Backend, Revision, Tag
@@ -16,6 +15,7 @@ from cosmovars.backends.sqlite import SQLiteBackend
 from cosmovars.model import Track
 from cosmovars.mounts import Mount
 from cosmovars.overlay import (
+    CommitReport,
     Diff,
     OnConflict,
     ParameterSpace,
@@ -54,12 +54,22 @@ class Store(ParameterSpace):
         self._lock = threading.RLock()
 
     @classmethod
-    def open(cls, path: str | Path, *, strict: Strict = "cycles") -> Store:
-        """Open a store by path: ``*.cvstore`` directory (JSON) or ``*.sqlite3`` file."""
+    def open(
+        cls,
+        path: str | Path,
+        *,
+        units: UnitSystem | None = None,
+        strict: Strict = "cycles",
+    ) -> Store:
+        """Open a store by path: ``*.cvstore`` directory (JSON) or ``*.sqlite3`` file.
+
+        ``units`` and ``strict`` as in the constructor.
+        """
         path = Path(path)
-        if path.suffix == ".sqlite3":
-            return cls(SQLiteBackend(path), strict=strict)
-        return cls(JsonFileBackend(path), strict=strict)
+        backend: Backend = (
+            SQLiteBackend(path) if path.suffix == ".sqlite3" else JsonFileBackend(path)
+        )
+        return cls(backend, units=units, strict=strict)
 
     # --- metadata -----------------------------------------------------------------------
     @property
@@ -140,7 +150,7 @@ class Store(ParameterSpace):
 
     def update_mount(
         self, name: str, *, track: Track | None = None, on_conflict: OnConflict = "fail"
-    ) -> Any:
+    ) -> CommitReport:
         """Change what a mount follows; reports affected values (REQ-STO-004).
 
         ``track`` as in :meth:`mount`; ``None`` re-pins it to the source's current head.
@@ -152,6 +162,6 @@ class Store(ParameterSpace):
         planned("M4", "Store.mounts")
 
     # --- semantics (ADR-0016) ------------------------------------------------------------
-    def adopt_semantics(self, semantics: Semantics, *, message: str = "") -> Any:
+    def adopt_semantics(self, semantics: Semantics, *, message: str = "") -> CommitReport:
         """Switch to a new evaluation semantics with an impact report (REQ-SEM-006)."""
         planned("M4", "Store.adopt_semantics")

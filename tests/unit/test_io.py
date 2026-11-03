@@ -121,10 +121,8 @@ def test_formats_are_pluggable(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
 @pytest.mark.milestone("M0")
 @pytest.mark.req("REQ-IO-008")
 def test_unknown_format_is_a_cosmovars_error(tmp_path: Path) -> None:
-    for call in (
-        lambda: cvio.format_for(tmp_path / "x.unknown"),
-        lambda: cvio.format_for(tmp_path / "x.json", "unknown"),
-    ):
-        with pytest.raises(FormatNotSupportedError):
-            call()
+    with pytest.raises(FormatNotSupportedError):
+        cvio.format_for(tmp_path / "x.unknown")
+    with pytest.raises(FormatNotSupportedError):
+        cvio.format_for(tmp_path / "x.json", "unknown")
     assert issubclass(FormatNotSupportedError, ValueError)

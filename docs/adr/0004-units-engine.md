@@ -11,7 +11,7 @@ Los parámetros numéricos tienen unidad y las operaciones convierten implícita
 1. Definir un **puerto** `UnitSystem` (Protocol) en `cosmovars.units.base` que el resto del núcleo usa en exclusiva:
    - `parse_unit(text) -> Unit`, `format_unit(unit) -> str`
    - `quantity(value, unit) -> Quantity`, `to(q, unit) -> Quantity`
-   - aritmética y comparación de `Quantity`, `is_compatible(a, b)`, `dimensionless`
+   - aritmética (`+ - * / **`, negación) y comparación de `Quantity`, declaradas en el Protocol `Quantity`; `is_compatible(a, b)`, `is_dimensionless(u)`
    - registro de unidades personalizadas.
 2. Escribir los tests de unidades contra el puerto, **parametrizados por backend**, para que sirvan de banco de pruebas del spike.
 3. **Spike** (M1): implementar el puerto con pint y con un motor propio mínimo, medir según los criterios y documentar en `docs/studies/units.md`. Cerrar este ADR con la decisión.

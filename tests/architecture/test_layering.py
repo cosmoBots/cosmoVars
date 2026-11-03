@@ -7,6 +7,8 @@ import ast
 
 import pytest
 
+from tests.architecture.conftest import Import
+
 pytestmark = [pytest.mark.milestone("M0"), pytest.mark.req("REQ-NFR-009")]
 
 #: Package/module -> layer. Keep in sync with docs/architecture.md.
@@ -47,7 +49,7 @@ def test_every_module_has_a_layer(modules: dict[str, ast.Module]) -> None:
         group_of(name)
 
 
-def test_imports_point_downwards(imports: list) -> None:
+def test_imports_point_downwards(imports: list[Import]) -> None:
     violations = []
     for imp in imports:
         if not imp.target.startswith("cosmovars"):
@@ -58,7 +60,7 @@ def test_imports_point_downwards(imports: list) -> None:
     assert not violations, "layer violations:\n" + "\n".join(violations)
 
 
-def test_facade_does_not_import_front_ends(imports: list) -> None:
+def test_facade_does_not_import_front_ends(imports: list[Import]) -> None:
     bad = [
         i.target for i in imports if i.module == "cosmovars" and i.target.startswith(NOT_IN_FACADE)
     ]
@@ -66,7 +68,7 @@ def test_facade_does_not_import_front_ends(imports: list) -> None:
 
 
 @pytest.mark.req("REQ-UNI-007")
-def test_units_port_is_the_only_units_dependency(imports: list) -> None:
+def test_units_port_is_the_only_units_dependency(imports: list[Import]) -> None:
     """Outside ``cosmovars.units`` code depends on the port, never on a backend (REQ-UNI-007)."""
     bad = [
         f"{i.module} -> {i.target}"

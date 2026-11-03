@@ -99,7 +99,7 @@ cosmotab, cosmoeq, cosmosheet, cosmopar, cosmoquant, cosmodim, cosmoform (libres
 
 ## Consecuencias
 - API: `store.table("chasis").value("largo")` (vista con nombres relativos), `store.snapshot()["chasis.largo"]` (→ `ResolvedValue`), `store.value("chasis.largo")` (→ valor), `store.session()`, `store.variant("ligero")`.
-- Formatos de fichero usan las mismas claves (`parameters`, `definition`, `unit`, `locked`…).
+- Formatos de fichero usan las mismas claves que el modelo (`parameters`, `expression`, `unit`, `locked`…).
 - El servicio expone `/sessions` y `/variants` como recursos distintos.
 
 ## Preguntas abiertas

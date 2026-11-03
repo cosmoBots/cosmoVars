@@ -19,7 +19,7 @@ class RecordingSpace(ParameterSpace):
     def tables(self) -> list[str]:
         return ["chasis", "ligero.chasis"]
 
-    def set(self, ref: str, expression: str, **kwargs: Any) -> None:  # type: ignore[override]
+    def set(self, ref: str, expression: str, **kwargs: Any) -> None:
         self.calls.append(("set", ref, expression, kwargs))
 
     def delete(self, ref: str) -> None:
