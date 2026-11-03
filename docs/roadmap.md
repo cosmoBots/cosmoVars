@@ -14,6 +14,7 @@
 ## M1 — Núcleo en memoria
 - **Spike de unidades**: pint vs motor propio → `docs/studies/units.md` y cierre de ADR-0004.
 - Modelo: `Parameter`, `Table`, `Store` en memoria, validación.
+- Escrituras directas sin sesión (una revisión cada una) y agrupadas con `update()`/`transaction()`; el head avanza como contador entero (ADR-0007, ADR-0008).
 - Lenguaje de expresiones seguro (parser, whitelist, límites, extracción de referencias, evaluador).
 - Unidades integradas en expresiones.
 - Grafo de dependencias, ciclos, evaluación completa e incremental, errores como valores.
@@ -28,12 +29,12 @@
 - Registro de formatos; CSV, JSON y **ODS** (definitions/values; ODS con stdlib, manifiesto y hoja base).
 - Extras `xlsx` (mismo layout que ODS) y `yaml`.
 - Fixtures `.ods` guardados con LibreOffice.
-- CLI: `cosmovars check <file>`, `cosmovars eval <file> [ref]`, `cosmovars export --format csv --mode values`.
+- CLI: `cosmovars check <file>`, `cosmovars eval <file> [ref]`, `cosmovars set <file> <ref> <expr>`, `cosmovars export --format csv --mode values`.
 - Búsqueda/filtrado de parámetros.
 
 ## M3 — Sesiones y concurrencia
 - Overlay copy-on-write; sesiones opcionales con diff, discard, commit optimista determinista (`on_conflict=fail|ours|theirs`), rebase automático, informe de commit.
-- CLI: `cosmovars session open|diff|commit`.
+- CLI sin comando de sesión (son efímeras): los conflictos se ven al importar hojas.
 - Import de hojas ODS/XLSX como sesión con conflictos a tres bandas (`cosmovars import x.ods --on-conflict=ours`).
 - Garantías de thread-safety y tests de concurrencia.
 

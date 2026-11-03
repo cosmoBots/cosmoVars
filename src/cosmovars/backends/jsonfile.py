@@ -2,15 +2,18 @@
 
 ```text
 proyA.cvstore/
-├── store.json            header (ADR-0016)
+├── store.json            header (ADR-0016) and head counter
 ├── tables/<table>.json   and tables/<namespace>/<table>.json
 ├── mounts/<name>.json    pinned reference + copied definitions + overrides
 ├── variants/<name>.json  variant overlay
 └── tags/<name>.json      revision + frozen values + semantics
 ```
 
-No internal history: users version these files with git. The compare-and-swap head is
-a fingerprint of the content loaded; writes use a lock file and atomic renames.
+No internal history: users version these files with git. The head is an integer counter
+kept in ``store.json``, like in the other backends. A fingerprint of the files is taken
+on load; a write takes a lock file and raises :class:`~cosmovars.errors.HeadMovedError`
+if the head or the fingerprint changed (manual edit, ``git pull``), then uses atomic
+renames.
 """
 
 from __future__ import annotations
@@ -38,6 +41,7 @@ class JsonFileBackend:
         return ()  # history lives in the user's git repository
 
     def read(self, revision: int) -> StoreState:
+        """Only the head: any other revision raises :class:`~cosmovars.errors.ModelError`."""
         planned("M2", "JsonFileBackend.read")
 
     def save_tag(self, tag: Tag) -> None:

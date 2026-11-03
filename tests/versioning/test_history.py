@@ -50,21 +50,20 @@ def test_tags_freeze_values_semantics_and_version(history: tuple[Store, list[int
         store.tag("v1")
 
 
+@pytest.mark.req("REQ-VER-003")
+def test_tag_names_cannot_look_like_revision_ids(history: tuple[Store, list[int]]) -> None:
+    store, revs = history
+    with pytest.raises(ModelError):
+        store.tag(f"r{revs[0]}")
+    store.tag("rc1")
+    assert store.at("rc1").value("t.b") == 30
+
+
 @pytest.mark.req("REQ-VER-004")
 def test_diff_between_revisions(history: tuple[Store, list[int]]) -> None:
     store, revs = history
     diff = store.diff(revs[0], revs[2])
     assert diff.values["t.a"] == (1, 3)
-
-
-@pytest.mark.req("REQ-VER-005")
-def test_grouped_writes_make_one_revision(store: Store) -> None:
-    before = len(store.log())
-    store.update({"t.a": "1", "t.b": "a + 1"}, message="init")
-    with store.transaction("more"):
-        store.set("t.c", "2")
-        store.set("t.d", "c * 2")
-    assert len(store.log()) == before + 2
 
 
 @pytest.mark.req("REQ-VER-006")

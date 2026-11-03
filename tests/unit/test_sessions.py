@@ -90,14 +90,6 @@ def test_diff_contains_only_touched_definitions_and_affected_values(base: Store)
     assert diff.values == {"t.a": (1, 2), "t.b": (10, 20)}
 
 
-@pytest.mark.req("REQ-OVL-007")
-def test_direct_writes_are_implicit_commits(base: Store) -> None:
-    head = base.head
-    assert head is not None
-    base.set("t.c", "6")
-    assert base.head == head + 1
-
-
 @pytest.mark.req("REQ-DEP-009")
 def test_strict_cycles_is_the_default(base: Store) -> None:
     s = base.session()

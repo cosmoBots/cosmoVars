@@ -40,10 +40,22 @@ def test_eval_prints_value(store_path: Path, capsys: pytest.CaptureFixture[str])
     assert capsys.readouterr().out.strip() == "t.a = 2000 mm"
 
 
-@pytest.mark.milestone("M3")
-@pytest.mark.req("REQ-OVL-009")
-def test_session_commands(store_path: Path) -> None:
-    assert main(["session", "list", str(store_path)]) == 0
+@pytest.mark.milestone("M2")
+@pytest.mark.req("REQ-OVL-007")
+def test_set_is_a_direct_write(store_path: Path) -> None:
+    head = Store.open(store_path).head
+    assert head is not None
+    assert main(["set", str(store_path), "t.b", "a * 2", "-m", "double"]) == 0
+    reopened = Store.open(store_path)
+    assert reopened.parameter("t.b").expression == "a * 2"
+    assert reopened.head == head + 1
+
+
+@pytest.mark.milestone("M0")
+def test_sessions_have_no_command() -> None:
+    """Sessions live in memory and would not survive between invocations (ADR-0007)."""
+    with pytest.raises(SystemExit):
+        main(["session", "list"])
 
 
 @pytest.mark.milestone("M4")

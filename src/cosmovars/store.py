@@ -13,6 +13,7 @@ from cosmovars.backends.base import Backend, Revision, Tag
 from cosmovars.backends.jsonfile import JsonFileBackend
 from cosmovars.backends.memory import MemoryBackend
 from cosmovars.backends.sqlite import SQLiteBackend
+from cosmovars.model import Track
 from cosmovars.mounts import Mount
 from cosmovars.overlay import (
     Diff,
@@ -20,7 +21,6 @@ from cosmovars.overlay import (
     ParameterSpace,
     Session,
     Strict,
-    Track,
     Variant,
 )
 from cosmovars.semantics import Semantics, StoreHeader
@@ -75,11 +75,11 @@ class Store(ParameterSpace):
     # --- grouped writes (REQ-VER-005) ----------------------------------------------------
     def update(self, changes: Mapping[str, str], *, message: str = "") -> int:
         """Set several parameters in a single revision; returns its id."""
-        planned("M4", "Store.update")
+        planned("M1", "Store.update")
 
     def transaction(self, message: str = "") -> AbstractContextManager[Store]:
         """Context manager grouping every write inside the block into a single revision."""
-        planned("M4", "Store.transaction")
+        planned("M1", "Store.transaction")
 
     # --- sessions and variants (ADR-0007) ----------------------------------------------
     def session(self) -> Session:
@@ -114,7 +114,8 @@ class Store(ParameterSpace):
     def tag(self, name: str, *, revision: int | None = None, variant: str | None = None) -> Tag:
         """Create an immutable tag freezing values and semantics (REQ-VER-007).
 
-        Raises :class:`~cosmovars.errors.ModelError` if the tag already exists.
+        Raises :class:`~cosmovars.errors.ModelError` if the tag already exists or its name
+        looks like a revision id (``r<n>``, how the CLI and REST API write revisions).
         """
         planned("M4", "Store.tag")
 
@@ -128,16 +129,22 @@ class Store(ParameterSpace):
         name: str,
         source: Store | str | Path,
         *,
-        at: int | str | None = None,
-        track_head: bool = False,
+        track: Track | None = None,
     ) -> Mount:
-        """Mount another store as the read-only namespace ``name``."""
+        """Mount another store as the read-only namespace ``name``.
+
+        ``track`` pins the mount to a revision id or tag name, or follows the source head
+        with ``"head"``. ``None`` pins it to the source's current head.
+        """
         planned("M4", "Store.mount")
 
     def update_mount(
-        self, name: str, *, to: int | str | None = None, on_conflict: OnConflict = "fail"
+        self, name: str, *, track: Track | None = None, on_conflict: OnConflict = "fail"
     ) -> Any:
-        """Move a mount to another revision; reports affected values (REQ-STO-004)."""
+        """Change what a mount follows; reports affected values (REQ-STO-004).
+
+        ``track`` as in :meth:`mount`; ``None`` re-pins it to the source's current head.
+        """
         planned("M4", "Store.update_mount")
 
     def mounts(self) -> Mapping[str, Mount]:

@@ -36,11 +36,10 @@ Acordado el 2026-11-02:
 - **Interacción (API, UI, CLI)**: revisión y resolución conflicto a conflicto, construida sobre las primitivas.
   - API: `GET /sessions/{s}/conflicts`, `POST /sessions/{s}/commit?on_conflict=…`, `POST /variants/{v}/promote`.
   - UI: vista de diff y resolución parámetro a parámetro.
-  - CLI con vocabulario tipo git, **no interactiva por defecto** (falla con código de salida y lista de conflictos); modo `--interactive` como mejora posterior:
+  - CLI con vocabulario tipo git, **no interactiva por defecto** (falla con código de salida y lista de conflictos); modo `--interactive` como mejora posterior. Las sesiones son efímeras en memoria y no sobreviven entre invocaciones, así que **no hay comando `cosmovars session`**: la CLI escribe directamente (una revisión por comando), importa hojas (una sesión dentro de un mismo comando) y gestiona variantes, que sí persisten:
     ```bash
-    cosmovars session open
-    cosmovars session diff
-    cosmovars session commit -m "alargar chasis" --on-conflict fail
+    cosmovars set proyA.cvstore chasis.largo "1250[mm]" -m "alargar chasis"
+    cosmovars import proyA.cvstore chasis.ods --on-conflict fail
     cosmovars variant promote ligero --on-conflict ours
     cosmovars log
     cosmovars tag v1.0-PDR
@@ -96,7 +95,8 @@ Variant "ligero" (track=head): overlay {materiales.densidad = 2.7[g/cm**3]}
 - Una variante que "sigue" la base puede cambiar de valor sin que el usuario la edite (porque cambió la base): debe quedar claro en UI/API.
 
 ## Alcance por hito
-- **M3**: sesiones, rebase automático, políticas `fail`/`ours`/`theirs`, `diff()`, `conflicts()`, informe de commit, comandos CLI de sesión.
+- **M1**: escrituras directas (commit implícito, una revisión por escritura) y agrupadas con `update()`/`transaction()`; no dependen del overlay.
+- **M3**: sesiones, rebase automático, políticas `fail`/`ours`/`theirs`, `diff()`, `conflicts()`, informe de commit, import de hojas con `--on-conflict` en la CLI.
 - **M4**: variantes (seguir/anclar, historial, huérfanos), `promote()`, `materialize()`, comandos CLI de variantes, log y tags.
 - **M5/M6**: resolución interactiva en API/UI. CLI `--interactive` como mejora posterior.
 
@@ -114,3 +114,5 @@ Variant "ligero" (track=head): overlay {materiales.densidad = 2.7[g/cm**3]}
 - 2026-11-02: `materialize()` se apoya en namespaces de un nivel (ADR-0010).
 - 2026-11-02: confirmado que cada escritura directa es una revisión; se agrupan con `update()`/`transaction()`, sin agrupación automática.
 - 2026-11-03: `strict` del commit según ADR-0005 (errores nuevos; por defecto la política del store).
+- 2026-11-03: las escrituras directas y `update()`/`transaction()` pasan a M1 (REQ-OVL-007, REQ-VER-005).
+- 2026-11-03: sin comando `cosmovars session`; la CLI usa escrituras directas (`set`), import de hojas y variantes.

@@ -97,9 +97,9 @@
 | REQ-OVL-004 | Sesiones y variantes solo almacenan los parámetros nuevos/modificados (copy-on-write); el resto se resuelve desde la base de forma transparente. | MUST | M3 | test | Features |
 | REQ-OVL-005 | Se pueden crear variantes persistentes con nombre (tablas/escenarios de exploración), y una sesión puede guardarse como variante. | SHOULD | M4 | test | Features |
 | REQ-OVL-006 | Se puede consultar el diff de una sesión o variante respecto a su base (definiciones y valores). | SHOULD | M3 | test | Análisis |
-| REQ-OVL-007 | Las sesiones son opcionales: se puede escribir directamente en el store (commit implícito por escritura). | MUST | M3 | test | ADR-0007 |
+| REQ-OVL-007 | Las sesiones son opcionales: se puede escribir directamente en el store (commit implícito por escritura). | MUST | M1 | test | ADR-0007 |
 | REQ-OVL-008 | El commit es determinista y no interactivo: aplica una política `on_conflict` (`fail` por defecto, `ours`, `theirs`) y rebase automático si no hay solapamiento. | MUST | M3 | test | ADR-0007 |
-| REQ-OVL-009 | La resolución interactiva de conflictos está disponible en API/UI y en la CLI (comandos tipo `session commit`, `variant promote`, `log`, `tag`); la CLI es no interactiva por defecto y señala los conflictos con código de salida. | SHOULD | M3–M6 | test | ADR-0007 |
+| REQ-OVL-009 | La resolución interactiva de conflictos está disponible en API/UI y en la CLI (comandos tipo `import --on-conflict`, `variant promote`, `log`, `tag`; las sesiones no tienen comando propio porque no sobreviven entre invocaciones); la CLI es no interactiva por defecto y señala los conflictos con código de salida. | SHOULD | M3–M6 | test | ADR-0007 |
 | REQ-OVL-010 | Una variante puede seguir la base (`track="head"`, por defecto) o anclarse a una revisión/tag. | SHOULD | M4 | test | ADR-0007 |
 | REQ-OVL-011 | Si la base borra un parámetro que la variante sobrescribe, el override se conserva y se marca como huérfano. | SHOULD | M4 | test | ADR-0007 |
 | REQ-OVL-012 | Una variante se puede promover a la línea principal (`promote`) con las reglas de conflicto del commit. | SHOULD | M4 | test | ADR-0007 |
@@ -114,7 +114,7 @@
 | REQ-VER-002 | Se puede consultar el historial y leer el store en cualquier revisión. | SHOULD | M4 | test | Features |
 | REQ-VER-003 | Se pueden crear tags sobre revisiones. | SHOULD | M4 | test | Features |
 | REQ-VER-004 | Se pueden crear ramas/variantes y comparar revisiones. | COULD | M4 | test | Features |
-| REQ-VER-005 | Varias escrituras se pueden agrupar en una sola revisión (`update`, `transaction`). | SHOULD | M4 | test | ADR-0008 |
+| REQ-VER-005 | Varias escrituras se pueden agrupar en una sola revisión (`update`, `transaction`). | SHOULD | M1 | test | ADR-0008 |
 | REQ-VER-006 | `revert` deshace una revisión creando una nueva; el historial nunca se reescribe. | SHOULD | M4 | test | ADR-0008 |
 | REQ-VER-007 | Los tags son inmutables y congelan valores resueltos, semántica y versión del paquete. | SHOULD | M4 | test | ADR-0008, ADR-0016 |
 | REQ-VER-008 | Se puede reconstruir cualquier revisión sin reproducir todo el historial (estados completos periódicos). | SHOULD | M4 | test | ADR-0008 |

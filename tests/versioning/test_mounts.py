@@ -23,7 +23,7 @@ def corp(tmp_path: Path) -> Store:
 
 @pytest.fixture
 def host(store: Store, corp: Store) -> Store:
-    store.mount("corp", corp, at="v1")
+    store.mount("corp", corp, track="v1")
     store.set("t.m", "corp.mat.rho_al * 1[m**3]", unit="kg")
     return store
 
@@ -38,7 +38,7 @@ def test_mount_is_pinned_and_read_only(host: Store, corp: Store) -> None:
 
 @pytest.mark.req("REQ-STO-003")
 def test_mount_can_track_head(store: Store, corp: Store) -> None:
-    store.mount("corp", corp, track_head=True)
+    store.mount("corp", corp, track="head")
     corp.set("mat.rho_al", "2800[kg/m**3]", unit="kg/m**3")
     assert store.value("corp.mat.rho_al") == pytest.approx(2800)
 
@@ -48,7 +48,7 @@ def test_updating_a_mount_is_an_explicit_commit(host: Store, corp: Store) -> Non
     corp.set("mat.rho_al", "2800[kg/m**3]", unit="kg/m**3")
     corp.tag("v2")
     head = host.head
-    report = host.update_mount("corp", to="v2")
+    report = host.update_mount("corp", track="v2")
     assert host.head != head
     assert "t.m" in report.changed_values
 
@@ -56,7 +56,7 @@ def test_updating_a_mount_is_an_explicit_commit(host: Store, corp: Store) -> Non
 @pytest.mark.req("REQ-STO-005")
 def test_host_works_without_the_source(tmp_path: Path, corp: Store) -> None:
     host = Store.open(tmp_path / "host.sqlite3")
-    host.mount("corp", corp, at="v1")
+    host.mount("corp", corp, track="v1")
     (tmp_path / "corp.sqlite3").unlink()
     assert Store.open(tmp_path / "host.sqlite3").value("corp.mat.rho_al") == pytest.approx(2700)
 

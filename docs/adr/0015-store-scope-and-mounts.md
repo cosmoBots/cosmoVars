@@ -16,7 +16,7 @@
 ### Montaje
 - Un store puede **montar** otro store como uno de sus namespaces: `proyA` monta `corp` → referencias `corp.materiales.densidad_al` (sintaxis de namespace, ADR-0010).
 - El contenido montado forma parte del estado del store anfitrión: la evaluación sigue ocurriendo dentro de un único store (no hay resolución "viva" entre stores).
-- **Fijado por defecto** a una revisión o tag (`corp@v3`): una revisión de `proyA` determina todos sus valores, incluidos los compartidos. Opción `track="head"` para seguir la última revisión de `corp`, renunciando a la reproducibilidad estricta.
+- **Fijado por defecto** a una revisión o tag (`corp@v3`): una revisión de `proyA` determina todos sus valores, incluidos los compartidos. Opción `track="head"` para seguir la última revisión de `corp`, renunciando a la reproducibilidad estricta. Mismo parámetro y tipo `Track` que las variantes (ADR-0007): `store.mount("corp", corp, track="v3")`, `track="head"`; sin `track` se fija al head actual del origen. `update_mount(name, track=…)` lo cambia.
 - **Actualizar el montaje** (p.ej. de `corp@v3` a `corp@v4`) es un commit explícito en el anfitrión; el informe del commit muestra qué valores del proyecto cambian por ello.
 - **Autocontenido**: el montaje guarda la referencia (store + revisión) **y** una copia de las definiciones montadas. El anfitrión funciona sin acceso al store de origen (backend `jsonfile`, export, traslado); solo se necesita el origen para actualizar.
 - **Un solo nivel**: un store montado no puede a su vez montar otros (coherente con variantes de un nivel, ADR-0007). El diseño no lo impide en el futuro.
@@ -66,3 +66,4 @@ store "corp"                       store "proyA"
 
 ## Historial de acuerdos
 - 2026-11-02: procedencia estructurada (`Origin`) en lugar de texto libre.
+- 2026-11-03: `mount()`/`update_mount()` usan `track=` con el tipo `Track` de las variantes (sustituye a `at=`/`track_head=`).

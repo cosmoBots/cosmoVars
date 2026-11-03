@@ -21,7 +21,7 @@ Separar **persistencia** (backend del store, con fidelidad completa) de **import
 Estructura de `jsonfile` (acordado 2026-11-02):
 ```text
 proyA.cvstore/
-├── store.json              # cabecera: format_version, semantics, written_by (ADR-0016)
+├── store.json              # cabecera: format_version, semantics, written_by (ADR-0016) + head
 ├── tables/
 │   ├── chasis.json         # un fichero por tabla de la raíz
 │   └── ligero/             # un subdirectorio por namespace (ADR-0010)
@@ -37,7 +37,7 @@ Diffs y conflictos de git quedan localizados por tabla. Un fichero JSON único s
 - **Contrato compare-and-swap**: `append_revision(expected_head, changeset)` escribe la revisión y avanza el head **solo si** el head persistido sigue siendo `expected_head`; si no, no escribe nada y lanza `HeadMovedError(actual=…)`. Todo en una operación atómica.
   - *Por qué, si el core ya tiene lock*: el lock solo protege dentro de un proceso. CAS protege frente a la CLI escribiendo mientras corre el servicio, dos instancias apuntando por error a la misma BD, cambios externos en ficheros JSON (`git pull`, edición manual) y un futuro PostgreSQL multi-proceso. Sin CAS, un commit podría pisar a otro en silencio.
   - *Si falla*: el core no publica nada (memoria intacta), recarga el head real y repite el rebase (ADR-0007): sin solapamiento reintenta; con solapamiento aplica `on_conflict`.
-  - *Implementación*: SQLite con `BEGIN IMMEDIATE` → leer head → comparar → insertar → actualizar head → `COMMIT`. PostgreSQL con transacción y `SELECT … FOR UPDATE` (o `UPDATE … WHERE head = :expected`). `jsonfile`: el head es una huella del contenido cargado; se toma un fichero de bloqueo, se comprueba que la huella no cambió y se escribe mediante fichero temporal + renombrado atómico.
+  - *Implementación*: SQLite con `BEGIN IMMEDIATE` → leer head → comparar → insertar → actualizar head → `COMMIT`. PostgreSQL con transacción y `SELECT … FOR UPDATE` (o `UPDATE … WHERE head = :expected`). `jsonfile`: el head es un **contador entero** guardado en `store.json` (como en los demás backends; cada escritura lo incrementa). Al cargar se calcula además una **huella del contenido** de los ficheros; al escribir se toma un fichero de bloqueo, se comprueba que el head y la huella no cambiaron (si alguien editó los ficheros a mano o hizo `git pull`, `HeadMovedError`) y se escribe mediante fichero temporal + renombrado atómico. Sin historial interno, `read(revision)` solo admite el head; otra revisión lanza `ModelError`.
   - Añadir un backend SQL servidor no cambia el core.
 - **SQLite es suficiente** para la escala comprometida (un proceso, 10–20 usuarios, commits humanos de pocos por minuto, datos de megas). Requisito operativo: fichero en volumen local, nunca sobre NFS/SMB.
 - **PostgreSQL** se añadiría como extra en un hito posterior si se prefiere unificar operación con cosmoSys; seguiría con un solo proceso de servicio. Multi-proceso / alta disponibilidad (coordinación en BD, `LISTEN/NOTIFY` para refrescar snapshots) solo si aparece la necesidad. MariaDB no aporta ventajas frente a PostgreSQL en este contexto.
@@ -110,3 +110,4 @@ Alternativas descartadas:
 - 2026-11-02: `jsonfile` con un fichero por tabla en un directorio por store.
 - 2026-11-02: Excel sin fórmulas nativas, nunca; solo valores + expresión como texto.
 - 2026-11-02: ODS como formato de hoja de cálculo de referencia, en el núcleo con stdlib; XLSX con el mismo layout como extra; importar una hoja es una sesión con conflictos a tres bandas y la base viaja en el fichero.
+- 2026-11-03: head de `jsonfile` = contador entero en `store.json` + huella del contenido para detectar ediciones externas; `read()` solo del head.

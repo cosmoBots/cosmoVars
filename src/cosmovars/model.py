@@ -6,7 +6,7 @@ import enum
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from cosmovars._planned import planned
 
@@ -42,6 +42,9 @@ class NoticeCode(enum.StrEnum):
 
 #: Tolerance as written by users: one expression (symmetric) or ``(upper, lower)``.
 ToleranceSpec = str | tuple[str, str]
+
+#: What a variant or mount follows: the source head, or a pinned revision id / tag name.
+Track = Literal["head"] | int | str
 
 
 def tolerance_pair(spec: ToleranceSpec) -> tuple[str, str]:

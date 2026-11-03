@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from cosmovars import FormatVersionError, HeadMovedError, Semantics, Store
+from cosmovars import FormatVersionError, HeadMovedError, ModelError, Semantics, Store
 from cosmovars.backends import Backend, Change, ChangeKind, Revision
 from cosmovars.backends.jsonfile import JsonFileBackend
 from cosmovars.backends.memory import MemoryBackend
@@ -68,6 +68,21 @@ def test_json_layout_is_one_file_per_table(tmp_path: Path) -> None:
     text = (root / "tables" / "a.json").read_text(encoding="utf-8")
     assert text.endswith("\n")
     assert "\n  " in text  # indented, diff-friendly
+
+
+@pytest.mark.req("REQ-IO-009")
+def test_jsonfile_detects_external_edits(tmp_path: Path) -> None:
+    backend = JsonFileBackend(tmp_path / "p.cvstore")
+    backend.append_revision(None, revision(1, None))
+    head = backend.load().head
+    assert head == 1
+    table = next((tmp_path / "p.cvstore" / "tables").glob("*.json"))
+    table.write_text(table.read_text(encoding="utf-8") + "\n", encoding="utf-8")  # git pull
+    with pytest.raises(HeadMovedError):
+        backend.append_revision(head, revision(2, head))
+    assert backend.read(1).head == 1
+    with pytest.raises(ModelError):
+        backend.read(0)
 
 
 @pytest.mark.req("REQ-IO-007")

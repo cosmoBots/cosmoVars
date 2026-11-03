@@ -11,7 +11,7 @@ La spec sugiere un control de versiones tipo git sobre las tablas (historial, ta
 Versionado propio y simple, **por store**.
 
 ### Revisiones
-- Identificador **entero incremental por store** (`r1`, `r2`… `r42`).
+- Identificador **entero incremental por store**: `int` en la API de Python (`42`); la CLI y la API REST lo escriben `r42`. Un `str` en la API de Python es siempre un tag, por lo que los nombres de tag con forma `r<n>` están prohibidos (`ModelError`).
 - Cada revisión guarda: `parent`, autor, fecha, mensaje, **semántica de evaluación** usada (ADR-0016) y **changeset** (definiciones antes/después de cada parámetro o tabla tocado).
 - Historial **append-only**: nunca se reescribe.
 - Estados completos de **definiciones** cada N revisiones (p.ej. 50) para reconstruir rápido cualquier revisión.
@@ -23,12 +23,12 @@ Versionado propio y simple, **por store**.
 - `store.update({...}, message=...)` y `with store.transaction(): …` agrupan varias escrituras en **una sola revisión** (scripts que fijan muchos parámetros).
 
 ### Lectura de revisiones antiguas
-- `store.at("r42")` / `store.at("v1.0-PDR")`: vista de **solo lectura**.
-- `store.diff("r40", "r42")`: diferencias de definiciones y valores.
+- `store.at(42)` / `store.at("v1.0-PDR")`: vista de **solo lectura**.
+- `store.diff(40, 42)`: diferencias de definiciones y valores.
 - En un tag, los valores son los **congelados**; en otra revisión se reevalúan con la semántica registrada en esa revisión si está disponible (si no, con aviso; ADR-0016).
 
 ### Deshacer
-- `store.revert("r42")` crea una **revisión nueva** que deshace los cambios de r42. No hay `reset` destructivo.
+- `store.revert(42)` crea una **revisión nueva** que deshace los cambios de r42. No hay `reset` destructivo.
 
 ### Tags
 - Nombre → revisión de la línea principal o de una variante.
@@ -80,3 +80,4 @@ Escritura con compare-and-swap del head (ADR-0009).
 - 2026-11-02: revisiones con entero incremental + tags.
 - 2026-11-02: changeset de definiciones + semántica por revisión; estados completos periódicos de definiciones; valores congelados en tags (ADR-0016).
 - 2026-11-02: lectura `at()`/`diff()`, escrituras agrupadas (`update`, `transaction`), `revert` no destructivo, tags inmutables.
+- 2026-11-03: ids de revisión `int` en Python y `r42` solo en CLI/REST; `str` = tag; prohibidos los tags `r<n>`.
