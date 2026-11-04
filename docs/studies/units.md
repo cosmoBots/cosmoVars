@@ -1,6 +1,6 @@
 # Estudio: motor de unidades (spike de M1, ADR-0004)
 
-> Estado: **spike abierto** (2026-11-04). El autor pidió evaluar también astropy (§7) y decidir antes qué tipo de valor recibe el usuario (§8). Los acuerdos alcanzados y lo que queda abierto están en §9; la revisión del spike, en §10, y las pruebas en Linux y pyodide, en §11. Cierra el [ADR-0004](../adr/0004-units-engine.md) cuando se acuerde.
+> Estado: **cerrado** (2026-11-04): [ADR-0004](../adr/0004-units-engine.md) aceptado con el motor propio. El autor pidió evaluar también astropy (§7) y decidir antes qué tipo de valor recibe el usuario (§8). Los acuerdos están en §9.1; las unidades por defecto (§9.3) pasan a un ADR propio. La revisión del spike está en §10, y las pruebas en Linux y pyodide, en §11.
 > Código del spike: [`spikes/units/`](../../spikes/units/) (fuera del paquete, desechable). Banco: `uv run python -m spikes.units.bench`.
 
 ## 1. Qué se ha hecho
@@ -170,21 +170,58 @@ Si el motor es propio y la salida es astropy, conviene que las dos semánticas *
    - Hay que ampliar REQ-UNI-006 con esta regla y su test.
 3. **pyodide.** Según la lista oficial de paquetes de pyodide, consultada el 2026-11-04, astropy 7.2.0 viene incluido junto con numpy 2.4.6, pyerfa 2.0.1.5, `astropy_iers_data` y `uncertainties` 3.2.3. Las partes en C, incluida la `cfitsio` que astropy lleva dentro, vienen compiladas a WebAssembly. pint **no está** en la lista, aunque al ser Python puro se instalaría con `micropip`. Con E2 el núcleo no depende de astropy; en pyodide solo se carga si el usuario pide cantidades.
 
+Acordado en una segunda ronda (2026-11-04):
+
+4. **Regla del campo `unit`**: `ResolvedValue.unit` es siempre la unidad en la que está expresado el número.
+   - Si el parámetro declara unidad (`unit=`), el resultado se convierte a ella (REQ-PAR-008): `1[m]` con `unit="mm"` da `1000 mm`. Si la dimensión no es compatible (`1[s]` con `unit="mm"`), el parámetro queda en estado `error` con `UnitError`; es un error como valor, no una excepción, y sus dependientes se evalúan en error (ADR-0005).
+   - Si no la declara, es la unidad que resulta de la expresión: en una suma, la del primer operando (`1[m] + 1[mm]` da `m`).
+   - **Simplificación mínima** de la unidad resultante: las unidades de la misma dimensión se funden en la que aparece primero (`2[m] * 3[mm]` da `0.006 m**2`). No se sustituyen por nombres derivados: `N*m` sigue siendo `N*m`, nunca `J`.
+5. **Accesos separados**, en lugar de una opción de configuración que cambie el tipo devuelto. Si el tipo dependiera de la configuración, mypy no podría tiparlo y un mismo script se comportaría distinto según el entorno:
+   ```python
+   store.value("t.largo")  # 120.0, siempre un tipo base
+   store.unit("t.largo")  # "mm"
+   store.quantity("t.largo")  # <Quantity 120. mm>; requiere el extra astropy
+   ```
+   - Los tres están en `ParameterSpace`, en `TableView` (con nombre relativo) y en el cliente del servicio.
+   - El conversor de borde es interno: no hay una segunda forma pública de obtener la cantidad.
+   - Un parámetro sin unidad da `float`/`int` en `value()`, `""` en `unit()` y una `Quantity` adimensional en `quantity()`. `quantity()` sobre un parámetro `str` o `bool` lanza `UnitError`.
+6. **Micro se escribe `u`** (`5[um]`), solo en ASCII; `µm` da `UnitError`, con un mensaje que sugiere `um`. El texto almacenado y el formato canónico usan `u`. La **representación para visualización** (LaTeX, REQ-EXP-012, y la salida "bonita" de la UI) sí muestra `μ`. Decisión menor, a validar: el carácter mostrado es U+03BC (letra griega mu), que es la forma a la que NFKC normaliza el signo micro U+00B5.
+7. **astropy como oráculo en los tests**: dependencia de `dev`, con tests que comparan las conversiones del motor propio con las de astropy y un test de ida y vuelta del conversor de borde. Sin astropy instalado se saltan, para que el núcleo siga probándose sin extras.
+8. **Sin unidades personalizadas en v1** (sustituye a la propuesta de §3.4). El puerto las registraba en el sistema de unidades del proceso (`define()`), fuera del store: sin revisión, sin historial y fuera del grafo, así que redefinir una cambiaba valores sin que nada lo explicara. Una constante con unidad se escribe como parámetro (`medidas.furlong = 201.168[m]` y `3 * medidas.furlong`; `const` es la tabla reservada de las constantes físicas y no se escribe), que sí está versionado; solo se pierde poder escribir `3[furlong]` o `unit="furlong"`. Las unidades predefinidas no se pueden redefinir porque no hay API para ello. Si más adelante hacen falta, serán **contenido del store**, versionado como los parámetros, y su ámbito se decide junto con el de las unidades por defecto (§9.3). REQ-UNI-008 pasa a *Futuro* y `define()` sale del puerto.
+
+9. **Ángulos: opción C corregida** (sustituye a §3.1 y a la opción B de §8.2). Los ángulos son adimensionales, como en el SI y pint, y hay avisos (`Notice`, no errores) solo donde el error es típico. El SI hace 1 Hz = 1 rad/s aunque físicamente 1 Hz es una vuelta por segundo (2π rad/s); ningún motor distingue solo "f en ciclos" de "ω en radianes", así que se elige dónde poner la fricción:
+
+   | Caso | Resultado |
+   |---|---|
+   | `90[deg] + 1` | Al guardar se completa a `90[deg] + 1[deg]` (unidades por defecto, §9.3) |
+   | `angulo + p`, con `p` sin unidad | Aviso **(a)** |
+   | `1000[rpm]` → `Hz` | 104,7 Hz con aviso **(b)** |
+   | `omega * r` → `m/s`, `T * n` → `W`, `2*pi*f` → `rad/s` | Correcto, sin aviso |
+   | `sin(30)` | Al guardar se completa a `sin(30[deg])` (unidades por defecto, §9.3) |
+   | `unit="deg"` con una expresión sin unidad | Aviso **(c)** |
+
+   - **(a)** sumar, restar o comparar un ángulo con un valor sin unidad que no es un literal (los literales ya los completan las unidades por defecto);
+   - **(b)** convertir entre `Hz` y una unidad basada en vueltas (`rpm`, `rev`, `cycle`), en cualquier sentido. No salta con `rad/s`;
+   - **(c)** convertir un valor sin unidad a una unidad angular declarada (el número se leería como radianes).
+   - Límite aceptado: asignar un valor en `Hz` directamente a un parámetro en `rad/s`, olvidando el 2π, no se detecta, porque es indistinguible de `2*pi*f`.
+   - Se descarta la opción B (dimensión propia): obligaría a escribir `/1[rad]` o `*1[rad]` en fórmulas mecánicas habituales (velocidad tangencial, potencia a partir del par). En el borde con astropy no se pierde nada: cada valor viaja con su unidad, y `rpm` se traduce a `cycle/min`; en su propio código el usuario usará `dimensionless_angles()` cuando lo necesite.
+   - Para M1: requisito propio para los tres avisos y sus valores en `NoticeCode`.
+
+10. **Literal sin unidad en un parámetro con unidad declarada: se completa al guardar.** `set("t.largo", "120", unit="mm")` guarda la expresión `120[mm]`.
+    - Solo cuando toda la expresión es un único literal numérico, con o sin signo (`120`, `-5`, `0.5`), y el parámetro declara unidad. Cualquier otra expresión sin unidad (`2 * 60`, `n * 2` con `n` sin unidad) sigue siendo un error de REQ-PAR-008, con un mensaje que sugiere escribir la unidad; salvo con una unidad angular declarada, donde se aplica el aviso (c) del punto 9.
+    - Con `unit="deg"`, `"5"` se guarda como `5[deg]`: la trampa (c) queda resuelta para los literales.
+    - Se aplica en todos los caminos de escritura (API, CLI, importación de hojas). Al importar, el texto de la hoja se completa **antes** de compararlo con la base y con el store, para que `120` en la hoja frente a `120[mm]` en el store no cuente como cambio.
+    - Sin unidad declarada no cambia nada: `"120"` sigue siendo un número sin unidad.
+    - Se descarta interpretar el literal al evaluar sin reescribirlo: cambiar después `unit="mm"` por `unit="m"` convertiría 120 mm en 120 m sin aviso. Con el texto completado, el mismo cambio da `0.12 m`.
+    - No depende del alcance de las unidades por defecto (§9.3): la unidad es la declarada por el propio parámetro.
+
+11. **Motor propio como único motor del núcleo** (recomendación de §4, reforzada por los puntos 4–10, que son semántica propia que pint no trae). pint se retira y se descarta el modelo híbrido. Las constantes pasan de CODATA 2018 a **CODATA 2022**, la edición que usa astropy, para que coincidan en el borde (§8.2). Consecuencias de implementación en el ADR-0004.
+
 ### 9.2 Propuesto, pendiente de validar
-- **Regla del campo `unit`**: `ResolvedValue.unit` es siempre la unidad en la que está expresado el número. Es la unidad declarada del parámetro (`unit=`) si existe, o la que resulta de la expresión (`1[m] + 1[mm]` da `m`).
-- **Accesos separados**, en lugar de una opción de configuración que cambie el tipo devuelto. Si el tipo dependiera de la configuración, mypy no podría tiparlo y un mismo script se comportaría distinto según el entorno:
-  ```python
-  store.value("t.largo")  # 120.0, siempre un tipo base
-  store.unit("t.largo")  # "mm"
-  store.quantity("t.largo")  # <Quantity 120. mm>; requiere el extra astropy
-  ```
-  El cliente del servicio tendría los mismos tres métodos.
-- **Ángulos adimensionales**, como en el SI y pint, combinados con las unidades por defecto (§9.3), que hacen explícito `angulo + 5` → `angulo + 5[deg]` al guardar. Esto sustituye a las opciones B y C de §3.1 y §8.2. La diferencia que queda con astropy afecta a cómo se escribe la fórmula en el código del usuario (`dimensionless_angles()`), no a los valores que cruzan el borde.
-- Siguen pendientes de §3: la sintaxis de micro, `u` o `µ` (§3.3), y que redefinir una unidad sea un error (§3.4).
-- **Oráculo en los tests**: astropy como dependencia de `dev` para comparar las conversiones del motor propio y verificar el conversor de borde.
+- Nada. El motor propio se acordó el 2026-11-04 (§9.1, punto 11) y el ADR-0004 está aceptado. Queda abierto el alcance de las unidades por defecto (§9.3), que irá en su propio ADR.
 
 ### 9.3 Abierto: unidades por defecto
-Idea del autor: cada dimensión tiene una unidad por defecto (`ángulo: deg`, `longitud: mm`). Al guardar una expresión, los literales sin unidad que se suman, se restan o se comparan con una cantidad que sí la tiene se completan con la unidad por defecto de su dimensión. Lo guardado queda explícito y el usuario ve qué unidades se van a usar. Los factores puros (`2 * radio`) no se tocan. Se aplicaría en todos los caminos de escritura: API, importación de hojas y CLI.
+Idea del autor: cada dimensión tiene una unidad por defecto (`ángulo: deg`, `longitud: mm`). Al guardar una expresión, los literales sin unidad que se suman, se restan o se comparan con una cantidad que sí la tiene se completan con la unidad por defecto de su dimensión. Lo guardado queda explícito y el usuario ve qué unidades se van a usar. Los factores puros (`2 * radio`) no se tocan. También se completan los argumentos literales de las funciones trigonométricas (`sin(30)` → `sin(30[deg])`), acordado con los ángulos (§9.1, punto 9). Se aplicaría en todos los caminos de escritura: API, importación de hojas y CLI.
 
 **El alcance está por decidir.** El autor piensa en un concepto de **proyecto**, que hoy no existe en cosmovars. Por tabla le parece válido, pero quizá demasiado granular. Opciones para la discusión:
 

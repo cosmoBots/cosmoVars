@@ -7,7 +7,7 @@ Formato basado en MADR ([plantilla](0000-template.md)). Cada ADR nace en estado 
 | [0001](0001-language-and-dependency-policy.md) | Lenguaje, versiones de Python y política de dependencias | **Accepted** (2026-11-02) |
 | [0002](0002-nomenclature.md) | Nomenclatura del modelo | **Accepted** (2026-11-02) |
 | [0003](0003-expression-language.md) | Lenguaje de expresiones | **Accepted** (2026-11-02) |
-| [0004](0004-units-engine.md) | Motor de unidades | Proposed (abierto, spike M1) |
+| [0004](0004-units-engine.md) | Motor de unidades | **Accepted** (2026-11-04) |
 | [0005](0005-dependency-graph.md) | Grafo de dependencias y evaluación incremental | **Accepted** (2026-11-02) |
 | [0006](0006-definitions-vs-snapshots.md) | Definiciones, snapshots y concurrencia | **Accepted** (2026-11-02) |
 | [0007](0007-sessions-variants-overlays.md) | Sesiones, variantes, overlays y commit | **Accepted** (2026-11-02), detalles de `materialize()` en M4 |

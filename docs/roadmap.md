@@ -12,7 +12,8 @@
 **Salida**: CI verde, tests de M1+ en xfail, ADRs revisados.
 
 ## M1 — Núcleo en memoria
-- **Spike de unidades**: pint vs motor propio → `docs/studies/units.md` y cierre de ADR-0004.
+- ~~Spike de unidades~~: hecho (2026-11-04), ADR-0004 aceptado (motor propio). Implementarlo según las consecuencias del ADR.
+- ADR de **unidades por defecto** (alcance store/namespace/tabla, ligado al concepto de proyecto; estudio de unidades §9.3).
 - Modelo: `Parameter`, `Table`, `Store` en memoria, validación.
 - Escrituras directas sin sesión (una revisión cada una) y agrupadas con `update()`/`transaction()`; el head avanza como contador entero (ADR-0007, ADR-0008).
 - Lenguaje de expresiones seguro (parser, whitelist, límites, extracción de referencias, evaluador).
@@ -68,5 +69,6 @@
 - **Representación legible de expresiones (LaTeX, Unicode, MathML)**: idea del autor registrada el 2026-11-02, pendiente de discutir; ver [estudio](studies/expression-rendering.md) (REQ-EXP-012).
 - Entry points para formatos de terceros.
 - Interoperabilidad con astropy (`to_astropy()`), numpy.
+- Unidades personalizadas como contenido versionado del store (REQ-UNI-008; ADR-0004).
 - Merge avanzado entre variantes.
 - Backend PostgreSQL (extra `postgres`) para unificar operación con cosmoSys_deploy.

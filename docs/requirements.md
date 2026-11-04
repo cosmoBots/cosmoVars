@@ -20,7 +20,7 @@
 | REQ-PAR-005 | Un parámetro tiene descripción opcional y metadatos (`tags`, `meta`). | SHOULD | M1 | test | Features |
 | REQ-PAR-006 | Un parámetro puede marcarse como `locked` (constante): no se puede editar, borrar ni renombrar salvo desbloqueo explícito (`unlock`), que queda en el historial. | SHOULD | M1 | test | Análisis 3.1 |
 | REQ-PAR-007 | El valor evaluado se almacena separado de la definición e incluye valor, unidad, estado (`ok`/`error`) y mensaje de error. | MUST | M1 | test | Features |
-| REQ-PAR-008 | El valor resultante se convierte al tipo y unidad declarados; incompatibilidad → estado `error`. | MUST | M1 | test | Análisis 3.3 |
+| REQ-PAR-008 | El valor resultante se convierte al tipo y unidad declarados; incompatibilidad → estado `error`. Si la expresión es un único literal numérico sin unidad y el parámetro declara unidad, se completa al guardar (`120` con `unit="mm"` → `120[mm]`), en todos los caminos de escritura. | MUST | M1 | test | Análisis 3.3 |
 | REQ-PAR-009 | Un parámetro numérico puede declarar una tolerancia como desviaciones con signo (superior, inferior), con forma abreviada simétrica. | SHOULD | M1 | test | ADR-0017 |
 | REQ-PAR-010 | Un parámetro numérico puede declarar una incertidumbre típica (1σ). | SHOULD | M1 | test | ADR-0017 |
 | REQ-PAR-011 | Un parámetro numérico puede declarar límites `min`/`max`. | SHOULD | M1 | test | ADR-0017 |
@@ -56,7 +56,7 @@
 | REQ-UNI-005 | Las funciones trigonométricas aceptan ángulos en cualquier unidad angular y adimensionales. | SHOULD | M1 | test | Análisis 3.3 |
 | REQ-UNI-006 | Las unidades con offset (°C, °F) no participan en aritmética ambigua; solo conversión absoluta o error explícito. | SHOULD | M1 | test | Análisis 3.3 |
 | REQ-UNI-007 | El motor de unidades está aislado tras una interfaz (`UnitSystem`) intercambiable. | MUST | M0 | test | ADR-0004 |
-| REQ-UNI-008 | Es posible registrar unidades personalizadas. | COULD | M1 | test | Análisis 3.3 |
+| REQ-UNI-008 | Es posible registrar unidades personalizadas, versionadas como contenido del store. Fuera de v1: una constante con unidad es un parámetro (`medidas.furlong = 201.168[m]`). | COULD | Futuro | test | Análisis 3.3, ADR-0004 |
 
 ## Dependencias y evaluación (DEP)
 
