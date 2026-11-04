@@ -203,7 +203,7 @@ Se repitieron el banco y los tests del puerto. Las cifras de §2 se reproducen: 
 
 **Corregido en el spike:**
 - **Conversión de `degF`**: `212 degF → degC` daba 304,3. El offset se dividía entre el factor al cargar la definición, y `_to_si` ya lo espera en la escala de la unidad. Con `degC` no se notaba porque su factor es 1. Se añade `test_offset_unit_conversion` (REQ-UNI-006) al puerto, que pasan los tres motores. El bug refuerza la propuesta de usar astropy como oráculo en los tests (§9.2).
-- **Banco en Windows**: fallaba con `UnicodeEncodeError` al imprimir `Δ°C` de pint en la consola cp1252. Ahora fuerza UTF-8 en la salida.
+- **Banco en Windows con la salida redirigida**: fallaba con `UnicodeEncodeError` al imprimir `Δ°C` de pint. Cuando la salida va a una tubería o a un fichero (Git Bash, `| tee`, `> fichero`, CI), Python 3.12 usa la codificación ANSI del sistema, que es `cp1252` en `es-ES`, sea cmd o PowerShell. El caso observado fue Git Bash con la salida por tubería. En una consola interactiva (cmd, PowerShell o Windows Terminal) Python escribe con la API Unicode de la consola y no falla. Tampoco falla si están definidas `PYTHONIOENCODING` o `PYTHONUTF8=1`. Ahora el banco fuerza UTF-8 en la salida.
 
 **Para M1 o para decidir:**
 - **`delta_degC` (§9.1.2) no está en el spike**: `L0 * alpha * (T - T0)` con temperaturas en °C sigue dando `UnitError` en el motor propio (pint da 0,72 mm). Hay que implementarlo en M1 junto con la ampliación de REQ-UNI-006.

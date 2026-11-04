@@ -89,7 +89,8 @@ def startup(module: str) -> str:
 def main() -> None:
     from spikes.units import native, pint_backend
 
-    # pint formats units as `°C`/`Δ°C`/`μm`; the Windows console default (cp1252) can't print them.
+    # pint formats units as `°C`/`Δ°C`/`μm`. On Windows, redirected stdout (pipe or file, e.g.
+    # Git Bash or CI) uses the ANSI code page (cp1252), which can't encode them.
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     systems = [native.create(), native.create(angles_as_dimension=True), pint_backend.create()]
