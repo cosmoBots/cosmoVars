@@ -86,6 +86,24 @@ def test_offset_units_reject_ambiguous_arithmetic(store: Store) -> None:
 
 
 @pytest.mark.milestone("M1")
+@pytest.mark.req("REQ-UNI-006")
+@pytest.mark.parametrize(
+    ("value", "unit", "target", "expected"),
+    [
+        (212, "degF", "degC", 100.0),
+        (32, "degF", "K", 273.15),
+        (-40, "degC", "degF", -40.0),
+        (300, "K", "degF", 80.33),
+    ],
+)
+def test_offset_unit_conversion(
+    units: Any, value: float, unit: str, target: str, expected: float
+) -> None:
+    converted = units.to(units.quantity(value, unit), target)
+    assert converted.magnitude == pytest.approx(expected)
+
+
+@pytest.mark.milestone("M1")
 @pytest.mark.req("REQ-UNI-008")
 def test_custom_units(units: Any) -> None:
     units.define("furlong = 201.168 m")

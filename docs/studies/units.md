@@ -1,13 +1,13 @@
 # Estudio: motor de unidades (spike de M1, ADR-0004)
 
-> Estado: **spike abierto** (2026-11-04). El autor pidió evaluar también astropy (§7) y decidir antes qué tipo de valor recibe el usuario (§8). Los acuerdos alcanzados y lo que queda abierto están en §9. Cierra el [ADR-0004](../adr/0004-units-engine.md) cuando se acuerde.
+> Estado: **spike abierto** (2026-11-04). El autor pidió evaluar también astropy (§7) y decidir antes qué tipo de valor recibe el usuario (§8). Los acuerdos alcanzados y lo que queda abierto están en §9; la revisión del spike, en §10. Cierra el [ADR-0004](../adr/0004-units-engine.md) cuando se acuerde.
 > Código del spike: [`spikes/units/`](../../spikes/units/) (fuera del paquete, desechable). Banco: `uv run python -m spikes.units.bench`.
 
 ## 1. Qué se ha hecho
 - **pint** (`spikes/units/pint_backend.py`, 163 líneas): adaptador fino del puerto `UnitSystem` sobre `pint.UnitRegistry`. Envuelve las cantidades para que todo error de pint salga como `UnitError`, y formatea las unidades con el formato compacto de pint (`~C`, que da `m/s**2`).
 - **Motor propio** (`spikes/units/native.py`, 482 líneas con tablas, solo stdlib). Cada unidad es un producto ordenado de términos con exponente racional, que conserva los nombres tal como se escribieron (`m*mm`, `kg/m**3`). Las conversiones usan el factor SI y el vector de dimensiones. Tiene 42 unidades (25 con prefijo SI), 12 constantes CODATA 2018, unidades con offset (`degC`, `degF`) y `define()`. La gramática solo acepta una forma de escribir cada cosa: nombres, `*`, `/`, `**`, paréntesis y `1`.
 - El motor propio admite una opción `angles_as_dimension`, para comparar las dos maneras de tratar los ángulos (§3.1).
-- Los tests del puerto (`tests/unit/test_units.py`) se lanzan contra los dos motores con `uv run pytest -p spikes.units.plugin --runxfail tests/unit/test_units.py`. Ambos pasan los **79 tests del puerto**. Los 3 tests que necesitan `Store` esperan a M1.
+- Los tests del puerto (`tests/unit/test_units.py`) se lanzan contra los dos motores con `uv run pytest -p spikes.units.plugin --runxfail tests/unit/test_units.py`. Ambos pasan los **87 tests del puerto** (79 en la primera ronda; 8 más de conversión con `degF` y `degC` tras la revisión de §10). Los 3 tests que necesitan `Store` esperan a M1.
 
 El spike no está dentro de `src/`. Con `current-milestone = "M0"`, la puerta de hitos convertiría los tests de M1 que pasan en fallos XPASS estrictos.
 
@@ -90,7 +90,7 @@ pint redefine en silencio: `furlong = 2 m` sustituye a la definición anterior y
 
 El ADR-0004 descartó astropy para el núcleo por su peso. El autor lo reabre por dos motivos: astropy es una dependencia habitual en otros proyectos suyos, y usarlo aquí también daría uniformidad. Además, en modo librería el usuario va a calcular con los valores que devuelve cosmovars (§8).
 
-**Adaptador** (`spikes/units/astropy_backend.py`). Pasa los 39 tests del puerto. Se lanza con `SPIKE_THIRD_BACKEND=astropy uv run --with astropy pytest -p spikes.units.plugin --runxfail tests/unit/test_units.py -k "pint and not store"`; astropy no se añade a `pyproject.toml`. Para pasarlos, el adaptador tiene que corregir tres cosas de astropy:
+**Adaptador** (`spikes/units/astropy_backend.py`). Pasa los 43 tests del puerto (39 en la primera ronda). Se lanza con `SPIKE_THIRD_BACKEND=astropy uv run --with astropy pytest -p spikes.units.plugin --runxfail tests/unit/test_units.py -k "pint and not store"`; astropy no se añade a `pyproject.toml`. Para pasarlos, el adaptador tiene que corregir tres cosas de astropy:
 - **Offsets**: astropy acepta `20[degC] + 10[degC]` (da `30 deg_C`) y `20[degC] * 2` (da `40 deg_C`) sin avisar, lo que incumple REQ-UNI-006. El adaptador bloquea toda aritmética con `deg_C` y `deg_F`. Convertir a `K` o comparar con `K` solo funciona pasando la equivalencia `u.temperature()`.
 - **Nombres**: astropy no tiene `degC` (usa `deg_C`), `rpm` ni `ppm`. El adaptador los traduce o los define.
 - **Formato**: astropy escribe `m / s2` y `m2 kg`. El adaptador genera `m/s**2` a partir de las bases, pero en el orden de astropy: `kg*m**2` sale como `m**2*kg`. El resultado es estable, pero no respeta el orden en que escribió el usuario.
@@ -174,9 +174,9 @@ Si el motor es propio y la salida es astropy, conviene que las dos semánticas *
 - **Regla del campo `unit`**: `ResolvedValue.unit` es siempre la unidad en la que está expresado el número. Es la unidad declarada del parámetro (`unit=`) si existe, o la que resulta de la expresión (`1[m] + 1[mm]` da `m`).
 - **Accesos separados**, en lugar de una opción de configuración que cambie el tipo devuelto. Si el tipo dependiera de la configuración, mypy no podría tiparlo y un mismo script se comportaría distinto según el entorno:
   ```python
-  store.value("t.largo")      # 120.0   siempre un tipo base
-  store.unit("t.largo")       # "mm"
-  store.quantity("t.largo")   # <Quantity 120. mm>; requiere el extra astropy (FeatureNotInstalledError si falta)
+  store.value("t.largo")  # 120.0, siempre un tipo base
+  store.unit("t.largo")  # "mm"
+  store.quantity("t.largo")  # <Quantity 120. mm>; requiere el extra astropy
   ```
   El cliente del servicio tendría los mismos tres métodos.
 - **Ángulos adimensionales**, como en el SI y pint, combinados con las unidades por defecto (§9.3), que hacen explícito `angulo + 5` → `angulo + 5[deg]` al guardar. Esto sustituye a las opciones B y C de §3.1 y §8.2. La diferencia que queda con astropy afecta a cómo se escribe la fórmula en el código del usuario (`dimensionless_angles()`), no a los valores que cruzan el borde.
@@ -196,3 +196,17 @@ Idea del autor: cada dimensión tiene una unidad por defecto (`ángulo: deg`, `l
 | Herencia store → namespace → tabla | Combinación | Más flexible, pero hay que explicar de dónde sale cada unidad |
 
 Hay que decidir qué es un "proyecto" en cosmovars y cómo se relaciona con cosmoSys (ADR-0013). Es funcionalidad nueva: llevará su propio requisito (REQ-UNI-009, provisional) y probablemente un ADR aparte, porque toca el parser y el guardado.
+
+## 10. Revisión del spike (2026-11-04)
+
+Se repitieron el banco y los tests del puerto. Las cifras de §2 se reproducen: cadena de 200 parámetros en 1,13 ms con el motor propio y 19,6 ms con pint; `to()` en 9,8 µs y 73 µs. Los "4 ms" de arranque del motor propio son solo de crear el sistema: importar el módulo tarda unos 720 ms, casi todo por `import cosmovars` (§5).
+
+**Corregido en el spike:**
+- **Conversión de `degF`**: `212 degF → degC` daba 304,3. El offset se dividía entre el factor al cargar la definición, y `_to_si` ya lo espera en la escala de la unidad. Con `degC` no se notaba porque su factor es 1. Se añade `test_offset_unit_conversion` (REQ-UNI-006) al puerto, que pasan los tres motores. El bug refuerza la propuesta de usar astropy como oráculo en los tests (§9.2).
+- **Banco en Windows**: fallaba con `UnicodeEncodeError` al imprimir `Δ°C` de pint en la consola cp1252. Ahora fuerza UTF-8 en la salida.
+
+**Para M1 o para decidir:**
+- **`delta_degC` (§9.1.2) no está en el spike**: `L0 * alpha * (T - T0)` con temperaturas en °C sigue dando `UnitError` en el motor propio (pint da 0,72 mm). Hay que implementarlo en M1 junto con la ampliación de REQ-UNI-006.
+- **Redondeo de factores**: `1[um] → nm` da `999.9999999999999` y `7850[kg/m**3] * 1[L]` da `7.8500000000000005 kg` (pint, igual). Componer los factores con `Fraction` y convertir a `float` solo al final lo evitaría. Encaja con la suite de valores de referencia (ADR-0016).
+- **Unidad resultante sin simplificar**: `2[m] * 3[mm]` da `6 m*mm`. Con la regla del campo `unit` de §9.2, ese texto llegaría al usuario cuando el parámetro no declara unidad. Falta una regla de simplificación.
+- **Más de una forma de escribir al leer**: el parser acepta espacios (`m / s`) y exponentes negativos (`s**-1` además de `1/s`). Al formatear queda una sola forma. Hay que decidir si se rechazan.

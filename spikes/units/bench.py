@@ -21,6 +21,7 @@ PROBES = [
     ("1 N*m == 1 J", lambda u: u.quantity(1, "N*m") == u.quantity(1, "J")),
     ("20 degC -> K", lambda u: u.to(u.quantity(20, "degC"), "K")),
     ("300 K -> degC", lambda u: u.to(u.quantity(300, "K"), "degC")),
+    ("212 degF -> degC", lambda u: u.to(u.quantity(212, "degF"), "degC")),
     ("20 degC + 10 degC", lambda u: u.quantity(20, "degC") + u.quantity(10, "degC")),
     ("20 degC - 10 degC", lambda u: u.quantity(20, "degC") - u.quantity(10, "degC")),
     ("20 degC * 2", lambda u: u.quantity(20, "degC") * 2),
@@ -88,6 +89,9 @@ def startup(module: str) -> str:
 def main() -> None:
     from spikes.units import native, pint_backend
 
+    # pint formats units as `°C`/`Δ°C`/`μm`; the Windows console default (cp1252) can't print them.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     systems = [native.create(), native.create(angles_as_dimension=True), pint_backend.create()]
     systems[1].name = "native (angles_as_dimension)"
     for u in systems:

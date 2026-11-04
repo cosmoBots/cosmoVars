@@ -285,7 +285,8 @@ class NativeUnitSystem:
             offset = float(parts[0])
             factor = float(parts[1]) if len(parts) == 3 else 1.0
             unit = self.parse_unit(parts[-1])
-            self._add(name, _UnitDef(factor * unit.factor, unit.dims, offset / factor), line)
+            # The offset is written in the unit's own scale (459.67 degF), as `_to_si` uses it.
+            self._add(name, _UnitDef(factor * unit.factor, unit.dims, offset), line)
         else:
             name, rest = (p.strip() for p in body.split("=", 1))
             factor, unit = self._parse_rhs(rest)
