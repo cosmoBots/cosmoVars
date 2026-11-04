@@ -133,6 +133,31 @@ def test_value_is_converted_to_declared_unit(store: Store) -> None:
 
 
 @pytest.mark.req("REQ-PAR-008")
+@pytest.mark.parametrize(
+    ("text", "unit", "stored"),
+    [("120", "mm", "120[mm]"), ("-5", "mm", "-5[mm]"), ("0.5", "deg", "0.5[deg]")],
+)
+def test_bare_literal_takes_declared_unit(store: Store, text: str, unit: str, stored: str) -> None:
+    store.set("t.l", text, unit=unit)
+    assert store.parameter("t.l").expression == stored
+
+
+@pytest.mark.req("REQ-PAR-008")
+def test_bare_literal_without_declared_unit_is_kept(store: Store) -> None:
+    store.set("t.n", "120")
+    assert store.parameter("t.n").expression == "120"
+
+
+@pytest.mark.req("REQ-PAR-008")
+def test_dimensionless_expression_with_declared_unit_is_an_error(store: Store) -> None:
+    store.set("t.l", "2 * 60", unit="mm")
+    assert store.parameter("t.l").expression == "2 * 60"
+    result = store.snapshot()["t.l"]
+    assert result.status is Status.ERROR
+    assert isinstance(result.error, UnitError)
+
+
+@pytest.mark.req("REQ-PAR-008")
 def test_incompatible_declared_unit_is_an_error(store: Store) -> None:
     store.set("t.l", "1[s]", unit="mm")
     result = store.snapshot()["t.l"]
