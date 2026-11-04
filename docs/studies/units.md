@@ -1,6 +1,6 @@
 # Estudio: motor de unidades (spike de M1, ADR-0004)
 
-> Estado: **spike abierto** (2026-11-04). El autor pidió evaluar también astropy (§7) y decidir antes qué tipo de valor recibe el usuario (§8). Los acuerdos alcanzados y lo que queda abierto están en §9; la revisión del spike, en §10. Cierra el [ADR-0004](../adr/0004-units-engine.md) cuando se acuerde.
+> Estado: **spike abierto** (2026-11-04). El autor pidió evaluar también astropy (§7) y decidir antes qué tipo de valor recibe el usuario (§8). Los acuerdos alcanzados y lo que queda abierto están en §9; la revisión del spike, en §10, y las pruebas en Linux y pyodide, en §11. Cierra el [ADR-0004](../adr/0004-units-engine.md) cuando se acuerde.
 > Código del spike: [`spikes/units/`](../../spikes/units/) (fuera del paquete, desechable). Banco: `uv run python -m spikes.units.bench`.
 
 ## 1. Qué se ha hecho
@@ -16,7 +16,7 @@ El spike no está dentro de `src/`. Con `current-milestone = "M0"`, la puerta de
 | Criterio (peso) | pint | Motor propio |
 |---|---|---|
 | Dependencias y tamaño (alto) | pint 0.26.2 más `flexcache`, `flexparser`, `platformdirs` y `typing_extensions`: unos 1,8 MiB instalados | Ninguna. Un módulo de unos 480 líneas |
-| pyodide (alto) | Todo es Python puro, así que debería instalarse con `micropip`. **No verificado** | Solo stdlib, sin E/S ni threads. **No verificado** en pyodide, pero sin riesgo previsible |
+| pyodide (alto) | Se instala con `micropip` y pasa los tests del puerto en pyodide (§11) | Solo stdlib. Pasa los tests del puerto en pyodide con la misma huella que en CPython (§11) |
 | Corrección: SI, prefijos, derivadas, ángulos, offsets (alto) | Muy completa: 1060 unidades | Cubre lo que piden REQ-UNI-001…008 y los tests. Lo que falte se añade a la tabla |
 | Serialización estable y legible (alto) | Round-trip correcto en los tests, pero con salida **no ASCII** (`°C`, `μm`, `Δ°C`). Acepta varias formas de escribir lo mismo (§3.3) | `num*num/den/den**2`, en ASCII, con los nombres del usuario. Una sola forma de escribir cada cosa |
 | Rendimiento (medio) | Cadena de 200 parámetros: **20,7 ms** (104 µs/param); `to()` 80 µs | **1,1 ms** (5,6 µs/param); `to()` 11 µs |
@@ -82,7 +82,7 @@ pint redefine en silencio: `furlong = 2 m` sustituye a la definición anterior y
 `import cosmovars` tarda unos **620 ms** en Windows. De ellos, unos 470 ms son de `importlib.metadata`, que usa `cosmovars._version`. Se puede resolver leyendo la versión de forma perezosa o generándola en el build. No es parte del spike; queda anotado en `status.md`.
 
 ## 6. Limitaciones del spike
-- No se ha ejecutado nada en pyodide, porque haría falta descargar el runtime. Las conclusiones salen de que los dos motores son Python puro.
+- En la primera ronda no se ejecutó nada en pyodide; las conclusiones salían de que los dos motores son Python puro. Se verificó después (§11).
 - El rendimiento se ha medido con operaciones de unidades aisladas, sin evaluador ni grafo, en Windows y con CPython 3.12.
 - En el motor propio se añadieron atajos de rendimiento al multiplicar por un número y al sumar cantidades con la misma unidad. Sin ellos, la cadena tardaba 14 ms. pint tiene optimizaciones internas equivalentes.
 
@@ -102,7 +102,7 @@ El ADR-0004 descartó astropy para el núcleo por su peso. El autor lo reabre po
 | Dependencias y tamaño | numpy 2.5 (41 MiB), astropy (23 MiB), `astropy-iers-data` (8,7 MiB), `pyerfa`, PyYAML y packaging: **unos 75 MiB** |
 | Arranque | `import astropy.units` tarda **3,2 s** (numpy solo, 1 s). pint tardaba 1,3 s y el motor propio 4 ms |
 | Rendimiento, cadena de 200 parámetros | **12 ms** con astropy directo (50 µs por operación escalar: cada cantidad es un `ndarray`). Con el adaptador del spike, 129 ms, porque activa las equivalencias en cada operación; un adaptador cuidadoso se quedaría cerca de 12 ms |
-| pyodide | astropy y numpy vienen en la distribución de pyodide, pero la descarga en el navegador es de decenas de MiB. **No verificado** |
+| pyodide | astropy y numpy vienen en la distribución de pyodide, pero la descarga en el navegador es de decenas de MiB. Verificado en §11: unos 11 MiB de wheels y pasa los tests del puerto |
 | Ángulos | **Dimensión propia** por defecto: `90[deg] + 1` da error, y `rpm`→`Hz` o `rad/s`→`Hz` no convierten. Con `u.dimensionless_angles()` se comporta como pint |
 | Sintaxis | Acepta `m^2` y `m**2`, así que hay más de una forma de escribir lo mismo |
 | Redefinir una unidad | Error (bien) |
@@ -210,3 +210,35 @@ Se repitieron el banco y los tests del puerto. Las cifras de §2 se reproducen: 
 - **Redondeo de factores**: `1[um] → nm` da `999.9999999999999` y `7850[kg/m**3] * 1[L]` da `7.8500000000000005 kg` (pint, igual). Componer los factores con `Fraction` y convertir a `float` solo al final lo evitaría. Encaja con la suite de valores de referencia (ADR-0016).
 - **Unidad resultante sin simplificar**: `2[m] * 3[mm]` da `6 m*mm`. Con la regla del campo `unit` de §9.2, ese texto llegaría al usuario cuando el parámetro no declara unidad. Falta una regla de simplificación.
 - **Más de una forma de escribir al leer**: el parser acepta espacios (`m / s`) y exponentes negativos (`s**-1` además de `1/s`). Al formatear queda una sola forma. Hay que decidir si se rechazan.
+
+## 11. Linux (Docker) y pyodide (2026-11-04)
+
+Pedido por el autor para comprobar el comportamiento en un contenedor con kernel Linux y en pyodide. El arnés de pyodide está en `spikes/units/pyodide/` y se lanza con `sh spikes/units/pyodide/run.sh` desde la raíz (en Git Bash para Windows, con `MSYS_NO_PATHCONV=1`). Ejecuta pyodide en Node dentro de Docker, así que no hace falta instalar Node.
+
+### 11.1 Contenedor Linux
+Imagen `ghcr.io/astral-sh/uv:python3.12-bookworm-slim` (CPython 3.12.12, kernel 6.18 de WSL2), con el repositorio copiado con `git archive`.
+- Tests del puerto: **87 pasan** con el motor propio y pint, y **43** con astropy. Suite completa: 66 passed y 307 xfailed. Igual que en Windows.
+- Banco: cadena de 200 parámetros en **1,36 ms** con el motor propio y **30,8 ms** con pint. Arranque de pint: import 491 ms y registro 549 ms. Importar el motor propio (con `import cosmovars`) tarda 223 ms, y crear el sistema 9 ms.
+- `importlib.metadata` cuesta unos 107 ms en Linux, frente a unos 470 ms en Windows (§5).
+- **Codificación**: la salida redirigida es UTF-8 incluso con `LANG=C`, porque Python convierte la locale C en UTF-8 (PEP 538 y 540). El fallo de §10 es solo de Windows.
+
+### 11.2 pyodide
+pyodide **314.0.7** (CPython 3.14.2 sobre wasm32/Emscripten) en Node 22. El repositorio se monta en el sistema de ficheros virtual. La distribución trae astropy 7.2.0, no la 8.0.2 usada en CPython.
+
+| | Motor propio | pint | astropy |
+|---|---|---|---|
+| Instalación | Ninguna (código fuente) | `micropip`: 1,6–2,1 s (pint, `flexcache`, `flexparser`, `platformdirs`, `typing_extensions`) | `loadPackage`: 2,3–5 s; unos 11 MiB de wheels (astropy 5,8 MiB, numpy 2,9 MiB, `astropy_iers_data` 1,9 MiB, `pyerfa`…) |
+| Tests del puerto | **43 pasan** | **43 pasan** | **43 pasan** |
+| Import y creación | 0,39 s | import 1,3 s + registro 0,8 s | numpy 1,1 s + `astropy.units` 1,7 s |
+| Cadena de 200 parámetros | **3,1 ms** (15 µs/param) | 45 ms | 177 ms (con el adaptador del spike; §7) |
+| `to(1 km, "mm")` | 27 µs | 159 µs | 71–99 µs |
+
+- **Huella**: el motor propio da `native:fc51c8e5e2fa5019` en pyodide, igual que en CPython en Windows y Linux. La semántica es la misma en las tres plataformas.
+- Las sondas del banco dan los mismos resultados que en CPython, incluida la conversión de `degF` corregida en §10.
+- **Arranque**: el runtime de pyodide tarda unos 4,5 s en cargarse, haga lo que haga cosmovars. Sobre eso, el motor propio añade 0,4 s; pint, unos 4 s (instalación, import y registro); y astropy, unos 5–8 s.
+- `import cosmovars` tarda 1,4–1,7 s en pyodide, porque lee del repositorio montado y pasa por `importlib.metadata`. Refuerza el pendiente de §5. En el navegador se cargaría desde un wheel, así que la cifra puede cambiar.
+- La salida estándar es UTF-8.
+
+**Conclusión**: se confirma lo supuesto en §2 y §9.1.3. Los tres motores funcionan en pyodide. El motor propio es el único que no añade descargas y el que menos arranque cuesta. Con E2, astropy solo se carga si el usuario pide cantidades, y entonces cuesta unos 11 MiB y unos segundos.
+
+**Limitaciones**: pyodide se ha probado en Node, no en un navegador. Los tiempos son de un único proceso, sin repetir las mediciones.
