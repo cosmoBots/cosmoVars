@@ -71,10 +71,6 @@ class UnitSystem(Protocol):
         """True for dimensionless units (including angles treated as such)."""
         ...
 
-    def define(self, definition: str) -> None:
-        """Register a custom unit (REQ-UNI-008)."""
-        ...
-
     def constant(self, name: str) -> Quantity:
         """Physical constant exposed as ``const.<name>`` (REQ-EXP-013)."""
         ...

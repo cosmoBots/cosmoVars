@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from cosmovars import Status, Store, UnitError
-from cosmovars.units import BACKENDS, UnitSystem
+from cosmovars.units import BACKENDS, UnitSystem, get_unit_system
 
 ENGINEERING_UNITS = ["mm", "km", "g", "kg", "s", "min", "h", "N", "Pa", "J", "W", "V", "A",
                      "deg", "rad", "m/s**2", "kg*m**2"]  # fmt: skip
@@ -22,7 +22,7 @@ ENGINEERING_UNITS = ["mm", "km", "g", "kg", "s", "min", "h", "N", "Pa", "J", "W"
 def test_unit_system_is_a_port() -> None:
     assert getattr(UnitSystem, "_is_protocol", False)
     expected = {"parse_unit", "format_unit", "quantity", "to", "is_compatible",
-                "is_dimensionless", "define", "constant", "fingerprint"}  # fmt: skip
+                "is_dimensionless", "constant", "fingerprint"}  # fmt: skip
     assert expected <= {n for n, _ in inspect.getmembers(UnitSystem, inspect.isfunction)}
     assert set(BACKENDS) == {"native", "pint"}
 
@@ -104,15 +104,14 @@ def test_offset_unit_conversion(
 
 
 @pytest.mark.milestone("M1")
-@pytest.mark.req("REQ-UNI-008")
-def test_custom_units(units: Any) -> None:
-    units.define("furlong = 201.168 m")
-    assert units.to(units.quantity(1, "furlong"), "m").magnitude == pytest.approx(201.168)
+@pytest.mark.parametrize("backend", ["native", "pint"])
+def test_fingerprint_is_deterministic(backend: str) -> None:
+    """The fingerprint goes into ``Semantics.units`` (ADR-0016).
 
-
-@pytest.mark.milestone("M1")
-def test_fingerprint_changes_with_definitions(units: Any) -> None:
-    """The fingerprint goes into ``Semantics.units`` (ADR-0016)."""
-    before = units.fingerprint()
-    units.define("smoot = 1.7018 m")
-    assert units.fingerprint() != before
+    Custom units are out of v1 (REQ-UNI-008), so the definitions are fixed and two
+    fresh systems of the same backend give the same fingerprint.
+    """
+    if backend == "pint":
+        pytest.importorskip("pint")
+    first, second = get_unit_system(backend), get_unit_system(backend)
+    assert first.fingerprint() == second.fingerprint() != ""
