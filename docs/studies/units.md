@@ -1,0 +1,198 @@
+# Estudio: motor de unidades (spike de M1, ADR-0004)
+
+> Estado: **spike abierto** (2026-11-04). El autor pidió evaluar también astropy (§7) y decidir antes qué tipo de valor recibe el usuario (§8). Los acuerdos alcanzados y lo que queda abierto están en §9. Cierra el [ADR-0004](../adr/0004-units-engine.md) cuando se acuerde.
+> Código del spike: [`spikes/units/`](../../spikes/units/) (fuera del paquete, desechable). Banco: `uv run python -m spikes.units.bench`.
+
+## 1. Qué se ha hecho
+- **pint** (`spikes/units/pint_backend.py`, 163 líneas): adaptador fino del puerto `UnitSystem` sobre `pint.UnitRegistry`. Envuelve las cantidades para que todo error de pint salga como `UnitError`, y formatea las unidades con el formato compacto de pint (`~C`, que da `m/s**2`).
+- **Motor propio** (`spikes/units/native.py`, 482 líneas con tablas, solo stdlib). Cada unidad es un producto ordenado de términos con exponente racional, que conserva los nombres tal como se escribieron (`m*mm`, `kg/m**3`). Las conversiones usan el factor SI y el vector de dimensiones. Tiene 42 unidades (25 con prefijo SI), 12 constantes CODATA 2018, unidades con offset (`degC`, `degF`) y `define()`. La gramática solo acepta una forma de escribir cada cosa: nombres, `*`, `/`, `**`, paréntesis y `1`.
+- El motor propio admite una opción `angles_as_dimension`, para comparar las dos maneras de tratar los ángulos (§3.1).
+- Los tests del puerto (`tests/unit/test_units.py`) se lanzan contra los dos motores con `uv run pytest -p spikes.units.plugin --runxfail tests/unit/test_units.py`. Ambos pasan los **79 tests del puerto**. Los 3 tests que necesitan `Store` esperan a M1.
+
+El spike no está dentro de `src/`. Con `current-milestone = "M0"`, la puerta de hitos convertiría los tests de M1 que pasan en fallos XPASS estrictos.
+
+## 2. Resultados según los criterios del ADR-0004
+
+| Criterio (peso) | pint | Motor propio |
+|---|---|---|
+| Dependencias y tamaño (alto) | pint 0.26.2 más `flexcache`, `flexparser`, `platformdirs` y `typing_extensions`: unos 1,8 MiB instalados | Ninguna. Un módulo de unos 480 líneas |
+| pyodide (alto) | Todo es Python puro, así que debería instalarse con `micropip`. **No verificado** | Solo stdlib, sin E/S ni threads. **No verificado** en pyodide, pero sin riesgo previsible |
+| Corrección: SI, prefijos, derivadas, ángulos, offsets (alto) | Muy completa: 1060 unidades | Cubre lo que piden REQ-UNI-001…008 y los tests. Lo que falte se añade a la tabla |
+| Serialización estable y legible (alto) | Round-trip correcto en los tests, pero con salida **no ASCII** (`°C`, `μm`, `Δ°C`). Acepta varias formas de escribir lo mismo (§3.3) | `num*num/den/den**2`, en ASCII, con los nombres del usuario. Una sola forma de escribir cada cosa |
+| Rendimiento (medio) | Cadena de 200 parámetros: **20,7 ms** (104 µs/param); `to()` 80 µs | **1,1 ms** (5,6 µs/param); `to()` 11 µs |
+| Arranque (no estaba en los criterios) | import +950 ms y registro +400 ms, sobre los 620 ms de `import cosmovars` | Unos 4 ms al crear el sistema |
+| Mensajes de error (medio) | Correctos, con nombres largos (`'meter' ([length])`) y enlaces a su documentación | Con los símbolos del usuario: `cannot convert from m ([length]) to s ([time])` |
+| Extensibilidad (medio) | Ficheros de definiciones, contextos y sistemas. **Redefinir una unidad solo deja un aviso en el log** | `define("furlong = 201.168 m")`. Redefinir una unidad es un `UnitError` |
+| Constantes físicas (medio) | Todas las de CODATA | Las 12 habituales (`g0`, `c`, `h`, `k_B`, `N_A`, `R`…). Se amplía bajo demanda |
+| Mantenimiento (alto) | Bajo en código, pero **cada actualización de pint puede cambiar la semántica** (ADR-0016): el registro tiene unas 1000 definiciones que no controlamos | Unas 500 líneas propias. Las definiciones están en el repositorio, versionadas y con huella estable |
+| Incertidumbre (bajo) | `uncertainties`, pero no se usa (ADR-0017) | No aplica |
+| Unidades de tolerancia, `min` y `max` (alto) | Las mismas conversiones que el nominal | Igual |
+
+**Rendimiento en contexto.** El presupuesto de REQ-NFR-006 es de 50 ms por evaluación completa de 200 parámetros, incluyendo parseo, grafo y evaluación. Solo las operaciones de unidades de pint ya consumen el 40 % de ese presupuesto. Con el motor propio, consumen el 2 %.
+
+## 3. Diferencias de semántica que hay que decidir
+
+### 3.1 Ángulos
+Ambos motores tratan los ángulos como **adimensionales**, que es el convenio del SI y de pint. La consecuencia es que mezclar un ángulo con un número no da error, y cada motor le da un sentido distinto:
+
+| Expresión | pint | Propio (adimensional) | Propio (`angles_as_dimension`) |
+|---|---|---|---|
+| `90[deg] + 1` | `2.5708` (en rad) | `147.3 deg` (el 1 cuenta como 1 rad) | `UnitError` |
+| `1000[rpm]` → `Hz` | `104.7 Hz` (cuenta rad/s) | `104.7 Hz` | `UnitError` (hay que usar `rad/s`) |
+| `N*m*rad` frente a `J` | compatibles | compatibles | incompatibles |
+
+- **A. Adimensionales** (SI y pint). Las fórmulas físicas funcionan tal cual (ω = 2πf, trabajo = par·ángulo). La contrapartida es que `ángulo + número` se acepta en silencio.
+- **B. Dimensión propia**. Detecta `ángulo + número`, que es un error típico en tablas de CAD. La contrapartida es que `rpm`↔`Hz` y par·ángulo↔energía necesitan conversiones explícitas. Se sale del SI.
+- **C. A con aviso**: adimensionales, pero sumar o restar un ángulo con un número sin unidad genera un `Notice` (no un error). Solo es viable con el motor propio.
+
+**Recomendación: C.** Mantiene la física del SI y avisa del error típico sin bloquearlo. Las funciones trigonométricas aceptan ángulos y adimensionales, como pide REQ-UNI-005.
+
+### 3.2 Diferencias de temperatura
+`20[degC] - 10[degC]` da `10 Δ°C` en pint y `UnitError` en el motor propio. Los dos dan error con `20[degC] + 10[degC]` y con `20[degC] * 2`. pint acepta además `degC/min`, que convierte a `Δ°C/min`; el motor propio exige usar `K/min`.
+- **Recomendación:** mantener el comportamiento estricto (REQ-UNI-006: "solo conversión absoluta o error explícito"). El mensaje sugiere usar `K`. Si hace falta, se pueden añadir más adelante unidades de diferencia explícitas (`delta_degC`), que sería un cambio de formato.
+
+### 3.3 Sintaxis de unidades
+pint acepta `m^2` además de `m**2`, `µm` además de `μm` y `um`, nombres largos (`meter`) y plurales. Al formatear produce `°C`, `μm` y `Δ°C`. Esto choca con la norma de **una única forma de escribir cada cosa**. Para cumplirla con pint habría que validar el texto antes de pasárselo y reescribir el formato, y eso es ya medio motor propio.
+- Propuesta para el motor propio: solo `**`; micro se escribe **`u`** (ASCII, se teclea en cualquier sitio); sin nombres largos; la unidad adimensional se escribe vacía (`5` o `5[1]`). La alternativa es aceptar `µ` en lugar de `u`, que se lee mejor pero se teclea peor. Hay que elegir una de las dos.
+
+### 3.4 Redefinir unidades
+pint redefine en silencio: `furlong = 2 m` sustituye a la definición anterior y solo deja un aviso en el log. Eso cambia valores sin que la huella de semántica lo explique bien. El motor propio da `UnitError`.
+- **Recomendación:** dar error, como el motor propio.
+
+## 4. Recomendación inicial (pint frente a motor propio)
+
+> Escrita antes de evaluar astropy y la exposición de valores. §8 la revisa.
+
+**Alternativa B (motor propio) como único motor del núcleo**, y **retirar el backend pint** del puerto. Motivos, por orden de peso:
+1. **Semántica bajo nuestro control** (ADR-0016). Las definiciones viven en el repositorio y la huella cambia solo cuando nosotros las cambiamos. Con pint, cada versión puede alterar valores calculados.
+2. **Cero dependencias**, lo que encaja con REQ-NFR-001 y pyodide. Además arranca en unos 4 ms, frente a más de 1,3 s.
+3. **Unas 20 veces más rápido** en el caso del presupuesto de rendimiento.
+4. **Una única sintaxis**, en ASCII y estable, que pint no ofrece sin un filtro previo.
+5. El coste es razonable: unas 500 líneas con tablas, y los tests del puerto ya pasan.
+
+**Sobre el modelo híbrido (pregunta abierta del ADR).** No se recomienda. Dos motores con semánticas distintas (§3.1–3.4) harían que un mismo store diera valores distintos según el backend, y eso choca con la huella de semántica. Si algún usuario ya trabaja con pint, la integración que tiene sentido es un conversor en el borde (`to_pint()`/`from_pint()` como extra), como se planteó para astropy. Puede ir al backlog.
+
+**Consecuencias si se acepta:**
+- Hay que mover `spikes/units/native.py` a `src/cosmovars/units/native.py` al implementar M1, con mypy strict, y borrar `spikes/`.
+- Hay que quitar `pint_backend.py`, el extra `pint` de `pyproject.toml`, `cosmovars.units.pint_backend` de `optional-modules`, y el parámetro `pint` del fixture `units` y de `test_unit_system_is_a_port`. Queda pendiente decidir si se mantiene `BACKENDS` o se simplifica a una sola implementación detrás del puerto (REQ-UNI-007 sigue exigiendo el puerto).
+- La sintaxis provisional de los tests (`m/s**2`, `degC`, `kg/m**3`, `const.g0`) funciona sin cambios.
+- `Semantics.units` guarda la huella del motor propio (`native:<sha256[:16]>`).
+
+## 5. Hallazgo colateral
+`import cosmovars` tarda unos **620 ms** en Windows. De ellos, unos 470 ms son de `importlib.metadata`, que usa `cosmovars._version`. Se puede resolver leyendo la versión de forma perezosa o generándola en el build. No es parte del spike; queda anotado en `status.md`.
+
+## 6. Limitaciones del spike
+- No se ha ejecutado nada en pyodide, porque haría falta descargar el runtime. Las conclusiones salen de que los dos motores son Python puro.
+- El rendimiento se ha medido con operaciones de unidades aisladas, sin evaluador ni grafo, en Windows y con CPython 3.12.
+- En el motor propio se añadieron atajos de rendimiento al multiplicar por un número y al sumar cantidades con la misma unidad. Sin ellos, la cadena tardaba 14 ms. pint tiene optimizaciones internas equivalentes.
+
+## 7. astropy (añadido el 2026-11-04)
+
+El ADR-0004 descartó astropy para el núcleo por su peso. El autor lo reabre por dos motivos: astropy es una dependencia habitual en otros proyectos suyos, y usarlo aquí también daría uniformidad. Además, en modo librería el usuario va a calcular con los valores que devuelve cosmovars (§8).
+
+**Adaptador** (`spikes/units/astropy_backend.py`). Pasa los 39 tests del puerto. Se lanza con `SPIKE_THIRD_BACKEND=astropy uv run --with astropy pytest -p spikes.units.plugin --runxfail tests/unit/test_units.py -k "pint and not store"`; astropy no se añade a `pyproject.toml`. Para pasarlos, el adaptador tiene que corregir tres cosas de astropy:
+- **Offsets**: astropy acepta `20[degC] + 10[degC]` (da `30 deg_C`) y `20[degC] * 2` (da `40 deg_C`) sin avisar, lo que incumple REQ-UNI-006. El adaptador bloquea toda aritmética con `deg_C` y `deg_F`. Convertir a `K` o comparar con `K` solo funciona pasando la equivalencia `u.temperature()`.
+- **Nombres**: astropy no tiene `degC` (usa `deg_C`), `rpm` ni `ppm`. El adaptador los traduce o los define.
+- **Formato**: astropy escribe `m / s2` y `m2 kg`. El adaptador genera `m/s**2` a partir de las bases, pero en el orden de astropy: `kg*m**2` sale como `m**2*kg`. El resultado es estable, pero no respeta el orden en que escribió el usuario.
+
+**Resultados**
+
+| Criterio | astropy 8.0.2 |
+|---|---|
+| Dependencias y tamaño | numpy 2.5 (41 MiB), astropy (23 MiB), `astropy-iers-data` (8,7 MiB), `pyerfa`, PyYAML y packaging: **unos 75 MiB** |
+| Arranque | `import astropy.units` tarda **3,2 s** (numpy solo, 1 s). pint tardaba 1,3 s y el motor propio 4 ms |
+| Rendimiento, cadena de 200 parámetros | **12 ms** con astropy directo (50 µs por operación escalar: cada cantidad es un `ndarray`). Con el adaptador del spike, 129 ms, porque activa las equivalencias en cada operación; un adaptador cuidadoso se quedaría cerca de 12 ms |
+| pyodide | astropy y numpy vienen en la distribución de pyodide, pero la descarga en el navegador es de decenas de MiB. **No verificado** |
+| Ángulos | **Dimensión propia** por defecto: `90[deg] + 1` da error, y `rpm`→`Hz` o `rad/s`→`Hz` no convierten. Con `u.dimensionless_angles()` se comporta como pint |
+| Sintaxis | Acepta `m^2` y `m**2`, así que hay más de una forma de escribir lo mismo |
+| Redefinir una unidad | Error (bien) |
+| Constantes | CODATA 2022 completo, con incertidumbre y referencia |
+| Semántica y versiones | Igual que con pint: el registro y las constantes cambian con las versiones de astropy. Por ejemplo, el cambio de CODATA 2018 a 2022 modifica valores |
+
+### 7.1 `astropy.uncertainty`
+No es propagación lineal como la de `uncertainties`. Es **Monte Carlo**: una `QuantityDistribution` guarda N muestras y cada operación se aplica muestra a muestra. Lo probado:
+- Área de 120 ± 0,05 mm × 80 ± 0,05 mm con 10 000 muestras: σ = 7,18 mm². El valor analítico es 7,21 mm².
+- Las correlaciones salen bien si se reutilizan las mismas muestras: `L + L` da σ = 0,100, no 0,071.
+- Coste: 80 KB por parámetro con 10 000 muestras, y unos 120 µs por operación.
+- También hay distribuciones uniformes, que servirían para modelar una tolerancia como un intervalo.
+
+Encaje con el ADR-0017: cosmovars **no propaga** incertidumbres. Lo que sí puede hacer es **entregar** al código del usuario un parámetro como distribución, una normal(nominal, σ) a partir de `uncertainty` o una uniforme a partir de `tolerance`. Después, el usuario propaga en su cálculo. Esto es la "herramienta por encima" que preveía el ADR-0017, no un cambio en el núcleo.
+
+## 8. Qué recibe el usuario: la cuestión de fondo
+
+En modo librería (scripts, Jupyter), el usuario carga parámetros y **calcula con ellos en su código**. Las unidades no son solo un detalle interno: forman parte de la API pública. El ADR-0002 dice que `store.value(ref)` devuelve "el valor/cantidad", pero no dice de qué tipo. Esto pesa más que el rendimiento o el tamaño, porque decide qué puede hacer el usuario con el resultado.
+
+### 8.1 Opciones
+
+| | Motor interno | Lo que recibe el usuario | Pros | Contras |
+|---|---|---|---|---|
+| **E1** | Propio | Cantidad propia de cosmovars | Cero dependencias, rápido, semántica controlada | **Callejón sin salida**: no funciona con numpy, scipy ni astropy. El usuario tendría que convertir a mano |
+| **E2** | Propio | `astropy.units.Quantity`, si está el extra `astropy`, mediante un conversor en el borde. Sin el extra, la cantidad propia | Núcleo ligero y determinista (servicio, pyodide, cosmoSys). El usuario trabaja con astropy y su ecosistema | Hay dos semánticas: la de las expresiones de cosmovars y la de astropy en el código del usuario (§8.2). Hay que mantener la tabla de correspondencia de unidades |
+| **E3** | astropy | `astropy.units.Quantity` | **Misma semántica dentro y fuera**, uniformidad con los otros proyectos, constantes con incertidumbre | 75 MiB y 3,2 s de arranque también en el servicio y en pyodide. Hay que corregir offsets, nombres y formato. La semántica depende de la versión de astropy, aunque la huella (ADR-0016) lo detecta |
+| **E4** | Propio | `float` en la unidad declarada del parámetro, más `unit` como texto | Lo más simple y universal | El usuario pierde las unidades en su cálculo. Sirve como acceso adicional, no como principal |
+
+pint como tipo de salida entra en E2 de la misma forma (`to_pint()`), pero no aporta nada sobre astropy si astropy es la librería habitual del autor.
+
+### 8.2 Las diferencias de semántica en el borde (E2)
+Si el motor es propio y la salida es astropy, conviene que las dos semánticas **coincidan en lo observable**. Así, un cálculo da lo mismo escrito en una expresión de cosmovars que escrito en el código del usuario:
+- **Ángulos**: astropy los trata como dimensión propia. Si el motor propio elige la opción B de §3.1, coincidiría con astropy. Esto **cambia mi recomendación de §3.1** (era C) si se elige E2 o E3.
+- **Offsets**: la regla estricta de cosmovars es más restrictiva que astropy. Solo afecta a lo que se rechaza, no a los resultados, así que es aceptable.
+- **Constantes**: hay que usar las de la misma edición de CODATA (2022) para que `const.g0` y `astropy.constants.g0` coincidan. g0 es exacta, pero G o `k_B` dependen de la edición.
+- **Conversión**: cada unidad propia se traduce a astropy por nombre (`degC`→`deg_C`, `rpm`→`cycle/min`…) o, si no hay nombre, por factor SI y dimensiones. Es sin pérdidas, y un test de propiedad puede comprobarlo con astropy como oráculo.
+
+### 8.3 Recomendación provisional
+**E2**: motor propio en el núcleo y `astropy.units.Quantity` como tipo de salida en modo librería a través del extra `astropy`, con la opción B de ángulos para alinear las semánticas. Motivos:
+1. El usuario calcula con astropy en su código: se cumple el objetivo de uniformidad.
+2. El servicio, la integración con cosmoSys y pyodide no cargan con 75 MiB ni con 3 s de arranque.
+3. La semántica de las expresiones queda fijada por la huella propia, sin depender de las versiones de astropy.
+4. Un oráculo astropy en los tests (dependencia de `dev`) cubre el riesgo de errores sutiles del motor propio y, además, verifica la conversión en el borde.
+
+**E3** es la alternativa razonable si la uniformidad total de semántica pesa más que el arranque y el tamaño, es decir, si cosmovars se va a usar casi siempre como librería en entornos que ya tienen astropy.
+
+### 8.4 Preguntas para el autor
+1. ¿El modo librería es el uso principal, o el servicio y cosmoSys pesan igual? Esto decide entre E2 y E3.
+2. ¿`store.value()` devuelve siempre una cantidad, o un `float` cuando el parámetro no tiene unidad?
+3. Sin el extra `astropy`, ¿qué se devuelve: la cantidad propia (E1) o un `float` con la unidad aparte (E4)?
+4. ¿Interesa ya entregar parámetros como distribución (`astropy.uncertainty`), o va al backlog?
+
+## 9. Acuerdos y temas abiertos (2026-11-04)
+
+### 9.1 Acordado con el autor
+1. **Salida E2.** El motor de unidades es interno y su cantidad **nunca sale** de cosmovars. El usuario recibe:
+   - **Por defecto**, tipos base de Python (`float`, `int`, `bool`, `str`). La unidad se consulta en el campo del parámetro, que es texto (`ResolvedValue.unit`; vacío si no tiene unidad). `astropy` no es necesario.
+   - **Si el usuario lo quiere**, `astropy.units.Quantity` a través del extra `astropy` (ADR-0014).
+   - Un **único conversor de borde** (valor + texto de la unidad → `astropy.units.Quantity`) que comparten el modo librería y el cliente Python del servicio. El servicio devuelve valor y unidad en texto, y el cliente reconstruye la cantidad con ese mismo conversor.
+2. **Diferencias de temperatura: opción B** (como pint), sustituyendo la regla estricta de §3.2:
+   - `degC` y `degF` son temperaturas (puntos de la escala). `delta_degC` y `delta_degF` son saltos.
+   - temperatura − temperatura = salto; temperatura ± salto = temperatura; un salto se opera libremente (`L0 * alpha * (T - T0)` con `alpha` en `1/K` funciona escribiendo las temperaturas en °C).
+   - Sumar dos temperaturas, multiplicarlas o elevarlas a una potencia da `UnitError`.
+   - En el borde con astropy, `degC` se convierte a `deg_C` y `delta_degC` a `K`, sin pérdidas.
+   - Hay que ampliar REQ-UNI-006 con esta regla y su test.
+3. **pyodide.** Según la lista oficial de paquetes de pyodide, consultada el 2026-11-04, astropy 7.2.0 viene incluido junto con numpy 2.4.6, pyerfa 2.0.1.5, `astropy_iers_data` y `uncertainties` 3.2.3. Las partes en C, incluida la `cfitsio` que astropy lleva dentro, vienen compiladas a WebAssembly. pint **no está** en la lista, aunque al ser Python puro se instalaría con `micropip`. Con E2 el núcleo no depende de astropy; en pyodide solo se carga si el usuario pide cantidades.
+
+### 9.2 Propuesto, pendiente de validar
+- **Regla del campo `unit`**: `ResolvedValue.unit` es siempre la unidad en la que está expresado el número. Es la unidad declarada del parámetro (`unit=`) si existe, o la que resulta de la expresión (`1[m] + 1[mm]` da `m`).
+- **Accesos separados**, en lugar de una opción de configuración que cambie el tipo devuelto. Si el tipo dependiera de la configuración, mypy no podría tiparlo y un mismo script se comportaría distinto según el entorno:
+  ```python
+  store.value("t.largo")      # 120.0   siempre un tipo base
+  store.unit("t.largo")       # "mm"
+  store.quantity("t.largo")   # <Quantity 120. mm>; requiere el extra astropy (FeatureNotInstalledError si falta)
+  ```
+  El cliente del servicio tendría los mismos tres métodos.
+- **Ángulos adimensionales**, como en el SI y pint, combinados con las unidades por defecto (§9.3), que hacen explícito `angulo + 5` → `angulo + 5[deg]` al guardar. Esto sustituye a las opciones B y C de §3.1 y §8.2. La diferencia que queda con astropy afecta a cómo se escribe la fórmula en el código del usuario (`dimensionless_angles()`), no a los valores que cruzan el borde.
+- Siguen pendientes de §3: la sintaxis de micro, `u` o `µ` (§3.3), y que redefinir una unidad sea un error (§3.4).
+- **Oráculo en los tests**: astropy como dependencia de `dev` para comparar las conversiones del motor propio y verificar el conversor de borde.
+
+### 9.3 Abierto: unidades por defecto
+Idea del autor: cada dimensión tiene una unidad por defecto (`ángulo: deg`, `longitud: mm`). Al guardar una expresión, los literales sin unidad que se suman, se restan o se comparan con una cantidad que sí la tiene se completan con la unidad por defecto de su dimensión. Lo guardado queda explícito y el usuario ve qué unidades se van a usar. Los factores puros (`2 * radio`) no se tocan. Se aplicaría en todos los caminos de escritura: API, importación de hojas y CLI.
+
+**El alcance está por decidir.** El autor piensa en un concepto de **proyecto**, que hoy no existe en cosmovars. Por tabla le parece válido, pero quizá demasiado granular. Opciones para la discusión:
+
+| Ámbito | Encaje en cosmovars | Observación |
+|---|---|---|
+| Store | Lo más parecido a "proyecto" hoy | Un store puede contener varios proyectos a través de namespaces |
+| Namespace | ADR-0010 | Podría corresponder a un proyecto de cosmoSys |
+| Tabla | Lo más granular | Posiblemente demasiado |
+| Herencia store → namespace → tabla | Combinación | Más flexible, pero hay que explicar de dónde sale cada unidad |
+
+Hay que decidir qué es un "proyecto" en cosmovars y cómo se relaciona con cosmoSys (ADR-0013). Es funcionalidad nueva: llevará su propio requisito (REQ-UNI-009, provisional) y probablemente un ADR aparte, porque toca el parser y el guardado.

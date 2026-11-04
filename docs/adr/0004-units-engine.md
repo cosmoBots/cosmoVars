@@ -43,6 +43,7 @@ Los parámetros numéricos tienen unidad y las operaciones convierten implícita
 ### C. astropy.units
 - Pros: muy completo y preciso; familiar para el autor.
 - Contras: requiere numpy y astropy (pesado); su valor diferencial (FITS) no es requisito. **Descartado para el núcleo**; podría ofrecerse conversión `to_astropy()` como extra.
+- **Reabierto el 2026-11-04** a petición del autor: uniformidad con otros proyectos y tipo de valor expuesto al usuario en modo librería. Evaluación en [`studies/units.md`](../studies/units.md) §7–§8.
 
 ### D. Otras (`unyt`, `quantities`, `forallpeople`)
 - Pros/contras a revisar en el spike; `unyt` y `quantities` dependen de numpy.
@@ -50,6 +51,12 @@ Los parámetros numéricos tienen unidad y las operaciones convierten implícita
 ## Consecuencias
 - Hasta cerrar el ADR, ningún módulo fuera de `cosmovars.units` conoce la implementación.
 - Si se elige pint, entra en la allowlist del núcleo (ADR-0001) o se plantea como backend opcional con el motor propio como base.
+
+## Historial de acuerdos
+- 2026-11-04: spike con pint, motor propio y astropy (reabierto a petición del autor); resultados en [`studies/units.md`](../studies/units.md). Acordado (estudio §9.1):
+  - **salida E2**: el motor es interno y su cantidad no sale de cosmovars. Por defecto se devuelven tipos base con la unidad como texto en el campo del parámetro; `astropy.units.Quantity` solo con el extra `astropy`, a través de un único conversor de borde compartido por el modo librería y el cliente del servicio;
+  - **diferencias de temperatura como en pint**: `delta_degC`/`delta_degF`; temperatura − temperatura = salto; sumar o multiplicar temperaturas es un error.
+  - Pendiente: el motor interno (recomendado el propio), los ángulos, la sintaxis de micro, la redefinición de unidades y el alcance de las unidades por defecto (estudio §9.2–§9.3). El ADR sigue en *Proposed*.
 
 ## Preguntas abiertas
 - ¿Modelo híbrido (motor propio por defecto, pint como backend opcional para quien ya lo use)?
