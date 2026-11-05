@@ -79,7 +79,7 @@ pint redefine en silencio: `furlong = 2 m` sustituye a la definición anterior y
 - `Semantics.units` guarda la huella del motor propio (`native:<sha256[:16]>`).
 
 ## 5. Hallazgo colateral
-`import cosmovars` tarda unos **620 ms** en Windows. De ellos, unos 470 ms son de `importlib.metadata`, que usa `cosmovars._version`. Se puede resolver leyendo la versión de forma perezosa o generándola en el build. No es parte del spike; queda anotado en `status.md`.
+`import cosmovars` tarda unos **620 ms** en Windows. De ellos, unos 470 ms son de `importlib.metadata`, que usa `cosmovars._version`. Se puede resolver leyendo la versión de forma perezosa o generándola en el build. No es parte del spike; queda como pendiente.
 
 ## 6. Limitaciones del spike
 - En la primera ronda no se ejecutó nada en pyodide; las conclusiones salían de que los dos motores son Python puro. Se verificó después (§11).

@@ -8,14 +8,14 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 ## [Unreleased]
 
 ### Added
-- Design documentation: spec analysis, requirements catalogue, glossary, architecture, ADRs 0001–0017, roadmap, trade-offs, testing strategy, development workflow and project status (`docs/status.md`).
+- Design documentation: spec analysis, requirements catalogue, glossary, architecture, ADRs 0001–0017, roadmap, trade-offs, testing strategy, and development workflow.
 - Project skeleton: packaging (`uv`, hatchling), lint/format (ruff), type checking (mypy), tests (pytest + hypothesis), pre-commit hooks, GitHub Actions CI, Docker service stub.
 - Public API outline of the core (model, units port, expressions, graph, engine, overlays, store, backends, io, CLI, service) with milestone-gated tests traceable to requirement IDs.
 - ODS as reference spreadsheet format (stdlib), XLSX with the same layout, three-way sheet import (`cosmovars.io.sheets`).
 - `TableView`: table-relative parameter names (`store.table("chasis").set("largo", …)`).
 - Parameter fields `tolerance` (signed deviations), `uncertainty` (1σ) and `min`/`max`, with non-blocking `ValueWarning`s.
 - Store-level `strict` policy, explicit `lock()`/`unlock()`, structured `Origin` for mounted values, `CommitError` base class.
-- AI assistant context in `CLAUDE.md`.
+- Guide for AI assistants and contributors in `AGENTS.md` (loaded by Claude Code through `CLAUDE.md`).
 - Reserved names for parameters, tables and namespaces (keywords, `True`/`False`/`None`, `pi`/`e`/`tau`, built-in functions, `const`) in `cosmovars._names`.
 - `FieldRef`: internal graph node for tolerance, uncertainty and bounds fields.
 - `FormatNotSupportedError` and `SemanticsUnavailableWarning`.

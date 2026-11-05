@@ -5,7 +5,7 @@
 > - **Prioridad**: `MUST` (imprescindible), `SHOULD` (importante), `COULD` (deseable).
 > - **Hito**: ver [roadmap](roadmap.md).
 > - **Verificación**: `test` (automático, marcado con `@pytest.mark.req("ID")`), `review` (revisión de diseño/código), `manual`.
-> - **Origen**: sección de [`spec.md`](../spec.md) o análisis ([`spec-analysis.md`](analysis/spec-analysis.md)).
+> - **Origen**: sección de la especificación original o de su análisis (`Análisis x.y`), ambos internos y no publicados; o el ADR del que sale el requisito.
 >
 > El test `tests/architecture/test_traceability.py` comprobará que todo requisito con verificación `test` tiene al menos un test asociado. Formato de tabla estable: no cambiar el orden de columnas.
 

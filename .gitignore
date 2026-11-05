@@ -29,3 +29,9 @@ data/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Private working files (kept locally, never published)
+/spec.md
+/docs/status.md
+/docs/analysis/
+/CLAUDE.local.md
