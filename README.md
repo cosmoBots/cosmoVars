@@ -28,10 +28,10 @@ with store.session() as s:  # edición aislada
 ## Instalación (desarrollo)
 ```bash
 uv sync                 # núcleo, sin dependencias de runtime
-uv sync --all-extras    # + xlsx, yaml, pint, service
+uv sync --all-extras    # + xlsx, yaml, service
 uv run pytest
 ```
-Extras: `cosmovars[xlsx]`, `[yaml]`, `[pint]`, `[service]`, `[all]`.
+Extras: `cosmovars[xlsx]`, `[yaml]`, `[service]`, `[all]`.
 
 ## Licencia
 MIT.

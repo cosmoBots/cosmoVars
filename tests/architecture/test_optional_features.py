@@ -17,7 +17,7 @@ from cosmovars._features import require
 pytestmark = pytest.mark.milestone("M0")
 
 #: Top-level modules of every optional dependency (incl. dev-only ones for the service).
-OPTIONAL_MODULES = ("openpyxl", "yaml", "pint", "starlette", "uvicorn", "httpx")
+OPTIONAL_MODULES = ("openpyxl", "yaml", "starlette", "uvicorn", "httpx")
 
 IMPORT_WITHOUT_EXTRAS = textwrap.dedent(
     f"""
@@ -70,12 +70,6 @@ def _yaml_import() -> Any:
     return yaml_io.import_(None, Path("x.yaml"))  # type: ignore[arg-type]
 
 
-def _pint_backend() -> Any:
-    from cosmovars.units import get_unit_system
-
-    return get_unit_system("pint")
-
-
 def _service() -> Any:
     from cosmovars.service import create_app
 
@@ -88,7 +82,6 @@ def _service() -> Any:
     [
         ("openpyxl", _xlsx_export, "xlsx"),
         ("yaml", _yaml_import, "yaml"),
-        ("pint", _pint_backend, "pint"),
         ("starlette.applications", _service, "service"),
     ],
 )

@@ -25,9 +25,8 @@ dependencies = []
 [project.optional-dependencies]
 xlsx = ["openpyxl>=3.1"]
 yaml = ["PyYAML>=6.0"]
-pint = ["pint>=0.24"]
 service = ["starlette>=0.37", "uvicorn>=0.30"]
-all = ["cosmovars[xlsx,yaml,pint,service]"]
+all = ["cosmovars[xlsx,yaml,service]"]
 
 [project.scripts]
 cosmovars = "cosmovars.cli:main"
@@ -62,7 +61,6 @@ core-allowed-deps = []
 optional-modules = [
     "cosmovars.io.xlsx_io",
     "cosmovars.io.yaml_io",
-    "cosmovars.units.pint_backend",
     "cosmovars.service.app",
 ]
 
@@ -100,5 +98,5 @@ strict = true
 warn_unreachable = true
 
 [[tool.mypy.overrides]]
-module = ["openpyxl.*", "yaml.*", "pint.*", "starlette.*", "uvicorn.*"]
+module = ["openpyxl.*", "yaml.*", "starlette.*", "uvicorn.*"]
 ignore_missing_imports = true

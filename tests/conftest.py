@@ -43,9 +43,7 @@ def store() -> cosmovars.Store:
     return s
 
 
-@pytest.fixture(params=["native", "pint"])
+@pytest.fixture(params=["native"])
 def units(request: pytest.FixtureRequest) -> Any:
-    """Every candidate ``UnitSystem`` backend (ADR-0004 spike)."""
-    if request.param == "pint":
-        pytest.importorskip("pint")
+    """Every ``UnitSystem`` backend; only the native engine remains (ADR-0004)."""
     return get_unit_system(request.param)

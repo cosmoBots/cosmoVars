@@ -1,7 +1,7 @@
 """Port between the core and the unit engine (ADR-0004).
 
-Nothing outside :mod:`cosmovars.units` may depend on a concrete unit library: the
-engine is chosen after the M1 spike (pint vs native) and must be swappable.
+Nothing outside :mod:`cosmovars.units` depends on the engine behind it: the native,
+stdlib-only engine chosen in ADR-0004.
 """
 
 from __future__ import annotations

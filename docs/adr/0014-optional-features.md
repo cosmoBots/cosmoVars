@@ -16,7 +16,7 @@ Algunas features necesitan dependencias que no todos los usuarios quieren (Excel
   | `yaml` | PyYAML | Import/export YAML | v1 (M2) |
   | `service` | starlette, uvicorn | Servicio REST + UI | v1 (M5) |
   | `postgres` | psycopg | Backend PostgreSQL (ADR-0009) | futuro |
-  | `pint` | pint | Backend de unidades pint | según spike de ADR-0004 |
+  | ~~`pint`~~ | ~~pint~~ | ~~Backend de unidades pint~~ | retirado el 2026-11-05 (ADR-0004: motor propio) |
   | `all` | todas las anteriores | — | — |
 
 - **ODS no es un extra**: es el formato de hoja de cálculo de referencia y se implementa con la stdlib (ADR-0009).
@@ -41,3 +41,4 @@ Algunas features necesitan dependencias que no todos los usuarios quieren (Excel
 ## Historial de acuerdos
 - 2026-11-02: features con dependencias propias como extras, import perezoso con `FeatureNotInstalledError`, registro enchufable de formatos, CI con y sin extras.
 - 2026-11-02: ODS en el núcleo (stdlib), no como extra.
+- 2026-11-05: se retira el extra `pint`; el ADR-0004 eligió el motor de unidades propio.

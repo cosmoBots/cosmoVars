@@ -28,7 +28,6 @@ def test_declared_extras() -> None:
     assert set(PYPROJECT["project"]["optional-dependencies"]) == {
         "xlsx",
         "yaml",
-        "pint",
         "service",
         "all",
     }

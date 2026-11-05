@@ -24,7 +24,7 @@ def test_unit_system_is_a_port() -> None:
     expected = {"parse_unit", "format_unit", "quantity", "to", "is_compatible",
                 "is_dimensionless", "constant", "fingerprint"}  # fmt: skip
     assert expected <= {n for n, _ in inspect.getmembers(UnitSystem, inspect.isfunction)}
-    assert set(BACKENDS) == {"native", "pint"}
+    assert set(BACKENDS) == {"native"}
 
 
 @pytest.mark.milestone("M1")
@@ -104,14 +104,12 @@ def test_offset_unit_conversion(
 
 
 @pytest.mark.milestone("M1")
-@pytest.mark.parametrize("backend", ["native", "pint"])
+@pytest.mark.parametrize("backend", ["native"])
 def test_fingerprint_is_deterministic(backend: str) -> None:
     """The fingerprint goes into ``Semantics.units`` (ADR-0016).
 
     Custom units are out of v1 (REQ-UNI-008), so the definitions are fixed and two
     fresh systems of the same backend give the same fingerprint.
     """
-    if backend == "pint":
-        pytest.importorskip("pint")
     first, second = get_unit_system(backend), get_unit_system(backend)
     assert first.fingerprint() == second.fingerprint() != ""

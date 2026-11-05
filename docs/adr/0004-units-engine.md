@@ -50,7 +50,7 @@ El alcance de las **unidades por defecto** (estudio §9.3) queda fuera de este A
 - Ningún módulo fuera de `cosmovars.units` conoce la implementación.
 - Al implementar M1:
   - mover `spikes/units/native.py` a `src/cosmovars/units/native.py` con mypy strict, sin `define()`, y borrar `spikes/` (el estudio conserva las mediciones);
-  - quitar `pint_backend.py`, el extra `pint`, `cosmovars.units.pint_backend` de `optional-modules` y el parámetro `pint` de los tests; quitar el registro `BACKENDS` y dejar `get_unit_system()`;
+  - quitar el registro `BACKENDS` y dejar `get_unit_system()` (pint ya se retiró el 2026-11-05: backend, extra, `optional-modules` y tests);
   - pasar las constantes de CODATA 2018 a 2022;
   - implementar `delta_degC`/`delta_degF`, la simplificación mínima, los avisos de ángulos (con requisito propio y valores en `NoticeCode`) y la composición de factores con `Fraction` (estudio §10);
   - añadir astropy a `dev` y los tests de oráculo.

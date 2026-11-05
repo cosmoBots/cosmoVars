@@ -6,13 +6,13 @@ import importlib
 
 from cosmovars.units.base import Quantity, Unit, UnitSystem
 
-#: Backends under evaluation in the M1 spike: name -> module with a ``create()`` factory.
+#: Unit engine implementations: name -> module with a ``create()`` factory. Only the
+#: native engine remains (ADR-0004); the registry goes away when M1 implements it.
 BACKENDS = {
     "native": "cosmovars.units.native",
-    "pint": "cosmovars.units.pint_backend",
 }
 
-#: Backend used when none is requested. Decided when ADR-0004 is closed.
+#: Backend used when none is requested (ADR-0004).
 DEFAULT_BACKEND = "native"
 
 

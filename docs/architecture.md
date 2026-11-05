@@ -56,7 +56,7 @@ Un módulo solo puede importar capas **estrictamente inferiores** o módulos de 
 |---|---|---|
 | 0 | `errors`, `_planned`, `_version`, `_names` | Excepciones y avisos, marcador de funcionalidad planificada, versión, nombres del lenguaje (funciones, constantes, reservados) |
 | 1 | `_features`, `semantics` | Carga perezosa de extras (`require`), `FORMAT_VERSION`, `ENGINE_SEMANTICS`, cabecera del store |
-| 2 | `units` | Puerto `UnitSystem`, `Quantity`; backends `native` y `pint` (extra) |
+| 2 | `units` | Puerto `UnitSystem`, `Quantity`; motor propio `native`, solo stdlib (ADR-0004) |
 | 2 | `model` | `Parameter`, `Table`, `Ref`, `ResolvedValue`, tipos, validación |
 | 3 | `expr` | Parser AST con whitelist, extracción y reescritura de referencias, evaluador, funciones |
 | 3 | `backends` | Protocol `Backend` (CAS `append_revision`), `memory`, `jsonfile`, `sqlite` (solo stdlib) |
