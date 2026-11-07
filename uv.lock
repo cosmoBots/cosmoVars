@@ -121,7 +121,6 @@ wheels = [
 
 [[package]]
 name = "cosmovars"
-version = "0.0.1"
 source = { editable = "." }
 
 [package.optional-dependencies]
@@ -154,13 +153,16 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cosmovars", extras = ["xlsx", "yaml", "service"], marker = "extra == 'all'" },
+    { name = "openpyxl", marker = "extra == 'all'", specifier = ">=3.1" },
     { name = "openpyxl", marker = "extra == 'xlsx'", specifier = ">=3.1" },
+    { name = "pyyaml", marker = "extra == 'all'", specifier = ">=6.0" },
     { name = "pyyaml", marker = "extra == 'yaml'", specifier = ">=6.0" },
+    { name = "starlette", marker = "extra == 'all'", specifier = ">=0.37" },
     { name = "starlette", marker = "extra == 'service'", specifier = ">=0.37" },
+    { name = "uvicorn", marker = "extra == 'all'", specifier = ">=0.30" },
     { name = "uvicorn", marker = "extra == 'service'", specifier = ">=0.30" },
 ]
-provides-extras = ["xlsx", "yaml", "service", "all"]
+provides-extras = ["all", "service", "xlsx", "yaml"]
 
 [package.metadata.requires-dev]
 dev = [

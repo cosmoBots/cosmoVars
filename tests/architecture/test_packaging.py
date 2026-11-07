@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from importlib.metadata import entry_points, version
 
@@ -15,7 +16,18 @@ pytestmark = pytest.mark.milestone("M0")
 
 
 def test_version_matches_metadata() -> None:
-    assert cosmovars.__version__ == version("cosmovars") == PYPROJECT["project"]["version"]
+    """``_version.py`` is the only source; the installed metadata must agree with it."""
+    assert PYPROJECT["project"]["dynamic"] == ["version"]
+    assert "version" not in PYPROJECT["project"]
+    assert PYPROJECT["tool"]["hatch"]["version"]["path"] == "src/cosmovars/_version.py"
+    assert cosmovars.__version__ == version("cosmovars")
+
+
+def test_import_does_not_read_distribution_metadata() -> None:
+    """``importlib.metadata`` alone costs ~0.5 s on Windows (see test_footprint.py)."""
+    code = "import sys, cosmovars; print('importlib.metadata' in sys.modules)"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "False"
 
 
 @pytest.mark.req("REQ-NFR-004")

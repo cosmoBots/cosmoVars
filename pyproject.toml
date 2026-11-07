@@ -1,6 +1,6 @@
 [project]
 name = "cosmovars"
-version = "0.0.1"
+dynamic = ["version"]  # from src/cosmovars/_version.py ([tool.hatch.version])
 description = "Named parameters with units and math expressions, in tables, with dependency tracking, sessions, variants and history."
 readme = "README.md"
 license = "MIT"
@@ -44,6 +44,9 @@ dev = [
 [build-system]
 requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/cosmovars/_version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cosmovars"]
