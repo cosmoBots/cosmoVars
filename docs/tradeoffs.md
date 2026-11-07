@@ -30,10 +30,26 @@ No se diseña "por si un día hay 500 usuarios" (spec). Si llega, se abordará e
 | Evaluación completa, tabla sintética de 200 params con unidades | < 50 ms | REQ-NFR-006 |
 | Reevaluación incremental tras cambiar un parámetro | < 5 ms | REQ-NFR-007 |
 | Lectura de un valor del snapshot por referencia textual (`snapshot["t.p"]`, incluye parsear la referencia) | O(1), < 20 µs | REQ-NFR-008 |
-| `import cosmovars` (sin extras) | < 100 ms | — |
+| `import cosmovars` (sin extras), en frío, **en Linux** | < 100 ms | — |
+| `import cosmovars`: coste del código propio, con sus dependencias de la stdlib ya cargadas (cualquier plataforma) | < 100 ms | Provisional |
+| Módulos de la stdlib que arrastra `import cosmovars` | ≤ 40 | Provisional |
 | Memoria del servicio en reposo | < 100 MB | — |
 
-Se verifican en `tests/performance` (marcador `perf`, no se ejecuta por defecto; sí en CI en un job informativo).
+### Store denso (`dense-design`)
+Escenario en el límite de diseño: 20 tablas de 150 parámetros en 4 namespaces más una tabla `hub` de 20 literales (3020 parámetros, ~6800 referencias, más de la mitad entre tablas, profundidad ~33, un 10 % con tolerancia, unidades `mm`/`cm`/`m` con conversión). Los presupuestos de tiempo extienden REQ-NFR-006/007/008 por parámetro, sin cifras absolutas nuevas; los de memoria son **provisionales** hasta medir la implementación de M1.
+
+| Operación | Objetivo | Origen |
+|---|---|---|
+| Construir y evaluar el store (incluye parsear) | < 0,5 ms por parámetro | REQ-NFR-006 escalado |
+| Cambiar un parámetro sin dependientes | < 5 ms, sin depender del tamaño del store | REQ-NFR-007 |
+| Cambiar el literal con más dependientes | < 5 ms + 0,25 ms por parámetro afectado | REQ-NFR-006/007 |
+| Lectura por referencia textual | < 20 µs | REQ-NFR-008 |
+| Memoria retenida por el store evaluado | < 8 KiB por parámetro | Provisional |
+| Memoria extra por snapshot retenido tras un cambio pequeño | < 64 B por parámetro | Provisional (ADR-0006: copia y sustitución) |
+
+El import en frío lo dominan los módulos de la stdlib (`dataclasses`, `typing`, `pathlib`…), cuyo coste depende mucho de la máquina: solo `import dataclasses` cuesta ~37 ms en Linux y ~160 ms en un Windows lento. Por eso el presupuesto en frío se mide solo en Linux (plataforma de referencia: CI y Docker) y en todas se presupuestan el código propio y el número de módulos de la stdlib (2026-11-07: frío 75 ms en Linux y 210 ms en Windows; propio 35 y 78 ms; 30 y 28 módulos).
+
+Se verifican en `tests/performance` (marcador `perf`, no se ejecuta por defecto; sí en CI en un job informativo). El seguimiento detallado (tiempos, memoria `tracemalloc`, RSS, huella de `import cosmovars`, perfil `cProfile`) y su evolución entre hitos se hace con el informe de profiling descrito en [testing](testing.md#rendimiento-y-profiling).
 
 ## Riesgos que aceptamos
 - Python más lento que un lenguaje compilado: irrelevante a esta escala.

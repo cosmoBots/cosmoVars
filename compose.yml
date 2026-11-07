@@ -12,5 +12,16 @@ services:
       timeout: 5s
       retries: 3
 
+  # Performance on Linux (docs/testing.md): docker compose run --build --rm perf
+  perf:
+    profiles: ["perf"]
+    build:
+      context: .
+      dockerfile: tests/performance/Dockerfile
+    environment:
+      COSMOVARS_GIT_REV: ${COSMOVARS_GIT_REV:-}
+    volumes:
+      - ./.perf:/src/.perf
+
 volumes:
   cosmovars-data:

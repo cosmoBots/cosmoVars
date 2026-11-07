@@ -1,0 +1,116 @@
+"""Budgets on a dense store: many tables, cross references, a hub and tolerance fields.
+
+Run with ``uv run pytest -m perf``. Workload ``dense-design`` (21 tables, 3020 parameters,
+~6800 references, more than half across tables) sits at the design limits of
+docs/tradeoffs.md. Budgets are per parameter or per affected parameter, so they extend
+REQ-NFR-006/007/008 to the whole store instead of adding new absolute figures. The
+detailed figures (and their evolution) come from ``python -m tests.performance.report``.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+import pytest
+
+from cosmovars import Store
+from tests.performance.measure import traced
+from tests.performance.workloads import WORKLOADS, Workload
+
+pytestmark = [pytest.mark.perf, pytest.mark.milestone("M1")]
+
+#: Full evaluation, REQ-NFR-006 scaled: 50 ms / 200 params. Building includes parsing.
+BUILD_PER_PARAM_S = 0.5e-3
+#: Incremental change: fixed cost (REQ-NFR-007) + REQ-NFR-006 rate per affected parameter.
+CHANGE_BASE_S = 5e-3
+CHANGE_PER_AFFECTED_S = 0.25e-3
+#: REQ-NFR-008.
+READ_S = 20e-6
+#: Provisional memory budgets (docs/tradeoffs.md).
+RETAINED_BYTES_PER_PARAM = 8 * 1024
+EXTRA_SNAPSHOT_BYTES_PER_PARAM = 64
+
+
+@pytest.fixture(scope="module")
+def workload() -> Workload:
+    w: Workload = WORKLOADS["dense-design"]()
+    return w
+
+
+def built(w: Workload) -> Store:
+    s = Store()
+    w.build(s)
+    s.snapshot()
+    return s
+
+
+def best_of(n: int, fn: Any) -> float:
+    best = float("inf")
+    for _ in range(n):
+        start = time.perf_counter()
+        fn()
+        best = min(best, time.perf_counter() - start)
+    return best
+
+
+@pytest.mark.req("REQ-NFR-006")
+def test_build_and_evaluate_scales_linearly(workload: Workload) -> None:
+    elapsed = best_of(2, lambda: built(workload))
+    assert elapsed < BUILD_PER_PARAM_S * len(workload.params)
+
+
+@pytest.mark.req("REQ-NFR-007")
+def test_leaf_change_does_not_depend_on_store_size(workload: Workload) -> None:
+    store = built(workload)
+    values = iter(range(10**6))
+
+    def change() -> None:
+        store.set(workload.leaf.ref, f"{next(values)}[mm]")
+        store.snapshot()
+
+    assert best_of(5, change) < CHANGE_BASE_S
+
+
+@pytest.mark.req("REQ-NFR-007")
+def test_hub_change_scales_with_affected_parameters(workload: Workload) -> None:
+    store = built(workload)
+    affected = len(workload.downstream(workload.hub.ref)) + 1
+    values = iter(range(10**6))
+
+    def change() -> None:
+        store.set(workload.hub.ref, f"{100 + next(values)}[mm]")
+        store.snapshot()
+
+    assert best_of(3, change) < CHANGE_BASE_S + CHANGE_PER_AFFECTED_S * affected
+
+
+@pytest.mark.req("REQ-NFR-008")
+def test_reads_stay_constant_time_in_a_large_store(workload: Workload) -> None:
+    snap = built(workload).snapshot()
+    refs = [p.ref for p in workload.params]
+    keys = [refs[(i * 7919) % len(refs)] for i in range(10_000)]
+
+    def reads() -> None:
+        for k in keys:
+            snap[k]
+
+    assert best_of(3, reads) / len(keys) < READ_S
+
+
+def test_retained_memory_per_parameter(workload: Workload) -> None:
+    with traced() as alloc:
+        store = built(workload)
+    assert store is not None
+    assert alloc.retained / len(workload.params) < RETAINED_BYTES_PER_PARAM
+
+
+def test_snapshots_after_small_changes_are_cheap(workload: Workload) -> None:
+    store = built(workload)
+    kept = [store.snapshot()]
+    with traced() as alloc:
+        for i in range(10):
+            store.set(workload.leaf.ref, f"{i}[mm]")
+            kept.append(store.snapshot())
+    per_snapshot = alloc.retained / 10
+    assert per_snapshot / len(workload.params) < EXTRA_SNAPSHOT_BYTES_PER_PARAM

@@ -1,0 +1,11 @@
+# Context of tests/performance/Dockerfile (BuildKit reads <Dockerfile>.dockerignore).
+# Unlike the service image, it needs tests/ and pyproject.toml's tool settings.
+.git
+.venv
+.perf
+**/__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.hypothesis
+spikes

@@ -32,7 +32,7 @@ def test_self_reference_is_reported_as_cycle(): ...
 | `tests/versioning/` | Historial, lectura por revisión, tags, variantes | M4 |
 | `tests/service/` | API con cliente de test; contrato OpenAPI; auth y ACL | M5 |
 | `tests/golden/` | Valores de referencia por versión de semántica: stores de ejemplo con valores esperados; cualquier cambio no intencionado falla (ADR-0016). Incluye tests de migración desde ficheros de formatos anteriores | M1–M2 |
-| `tests/performance/` | Presupuestos de [tradeoffs](tradeoffs.md) | M1 (`perf`) |
+| `tests/performance/` | Presupuestos de [tradeoffs](tradeoffs.md) (cadena de 200 y store denso), huella de `import`; validación de los generadores sintéticos (suite por defecto) | M0–M1 (`perf`) |
 
 ## Casos clave por área (resumen)
 - **Expresiones / seguridad** (REQ-EXP-006/007): rechazo de `__import__('os')`, `().__class__`, `x.__dict__`, `lambda`, comprehensions, `f"{...}"`, llamadas a funciones no permitidas, kwargs, `2**10**10`, expresiones muy largas o profundas.
@@ -43,6 +43,39 @@ def test_self_reference_is_reported_as_cycle(): ...
 - **IO** (REQ-IO-*): round-trip definiciones; export valores; feature xlsx ausente → `FeatureNotInstalledError`.
 - **Tolerancias, incertidumbre y límites** (REQ-PAR-009…013, REQ-DEP-011): desviaciones con signo (ajustes ISO), conversión de unidad, autorreferencia al nominal sin ciclo, sin propagación, campo roto → parámetro en error, avisos de límites y de tolerancia/incertidumbre más estrecha que la inducida (peor caso lineal / RSS), renombrado dentro de los campos.
 - **Hojas ODS/XLSX** (REQ-IO-011…013): mismo layout en ambos formatos; sin fórmulas; manifiesto y hoja base; ficheros guardados con LibreOffice en `tests/fixtures/` (celdas repetidas, `text:s`, saltos de línea, una fórmula introducida a mano); import a tres bandas: solo filas cambiadas, conflicto con `fail`/`ours`/`theirs`, `store_id` distinto rechazado.
+
+## Rendimiento y profiling
+Dos piezas en `tests/performance/`, solo con stdlib:
+
+- **Presupuestos** (`-m perf`): fallan si se supera un objetivo de [tradeoffs](tradeoffs.md). `test_budgets.py` (cadena de 200, REQ-NFR-006/007/008), `test_dense.py` (store denso: tiempos por parámetro y memoria) y `test_footprint.py` (huella de `import cosmovars` en un intérprete limpio: coste propio y módulos de la stdlib en todas las plataformas, en frío solo en Linux). `tests/architecture/test_packaging.py` comprueba además, en la suite por defecto, que el import no carga `importlib.metadata`.
+- **Informe** (`python -m tests.performance.report`): mide sin juzgar, para seguir la evolución mientras se implementan features. Por escenario: construir y evaluar, cambio del literal con más dependientes y de una hoja, lecturas, memoria retenida (`tracemalloc`) y por snapshot extra, RSS; además la huella de `import cosmovars` (tiempo, módulos que añade, memoria) y el tamaño del paquete. Las operaciones aún no implementadas salen como `planned`.
+
+Escenarios deterministas (`workloads.py`, semilla fija; `test_workloads.py` comprueba que son válidos, acíclicos y densos):
+
+| Escenario | Forma |
+|---|---|
+| `chain-200` | Cadena de 200 en una tabla (forma de REQ-NFR-006/007) |
+| `dense-small` | 6×50 + hub (310 parámetros) |
+| `dense-design` | 20×150 + hub en 4 namespaces (3020), límite de diseño |
+| `dense-stress` | 50×200 + hub (10 040), fuera de diseño, para ver la curva de escalado |
+
+```bash
+uv run python -m tests.performance.report                     # todos los escenarios
+uv run python -m tests.performance.report dense-design -r 10  # uno, con 10 repeticiones
+uv run python -m tests.performance.report --save m1-inicio    # guardar como referencia
+uv run python -m tests.performance.report --compare m1-inicio # diferencias (marca ! si empeora)
+uv run python -m tests.performance.report dense-design --cprofile 25  # funciones más costosas
+```
+**En Linux** (plataforma de referencia de los tiempos), con Docker. La imagen copia el código (un bind mount en Docker Desktop añadiría latencia al import), así que hay que reconstruirla tras cada cambio (`--build`); solo `.perf/` se monta para recoger resultados:
+```bash
+docker compose run --build --rm perf                                          # informe completo
+docker compose run --rm perf python -m tests.performance.report --save m1-inicio
+docker compose run --rm perf pytest -m perf                                   # presupuestos
+```
+Para que el informe registre la revisión (el contenedor no tiene `.git`): `COSMOVARS_GIT_REV=$(git describe --always --dirty) docker compose run …`.
+Los resultados van a `.perf/<plataforma>/` (`win32`, `linux`…; ignorado por git), porque los tiempos de plataformas distintas no son comparables: `latest.json`, `<nombre>.json` con `--save`, una línea por ejecución en `history.jsonl` y `<escenario>.prof` con `--cprofile` (abrible con `pstats` o snakeviz). Al comparar se marca con `!` un empeoramiento de más del 20 % en tiempo, del 10 % en memoria o cualquier aumento en contadores (p. ej. módulos importados). Los tiempos dependen de la máquina: compara ejecuciones del mismo equipo; la memoria de `tracemalloc` es estable entre máquinas con la misma versión de Python.
+
+Práctica recomendada: guardar una referencia al empezar cada hito o feature relevante y comparar antes del PR.
 
 ## Matriz de trazabilidad
 `tests/architecture/test_traceability.py` cruza `requirements.md` con los marcadores `req` (vía AST): falla si un requisito con verificación `test` y hito M0–M6 no tiene ningún test, o si un test cita un requisito inexistente. Los requisitos con hito *Futuro* o *Por definir* están exentos hasta que se planifiquen. Publicar la matriz como artefacto de CI queda como mejora.

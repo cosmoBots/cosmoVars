@@ -21,9 +21,12 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - `FormatNotSupportedError` and `SemanticsUnavailableWarning`.
 - `current_semantics()`, read at call time, as the semantics new stores are pinned to.
 - Named evaluation limits `MAX_EXPONENT` and `MAX_STRING_LENGTH`; arithmetic and comparison declared on the `Quantity` protocol.
+- Performance: Linux environment for budgets and profiling (`docker compose run --build --rm perf`); import footprint split into cosmovars' own cost (budgeted everywhere), stdlib modules pulled in, and cold import (budgeted on Linux only).
+- Performance: deterministic dense workloads (many tables, cross references, a hub, tolerances), budgets for a 3020-parameter store and for the `import cosmovars` footprint, and a stdlib-only profiling report (`python -m tests.performance.report`: time, `tracemalloc`, RSS, import cost, `cProfile`, saved baselines and comparisons).
 - Spreadsheet columns `tol_upper`, `tol_lower`, `uncertainty`, `min`, `max` and informative `notices`.
 
 ### Changed
+- The package version lives only in `src/cosmovars/_version.py` (read by hatch at build time) instead of being read from the distribution metadata at import: `import cosmovars` no longer loads `importlib.metadata` (~60 % faster import, less than half the modules).
 - Exceptions renamed with an `Error` suffix and warnings with `Warning` (`UnresolvedReferenceError`, `HeadMovedError`, `FeatureNotInstalledError`, `ReferenceRetargetedWarning`…).
 - Table operations take qualified names (`"ligero.chasis"`) instead of a `namespace=` argument.
 - `ValueWarning`, `WarningCode` and `ResolvedValue.warnings` renamed to `Notice`, `NoticeCode` and `ResolvedValue.notices`.
