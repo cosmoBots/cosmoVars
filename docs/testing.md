@@ -66,14 +66,18 @@ uv run python -m tests.performance.report --save m1-inicio    # guardar como ref
 uv run python -m tests.performance.report --compare m1-inicio # diferencias (marca ! si empeora)
 uv run python -m tests.performance.report dense-design --cprofile 25  # funciones más costosas
 ```
-**En Linux** (plataforma de referencia de los tiempos), con Docker. La imagen copia el código (un bind mount en Docker Desktop añadiría latencia al import), así que hay que reconstruirla tras cada cambio (`--build`); solo `.perf/` se monta para recoger resultados:
+**En Linux** (plataforma de referencia de los tiempos), con Docker y **cualquier versión de Python soportada** (`PYTHON_VERSION`, 3.12 por defecto; una imagen `cosmovars-perf:pyX.Y` por versión). La imagen copia el código (un bind mount en Docker Desktop añadiría latencia al import) y se reconstruye sola, desde caché, en cada `run` (`pull_policy: build`); solo `.perf/` se monta para recoger resultados:
 ```bash
-docker compose run --build --rm perf                                          # informe completo
+docker compose run --rm perf                                                  # informe completo, 3.12
+PYTHON_VERSION=3.14 docker compose run --rm perf                              # otra versión
 docker compose run --rm perf python -m tests.performance.report --save m1-inicio
 docker compose run --rm perf pytest -m perf                                   # presupuestos
 ```
 Para que el informe registre la revisión (el contenedor no tiene `.git`): `COSMOVARS_GIT_REV=$(git describe --always --dirty) docker compose run …`.
-Los resultados van a `.perf/<plataforma>/` (`win32`, `linux`…; ignorado por git), porque los tiempos de plataformas distintas no son comparables: `latest.json`, `<nombre>.json` con `--save`, una línea por ejecución en `history.jsonl` y `<escenario>.prof` con `--cprofile` (abrible con `pstats` o snakeviz). Al comparar se marca con `!` un empeoramiento de más del 20 % en tiempo, del 10 % en memoria o cualquier aumento en contadores (p. ej. módulos importados). Los tiempos dependen de la máquina: compara ejecuciones del mismo equipo; la memoria de `tracemalloc` es estable entre máquinas con la misma versión de Python.
+
+Los presupuestos se aplican a todas las versiones soportadas: la mínima (3.12) es la que más importa cumplir. Comparar versiones sirve para ver la tendencia, no para ajustar límites. En CI, el job `perf` (informativo) recorre 3.12, 3.13 y 3.14 en Ubuntu y sube el informe JSON de cada una como artefacto.
+
+Los resultados van a `.perf/<plataforma>-py<X.Y>/` (`win32-py3.12`, `linux-py3.14`…; ignorado por git), porque los tiempos y la memoria de plataformas o versiones distintas no son comparables: `latest.json`, `<nombre>.json` con `--save`, una línea por ejecución en `history.jsonl` y `<escenario>.prof` con `--cprofile` (abrible con `pstats` o snakeviz). Al comparar se marca con `!` un empeoramiento de más del 20 % en tiempo, del 10 % en memoria o cualquier aumento en contadores (p. ej. módulos importados). Los tiempos dependen de la máquina: compara ejecuciones del mismo equipo; la memoria de `tracemalloc` es estable entre máquinas con la misma versión de Python.
 
 Práctica recomendada: guardar una referencia al empezar cada hito o feature relevante y comparar antes del PR.
 

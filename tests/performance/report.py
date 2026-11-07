@@ -8,10 +8,12 @@ Run from the repository root::
     uv run python -m tests.performance.report --compare m1-start # deltas against it
     uv run python -m tests.performance.report dense-design --cprofile 25
 
-Results go to ``.perf/<platform>/`` (git-ignored): ``latest.json``, ``<name>.json`` with ``--save``
-and one line per run in ``history.jsonl``. Timings depend on the machine, so compare
-runs from the same computer; memory figures (``tracemalloc``) are stable across machines
-with the same Python version.
+Results go to ``.perf/<platform>-py<X.Y>/`` (git-ignored): ``latest.json``,
+``<name>.json`` with ``--save`` and one line per run in ``history.jsonl``. Timings depend
+on the machine and the Python version, so compare runs from the same computer and
+interpreter; memory figures (``tracemalloc``) are stable across machines with the same
+Python version. On Linux, any supported version runs in Docker:
+``PYTHON_VERSION=3.14 docker compose run --rm perf``.
 
 Operations not implemented yet (``NotImplementedError`` from ``planned()``) are reported
 as ``planned`` instead of failing, so the report is usable at any milestone.
@@ -36,8 +38,9 @@ from tests.performance.measure import import_footprint, rss_bytes, time_calls, t
 from tests.performance.workloads import WORKLOADS, Workload
 from tests.support import CURRENT_MILESTONE, ROOT
 
-#: One folder per platform: timings from Windows and Linux are not comparable.
-OUT = ROOT / ".perf" / sys.platform
+#: One folder per platform and Python version: their timings (and tracemalloc figures)
+#: are not comparable with each other.
+OUT = ROOT / ".perf" / f"{sys.platform}-py{sys.version_info.major}.{sys.version_info.minor}"
 #: Relative change above which a metric is flagged when comparing (time is noisier).
 THRESHOLDS = {"time": 0.20, "bytes": 0.10, "count": 0.0}
 READS = 20_000

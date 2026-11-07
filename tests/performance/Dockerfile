@@ -2,14 +2,19 @@
 # Sources are copied into the image (not bind-mounted): on Docker Desktop a bind mount
 # adds file-system latency that would distort the import footprint. Only .perf/ is
 # mounted, to collect the results. Rebuild after changing code: `--build`.
-FROM python:3.12-slim
+# PYTHON_VERSION selects the interpreter (3.12, 3.13, 3.14…); see compose.yml.
+ARG PYTHON_VERSION=3.12
+FROM python:${PYTHON_VERSION}-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /usr/local/bin/uv
+# Overrides .python-version (3.12) so uv uses the image's interpreter.
+ARG PYTHON_VERSION
 
 ENV PYTHONUNBUFFERED=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
     UV_PROJECT_ENVIRONMENT=/venv \
+    UV_PYTHON=${PYTHON_VERSION} \
     PATH="/venv/bin:$PATH"
 
 WORKDIR /src

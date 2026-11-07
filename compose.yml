@@ -13,11 +13,16 @@ services:
       retries: 3
 
   # Performance on Linux (docs/testing.md): docker compose run --build --rm perf
+  # Another Python: PYTHON_VERSION=3.14 docker compose run --build --rm perf
   perf:
     profiles: ["perf"]
+    image: cosmovars-perf:py${PYTHON_VERSION:-3.12}
+    pull_policy: build
     build:
       context: .
       dockerfile: tests/performance/Dockerfile
+      args:
+        PYTHON_VERSION: ${PYTHON_VERSION:-3.12}
     environment:
       COSMOVARS_GIT_REV: ${COSMOVARS_GIT_REV:-}
     volumes:
