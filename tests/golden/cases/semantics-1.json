@@ -9,7 +9,7 @@
         "t.a": {"expression": "7"},
         "t.b": {"expression": "a / 2 + a // 2 - a % 3 + 2 ** 0.5"}
       },
-      "expected": {"t.a": 7, "t.b": 7.414213562373095}
+      "expected": {"t.a": 7, "t.b": 6.914213562373095}
     },
     {
       "name": "units",

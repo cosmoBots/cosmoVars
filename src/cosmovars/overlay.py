@@ -67,19 +67,19 @@ class ParameterSpace:
 
     def create_table(self, name: str, *, description: str = "") -> TableView:
         """Create the table ``name`` (``table`` or ``ns.table``) and return its view."""
-        planned("M1", "create_table")
+        planned("M3", "create_table")
 
     def delete_table(self, name: str) -> None:
         """Delete a table (REQ-TAB-002)."""
-        planned("M1", "delete_table")
+        planned("M3", "delete_table")
 
     def rename_table(self, name: str, new_name: str) -> None:
         """Rename a table within its namespace, rewriting every reference (REQ-TAB-002)."""
-        planned("M1", "rename_table")
+        planned("M3", "rename_table")
 
     def tables(self) -> list[str]:
         """Qualified names of all tables (REQ-TAB-004)."""
-        planned("M1", "tables")
+        planned("M3", "tables")
 
     def table(self, name: str) -> TableView:
         """Live view of an existing table, with names relative to it."""
@@ -109,27 +109,27 @@ class ParameterSpace:
         :class:`~cosmovars.errors.ExpressionError` for invalid syntax and
         :class:`~cosmovars.errors.UnitError` for unknown units (ADR-0002).
         """
-        planned("M1", "set")
+        planned("M3", "set")
 
     def delete(self, ref: str) -> None:
         """Delete a parameter; its dependents end up in error (ADR-0005)."""
-        planned("M1", "delete")
+        planned("M3", "delete")
 
     def lock(self, ref: str) -> None:
         """Make a parameter a constant: ``set``, ``delete`` and ``rename`` are refused."""
-        planned("M1", "lock")
+        planned("M3", "lock")
 
     def unlock(self, ref: str) -> None:
         """Allow editing a locked parameter again; recorded as its own change."""
-        planned("M1", "unlock")
+        planned("M3", "unlock")
 
     def rename(self, ref: str, new_name: str) -> None:
         """Rename a parameter, rewriting every reference in the store (ADR-0005)."""
-        planned("M1", "rename")
+        planned("M3", "rename")
 
     def parameter(self, ref: str) -> Parameter:
         """Definition of a parameter."""
-        planned("M1", "parameter")
+        planned("M3", "parameter")
 
     def find(self, text: str | None = None, *, tags: Iterable[str] = ()) -> list[str]:
         """Search parameters by name, description and tags (REQ-TAB-004)."""
@@ -137,11 +137,22 @@ class ParameterSpace:
 
     def snapshot(self) -> Snapshot:
         """Current immutable snapshot of resolved values."""
-        planned("M1", "snapshot")
+        planned("M3", "snapshot")
 
     def value(self, ref: str) -> Any:
         """Resolved value of ``ref``; raises the stored error if it is in error."""
-        planned("M1", "value")
+        planned("M3", "value")
+
+    def unit(self, ref: str) -> str:
+        """Unit the value of ``ref`` is expressed in (``""`` if it has none, REQ-PAR-007)."""
+        planned("M3", "unit")
+
+    def quantity(self, ref: str) -> Any:
+        """The value as an ``astropy.units.Quantity`` (extra ``astropy``, ADR-0004).
+
+        Raises :class:`~cosmovars.errors.UnitError` for text and boolean parameters.
+        """
+        planned("M3", "quantity")
 
 
 class TableView:
@@ -220,6 +231,14 @@ class TableView:
     def value(self, name: str) -> Any:
         """Resolved value; see :meth:`ParameterSpace.value`."""
         return self.space.value(self.ref(name))
+
+    def unit(self, name: str) -> str:
+        """Unit of the value; see :meth:`ParameterSpace.unit`."""
+        return self.space.unit(self.ref(name))
+
+    def quantity(self, name: str) -> Any:
+        """The value as an astropy quantity; see :meth:`ParameterSpace.quantity`."""
+        return self.space.quantity(self.ref(name))
 
 
 class CommitTarget(Protocol):

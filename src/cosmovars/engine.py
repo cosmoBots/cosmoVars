@@ -1,14 +1,49 @@
-"""Evaluation engine and immutable snapshots (ADR-0005, ADR-0006)."""
+"""Evaluation engine and immutable snapshots (ADR-0005, ADR-0006).
+
+Evaluation runs in three passes over the affected parameters:
+
+1. **nominals**, in topological order; cycles become :class:`CycleError` values;
+2. **fields** (tolerance, uncertainty, bounds): they read nominals only, so they never
+   form cycles and an error in one never reaches dependents (ADR-0017);
+3. **notices**: bounds violations and tolerances tighter than what the inputs induce.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
-from types import MappingProxyType
+import dataclasses
+import math
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from typing import Any
 
-from cosmovars._planned import planned
-from cosmovars.graph import DependencyGraph
-from cosmovars.model import Parameter, Ref, ResolvedValue
+from cosmovars.errors import (
+    CosmovarsError,
+    CycleError,
+    EvaluationError,
+    UnitError,
+    UnresolvedReferenceError,
+    UpstreamError,
+)
+from cosmovars.expr import Expression, evaluate, parse
+from cosmovars.graph import DependencyGraph, Field, FieldRef
+from cosmovars.model import (
+    Notice,
+    NoticeCode,
+    Parameter,
+    ParamType,
+    Ref,
+    ResolvedValue,
+    Status,
+    is_constant,
+    resolve_reference,
+)
 from cosmovars.units.base import UnitSystem
+
+FIELDS: tuple[Field, ...] = ("tolerance", "uncertainty", "min", "max")
+_RELATIVE_STEP = 1e-6
+
+
+#: A snapshot is flattened when its chain of layers grows past this depth.
+_MAX_DEPTH = 32
 
 
 class Snapshot(Mapping[str, ResolvedValue]):
@@ -16,29 +51,187 @@ class Snapshot(Mapping[str, ResolvedValue]):
 
     Readers take a reference to the published snapshot and read without locks
     (REQ-NFR-008, REQ-CON-001). Keys are textual references (``"chasis.largo"``).
+
+    A snapshot produced by an evaluation shares everything unchanged with the previous
+    one: it is a thin layer over it, flattened every few layers, so a write costs
+    proportionally to what it affects and not to the size of the store.
     """
 
-    __slots__ = ("_values", "revision")
+    __slots__ = ("_base", "_delta", "_depth", "_flat", "_gone", "_view", "revision", "touched")
 
-    def __init__(self, values: Mapping[Ref, ResolvedValue], revision: int | None = None) -> None:
-        self._values = MappingProxyType(dict(values))
+    def __init__(
+        self,
+        values: Mapping[Ref, ResolvedValue],
+        revision: int | None = None,
+        touched: frozenset[Ref] = frozenset(),
+    ) -> None:
+        self._base: Snapshot | None = None
+        self._delta: Mapping[Ref, ResolvedValue] = dict(values)
+        self._gone: frozenset[Ref] = frozenset()
+        self._depth = 0
+        self._flat: Mapping[Ref, ResolvedValue] | None = self._delta
+        self._view = _RefView(self)
         self.revision = revision
+        #: References assigned by the evaluation that produced this snapshot.
+        self.touched = touched
+
+    @classmethod
+    def _layer(
+        cls,
+        base: Snapshot,
+        delta: dict[Ref, ResolvedValue],
+        gone: frozenset[Ref],
+        touched: frozenset[Ref],
+    ) -> Snapshot:
+        layer = cls.__new__(cls)
+        layer._base, layer._delta, layer._gone = base, delta, gone
+        layer._depth = base._depth + 1
+        layer._flat = None
+        layer._view = _RefView(layer)
+        layer.revision = base.revision
+        layer.touched = touched
+        if layer._depth > _MAX_DEPTH:
+            layer._flatten()
+        return layer
+
+    def with_revision(self, revision: int) -> Snapshot:
+        """The same values under another revision id (nothing was re-evaluated)."""
+        same = Snapshot._layer(self, {}, frozenset(), frozenset())
+        same.revision = revision
+        return same
+
+    def _lookup(self, ref: Ref) -> ResolvedValue | None:
+        layer: Snapshot | None = self
+        while layer is not None:
+            if layer._flat is not None:
+                return layer._flat.get(ref)
+            found = layer._delta.get(ref)
+            if found is not None:
+                return found
+            if ref in layer._gone:
+                return None
+            layer = layer._base
+        return None
+
+    def _flatten(self) -> Mapping[Ref, ResolvedValue]:
+        if self._flat is None:
+            layers: list[Snapshot] = []
+            layer: Snapshot | None = self
+            while layer is not None and layer._flat is None:
+                layers.append(layer)
+                layer = layer._base
+            merged = dict(layer._flat) if layer is not None and layer._flat is not None else {}
+            for each in reversed(layers):
+                for ref in each._gone:
+                    merged.pop(ref, None)
+                merged.update(each._delta)
+            self._flat = merged
+            self._base, self._delta, self._gone, self._depth = None, {}, frozenset(), 0
+        return self._flat
 
     def __getitem__(self, key: str) -> ResolvedValue:
-        return self._values[Ref.parse(key)]
+        try:
+            found = self._lookup(Ref.parse(key))
+        except CosmovarsError:
+            raise KeyError(key) from None
+        if found is None:
+            raise KeyError(key)
+        return found
 
     def __iter__(self) -> Iterator[str]:
-        return (str(ref) for ref in self._values)
+        return (str(ref) for ref in self._flatten())
 
     def __len__(self) -> int:
-        return len(self._values)
+        return len(self._flatten())
+
+    def by_ref(self) -> Mapping[Ref, ResolvedValue]:
+        """The values keyed by :class:`Ref` (read-only view, no copy)."""
+        return self._view
+
+
+class _RefView(Mapping[Ref, ResolvedValue]):
+    """Read-only view of a snapshot keyed by :class:`Ref`."""
+
+    __slots__ = ("_snapshot",)
+
+    def __init__(self, snapshot: Snapshot) -> None:
+        self._snapshot = snapshot
+
+    def __getitem__(self, ref: Ref) -> ResolvedValue:
+        found = self._snapshot._lookup(ref)
+        if found is None:
+            raise KeyError(ref)
+        return found
+
+    def get(self, ref: Ref, default: Any = None) -> Any:
+        found = self._snapshot._lookup(ref)
+        return default if found is None else found
+
+    def __contains__(self, ref: object) -> bool:
+        return isinstance(ref, Ref) and self._snapshot._lookup(ref) is not None
+
+    def __iter__(self) -> Iterator[Ref]:
+        return iter(self._snapshot._flatten())
+
+    def __len__(self) -> int:
+        return len(self._snapshot._flatten())
+
+
+class _Working:
+    """The values of an evaluation: the previous snapshot plus what this run assigned."""
+
+    def __init__(self, previous: Snapshot) -> None:
+        self.previous = previous
+        self.delta: dict[Ref, ResolvedValue] = {}
+        self.gone: set[Ref] = set()
+        self.touched: set[Ref] = set()
+
+    def get(self, ref: Ref) -> ResolvedValue | None:
+        found = self.delta.get(ref)
+        if found is not None:
+            return found
+        if ref in self.gone:
+            return None
+        return self.previous._lookup(ref)
+
+    def __getitem__(self, ref: Ref) -> ResolvedValue:
+        found = self.get(ref)
+        if found is None:
+            raise KeyError(ref)
+        return found
+
+    def __contains__(self, ref: Ref) -> bool:
+        return self.get(ref) is not None
+
+    def __setitem__(self, ref: Ref, value: ResolvedValue) -> None:
+        self.touched.add(ref)
+        self.gone.discard(ref)
+        self.delta[ref] = value
+
+    def remove(self, ref: Ref) -> None:
+        self.touched.add(ref)
+        self.delta.pop(ref, None)
+        self.gone.add(ref)
+
+    def result(self) -> Snapshot:
+        return Snapshot._layer(
+            self.previous, self.delta, frozenset(self.gone), frozenset(self.touched)
+        )
 
 
 def evaluate_all(
-    parameters: Mapping[Ref, Parameter], graph: DependencyGraph, units: UnitSystem
+    parameters: Mapping[Ref, Parameter],
+    graph: DependencyGraph,
+    units: UnitSystem,
+    *,
+    tables: Collection[tuple[str | None, str]] | None = None,
 ) -> Snapshot:
-    """Full evaluation in topological order; reference implementation for tests."""
-    planned("M1", "Full evaluation")
+    """Full evaluation in topological order; reference implementation for tests.
+
+    ``tables`` lists the existing tables (relative references are resolved by their
+    existence, ADR-0010); by default, those that hold a parameter.
+    """
+    return evaluate_incremental(Snapshot({}), parameters, graph, parameters, units, tables=tables)
 
 
 def evaluate_incremental(
@@ -47,6 +240,356 @@ def evaluate_incremental(
     graph: DependencyGraph,
     changed: Iterable[Ref],
     units: UnitSystem,
+    *,
+    tables: Collection[tuple[str | None, str]] | None = None,
 ) -> Snapshot:
     """Re-evaluate only the transitive dependents of ``changed`` (REQ-DEP-004/005)."""
-    planned("M1", "Incremental evaluation")
+    table_set = tables if tables is not None else {(ref.namespace, ref.table) for ref in parameters}
+    run = _Run(previous, parameters, graph, units, table_set)
+    return run.execute(changed)
+
+
+class _Run:
+    """One evaluation: the working values start as the previous ones and are replaced."""
+
+    def __init__(
+        self,
+        previous: Snapshot,
+        parameters: Mapping[Ref, Parameter],
+        graph: DependencyGraph,
+        units: UnitSystem,
+        tables: Collection[tuple[str | None, str]],
+    ) -> None:
+        self.values = _Working(previous)
+        self.parameters = parameters
+        self.graph = graph
+        self.units = units
+        self.tables = tables
+
+    # --- driver ----------------------------------------------------------------------
+    def execute(self, changed: Iterable[Ref]) -> Snapshot:
+        nominal: dict[Ref, None] = {}
+        field_owners: dict[Ref, None] = {}
+        queue: list[Ref] = []
+        for ref in changed:
+            if ref in self.parameters:
+                nominal[ref] = None
+            else:
+                self.values.remove(ref)  # deleted
+            queue.append(ref)
+        while queue:  # one search for all the changes: each node is visited once
+            current = queue.pop()
+            for node in self.graph.dependents(current):
+                if isinstance(node, FieldRef):
+                    field_owners[node.ref] = None
+                elif node in self.parameters and node not in nominal:
+                    nominal[node] = None
+                    queue.append(node)
+        for ref in nominal:  # the fields of every re-evaluated parameter
+            field_owners[ref] = None
+        for ref in [r for r in field_owners if r not in self.parameters]:
+            del field_owners[ref]
+
+        self._nominals(nominal)
+        self._fields(field_owners)
+        notices: dict[Ref, None] = dict(field_owners)
+        for ref in field_owners:
+            for node in self.graph.dependents(ref):
+                if isinstance(node, Ref) and node in self.parameters:
+                    notices[node] = None
+        self._notices(notices)
+        return self.values.result()
+
+    # --- pass 1: nominals ------------------------------------------------------------
+    def _nominals(self, dirty: Collection[Ref]) -> None:
+        order = self.graph.topological_order(dirty)
+        in_order = set(order)
+        for cycle in self.graph.cycles(dirty):
+            path = [str(node) for node in cycle]
+            for node in cycle:
+                if isinstance(node, Ref) and node in self.parameters:
+                    error = CycleError([*path, path[0]])
+                    self.values[node] = ResolvedValue(None, None, Status.ERROR, error)
+        for ref in order:
+            if isinstance(ref, Ref):
+                self.values[ref] = self._nominal(ref, self.parameters[ref])
+        for ref in dirty:  # parameters the graph does not know (evaluate without edges)
+            if ref not in in_order and ref in self.parameters and ref not in self.values:
+                self.values[ref] = self._nominal(ref, self.parameters[ref])
+
+    def _nominal(self, ref: Ref, param: Parameter) -> ResolvedValue:
+        depends: set[Ref] = set()
+        try:
+            expression = parse(param.expression)
+            raw = evaluate(expression, self._resolver(ref, depends), self.units)
+            value, unit = self._finish(raw, param, param.unit)
+        except _EVALUATION_ERRORS as error:
+            return ResolvedValue(None, None, Status.ERROR, _wrap(error), frozenset(depends))
+        return ResolvedValue(value, unit, Status.OK, None, frozenset(depends))
+
+    def _resolver(
+        self,
+        origin: Ref,
+        depends: set[Ref] | None = None,
+        overrides: Mapping[Ref, Any] | None = None,
+    ) -> Callable[[str], Any]:
+        def resolve(text: str) -> Any:
+            target = resolve_reference(text, origin, self.tables)
+            if is_constant(target):
+                try:
+                    return self.units.constant(target.name)
+                except UnitError:
+                    raise UnresolvedReferenceError(str(target)) from None
+            if depends is not None:
+                depends.add(target)
+            if overrides is not None and target in overrides:
+                return overrides[target]
+            entry = self.values.get(target)
+            if entry is None:
+                raise UnresolvedReferenceError(str(target))
+            if entry.value is None:
+                raise UpstreamError(target)
+            if entry.unit:
+                return self.units.quantity(entry.value, entry.unit)
+            return entry.value
+
+        return resolve
+
+    def _finish(
+        self,
+        raw: Any,
+        param: Parameter,
+        unit: str | None,
+    ) -> tuple[Any, str | None]:
+        """Coerce ``raw`` to the type and unit of ``param`` (REQ-PAR-002, REQ-PAR-008)."""
+        target = unit or None
+        is_quantity = hasattr(raw, "magnitude") and hasattr(raw, "unit")
+        if param.type is ParamType.STR:
+            if not isinstance(raw, str):
+                raise EvaluationError(f"expected text, got {_describe(raw)}")
+            return raw, None
+        if param.type is ParamType.BOOL:
+            if not isinstance(raw, bool):
+                raise EvaluationError(f"expected a boolean, got {_describe(raw)}")
+            return raw, None
+        if isinstance(raw, bool | str):
+            raise EvaluationError(f"expected a number, got {_describe(raw)}")
+        text: str | None
+        if is_quantity:
+            if target is not None:
+                converted = self.units.to(raw, target)
+                text = self.units.format_unit(self.units.parse_unit(target)) or None
+            else:
+                converted, text = raw, self.units.format_unit(raw.unit) or None
+            magnitude = converted.magnitude
+        else:
+            magnitude, text = raw, None
+            if target is not None and not self.units.is_dimensionless(target):
+                raise UnitError(
+                    f"the expression has no unit but the parameter declares {target!r}; "
+                    f"write the unit, e.g. 5[{target}]"
+                )
+            if target is not None and self.units.is_angle(target):
+                raise UnitError(
+                    f"the expression has no unit but the parameter declares {target!r}, and a"
+                    " plain value may be radians or turns; write the unit, e.g. * 1[rad]"
+                )
+            if target is not None:
+                text = self.units.format_unit(self.units.parse_unit(target)) or None
+        if param.type is ParamType.INT:
+            if int(magnitude) != magnitude:
+                raise EvaluationError(f"{magnitude} is not an integer")
+            return int(magnitude), text
+        return float(magnitude), text
+
+    # --- pass 2: fields --------------------------------------------------------------
+    def _fields(self, owners: Collection[Ref]) -> None:
+        for ref in owners:
+            param = self.parameters[ref]
+            entry = self.values.get(ref)
+            if entry is None or entry.value is None:
+                continue  # the nominal is in error
+            if not any((param.tolerance, param.uncertainty, param.min, param.max)):
+                if entry.status is not Status.OK or any(
+                    getattr(entry, name) is not None for name in FIELDS
+                ):
+                    self.values[ref] = _clean(entry)
+                continue
+            resolved: dict[str, Any] = {}
+            error: Exception | None = None
+            for name in FIELDS:
+                try:
+                    resolved[name] = self._field(ref, param, entry, name)
+                except _EVALUATION_ERRORS as caught:
+                    wrapped = _wrap(caught)
+                    wrapped.args = (f"{wrapped.args[0]} (in field '{name}')",)
+                    error = error or wrapped
+                    resolved[name] = None
+            self.values[ref] = dataclasses.replace(
+                entry,
+                status=Status.ERROR if error else Status.OK,
+                error=error,
+                notices=(),
+                **resolved,
+            )
+
+    def _field(self, ref: Ref, param: Parameter, entry: ResolvedValue, name: str) -> Any:
+        def number(text: str) -> float:
+            expression = parse(text)
+            raw = evaluate(expression, self._resolver(ref), self.units)
+            return float(self._finish(raw, _NUMBER, entry.unit)[0])
+
+        if name == "tolerance":
+            if param.tolerance is None:
+                return None
+            return (number(param.tolerance[0]), number(param.tolerance[1]))
+        text = getattr(param, name)
+        return None if text is None else number(text)
+
+    # --- pass 3: notices -------------------------------------------------------------
+    def _notices(self, targets: Collection[Ref]) -> None:
+        for ref in targets:
+            entry = self.values.get(ref)
+            param = self.parameters.get(ref)
+            if entry is None or param is None or entry.value is None or entry.error is not None:
+                continue
+            found = self._bounds_notices(entry)
+            found += self._induced_notices(ref, param, entry)
+            if found or entry.notices:
+                self.values[ref] = dataclasses.replace(entry, notices=tuple(found))
+
+    @staticmethod
+    def _bounds_notices(entry: ResolvedValue) -> list[Notice]:
+        value = entry.value
+        if not isinstance(value, int | float) or isinstance(value, bool):
+            return []
+        low, high = entry.min, entry.max
+        outside = (low is not None and value < low) or (high is not None and value > high)
+        if outside:
+            return [Notice(NoticeCode.OUT_OF_BOUNDS, f"{value} is outside [{low}, {high}]")]
+        if entry.tolerance is not None:
+            upper, lower = entry.tolerance
+            if (high is not None and value + upper > high) or (
+                low is not None and value + lower < low
+            ):
+                return [
+                    Notice(
+                        NoticeCode.TOLERANCE_OUT_OF_BOUNDS,
+                        f"{value} with its tolerance leaves [{low}, {high}]",
+                    )
+                ]
+        return []
+
+    def _induced_notices(self, ref: Ref, param: Parameter, entry: ResolvedValue) -> list[Notice]:
+        if entry.tolerance is None and entry.uncertainty is None:
+            return []
+        inputs = [
+            (dep, self.values[dep])
+            for dep in sorted(self.graph.dependencies(ref))
+            if dep in self.values and isinstance(self.values[dep].value, int | float)
+        ]
+        found: list[Notice] = []
+        if entry.tolerance is not None:
+            declared = entry.tolerance[0] - entry.tolerance[1]
+            induced = self._induced(ref, param, entry, inputs, "tolerance")
+            if induced is not None and declared < induced * (1 - 1e-9):
+                found.append(
+                    Notice(
+                        NoticeCode.TOLERANCE_TIGHTER_THAN_INPUTS,
+                        f"declared range {declared:g} is narrower than the {induced:g} "
+                        "induced by its inputs",
+                    )
+                )
+        if entry.uncertainty is not None:
+            induced = self._induced(ref, param, entry, inputs, "uncertainty")
+            if induced is not None and entry.uncertainty < induced * (1 - 1e-9):
+                found.append(
+                    Notice(
+                        NoticeCode.UNCERTAINTY_LOWER_THAN_INPUTS,
+                        f"declared {entry.uncertainty:g} is lower than the {induced:g} "
+                        "induced by its inputs",
+                    )
+                )
+        return found
+
+    def _induced(
+        self,
+        ref: Ref,
+        param: Parameter,
+        entry: ResolvedValue,
+        inputs: list[tuple[Ref, ResolvedValue]],
+        kind: str,
+    ) -> float | None:
+        """Worst-case range (tolerance) or RSS (uncertainty) induced by direct inputs."""
+        terms: list[float] = []
+        expression = parse(param.expression)
+        for dep, value in inputs:
+            spread = (
+                value.tolerance[0] - value.tolerance[1]
+                if kind == "tolerance" and value.tolerance is not None
+                else value.uncertainty
+                if kind == "uncertainty"
+                else None
+            )
+            if not spread:
+                continue
+            slope = self._slope(ref, param, expression, entry, dep, value)
+            if slope is None:
+                return None
+            terms.append(abs(slope) * spread)
+        if not terms:
+            return None
+        if kind == "tolerance":
+            return sum(terms)
+        return math.sqrt(sum(t * t for t in terms))
+
+    def _slope(
+        self,
+        ref: Ref,
+        param: Parameter,
+        expression: Expression,
+        entry: ResolvedValue,
+        dep: Ref,
+        value: ResolvedValue,
+    ) -> float | None:
+        """Numeric derivative of the parameter with respect to one input (central)."""
+        assert isinstance(value.value, int | float)
+        step = max(abs(value.value), 1.0) * _RELATIVE_STEP
+        results: list[float] = []
+        for sign in (1, -1):
+            shifted = value.value + sign * step
+            quantity: Any = self.units.quantity(shifted, value.unit) if value.unit else shifted
+            try:
+                raw = evaluate(
+                    expression, self._resolver(ref, overrides={dep: quantity}), self.units
+                )
+                results.append(float(self._finish(raw, _NUMBER, entry.unit)[0]))
+            except _EVALUATION_ERRORS:
+                return None
+        return (results[0] - results[1]) / (2 * step)
+
+
+_EVALUATION_ERRORS = (CosmovarsError, ArithmeticError, TypeError, ValueError)
+_NUMBER = Parameter("_number", "0")
+
+
+def _wrap(error: Exception) -> Exception:
+    """Errors stored as values are cosmovars errors; foreign ones are wrapped."""
+    if isinstance(error, CosmovarsError):
+        return error
+    return EvaluationError(f"{type(error).__name__}: {error}")
+
+
+def _clean(entry: ResolvedValue) -> ResolvedValue:
+    return dataclasses.replace(
+        entry, status=Status.OK, error=None, tolerance=None, uncertainty=None, min=None, max=None
+    )
+
+
+def _describe(value: Any) -> str:
+    return {bool: "a boolean", str: "text"}.get(
+        type(value), "a number" if value is not None else "nothing"
+    )
+
+
+__all__ = ["Snapshot", "evaluate_all", "evaluate_incremental"]
