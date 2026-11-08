@@ -235,7 +235,9 @@ Acordado en una segunda ronda (2026-11-04):
 ### 9.2 Propuesto, pendiente de validar
 - Nada. El motor propio se acordó el 2026-11-04 (§9.1, punto 11) y el ADR-0004 está aceptado. Queda abierto el alcance de las unidades por defecto (§9.3), que irá en su propio ADR.
 
-### 9.3 Abierto: unidades por defecto
+### 9.3 Unidades por defecto (resuelto el 2026-11-08 en ADR-0018)
+**Resuelto**: ámbito store (el store ya es el proyecto, ADR-0013/0015), completado al guardar con la unidad por defecto de la dimensión, vacías por defecto o con un preset en el constructor; requisito REQ-UNI-010. Lo que sigue es el planteamiento original.
+
 Idea del autor: cada dimensión tiene una unidad por defecto (`ángulo: deg`, `longitud: mm`). Al guardar una expresión, los literales sin unidad que se suman, se restan o se comparan con una cantidad que sí la tiene se completan con la unidad por defecto de su dimensión. Lo guardado queda explícito y el usuario ve qué unidades se van a usar. Los factores puros (`2 * radio`) no se tocan. También se completan los argumentos literales de las funciones trigonométricas (`sin(30)` → `sin(30[deg])`), acordado con los ángulos (§9.1, punto 9). Se aplicaría en todos los caminos de escritura: API, importación de hojas y CLI.
 
 **El alcance está por decidir.** El autor piensa en un concepto de **proyecto**, que hoy no existe en cosmovars. Por tabla le parece válido, pero quizá demasiado granular. Opciones para la discusión:
@@ -247,7 +249,7 @@ Idea del autor: cada dimensión tiene una unidad por defecto (`ángulo: deg`, `l
 | Tabla | Lo más granular | Posiblemente demasiado |
 | Herencia store → namespace → tabla | Combinación | Más flexible, pero hay que explicar de dónde sale cada unidad |
 
-Hay que decidir qué es un "proyecto" en cosmovars y cómo se relaciona con cosmoSys (ADR-0013). Es funcionalidad nueva: llevará su propio requisito (REQ-UNI-009, provisional) y probablemente un ADR aparte, porque toca el parser y el guardado.
+Hay que decidir qué es un "proyecto" en cosmovars y cómo se relaciona con cosmoSys (ADR-0013). Es funcionalidad nueva: llevará su propio requisito (REQ-UNI-010; el 009 acabó siendo el de los ángulos) y probablemente un ADR aparte, porque toca el parser y el guardado.
 
 ## 10. Revisión del spike (2026-11-04)
 

@@ -13,7 +13,7 @@
 
 ## M1 — Núcleo en memoria
 - ~~Spike de unidades~~: hecho (2026-11-04), ADR-0004 aceptado (motor propio). Implementarlo según las consecuencias del ADR.
-- ADR de **unidades por defecto** (alcance store/namespace/tabla, ligado al concepto de proyecto; estudio de unidades §9.3).
+- ~~ADR de unidades por defecto~~: ADR-0018 aceptado (2026-11-08): ámbito store, completado al guardar (REQ-UNI-010). Implementarlo.
 - Modelo: `Parameter`, `Table`, `Store` en memoria, validación.
 - Escrituras directas sin sesión (una revisión cada una) y agrupadas con `update()`/`transaction()`; el head avanza como contador entero (ADR-0007, ADR-0008).
 - Lenguaje de expresiones seguro (parser, whitelist, límites, extracción de referencias, evaluador).
