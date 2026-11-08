@@ -74,9 +74,13 @@ def test_huge_exponent_is_an_error_not_a_hang(store: Store) -> None:
 @pytest.mark.milestone("M1")
 @pytest.mark.req("REQ-EXP-007")
 def test_string_growth_is_limited(store: Store) -> None:
-    """Doubling a string through references hits ``MAX_STRING_LENGTH``."""
+    """Doubling a string through references hits ``MAX_STRING_LENGTH``.
+
+    ``s<n>`` is ``2**n`` characters long, so ``s<bit_length>`` is the first over the limit;
+    the ones after it depend on it and fail upstream.
+    """
     store.set("t.s0", '"x"', type=ParamType.STR)
-    steps = MAX_STRING_LENGTH.bit_length() + 1
+    steps = MAX_STRING_LENGTH.bit_length()
     for i in range(1, steps + 1):
         store.set(f"t.s{i}", f"s{i - 1} + s{i - 1}", type=ParamType.STR)
     assert isinstance(store.snapshot()[f"t.s{steps}"].error, ExpressionTooComplexError)
