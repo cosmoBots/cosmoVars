@@ -189,7 +189,22 @@ Acordado en una segunda ronda (2026-11-04):
 7. **astropy como oráculo en los tests**: dependencia de `dev`, con tests que comparan las conversiones del motor propio con las de astropy y un test de ida y vuelta del conversor de borde. Sin astropy instalado se saltan, para que el núcleo siga probándose sin extras.
 8. **Sin unidades personalizadas en v1** (sustituye a la propuesta de §3.4). El puerto las registraba en el sistema de unidades del proceso (`define()`), fuera del store: sin revisión, sin historial y fuera del grafo, así que redefinir una cambiaba valores sin que nada lo explicara. Una constante con unidad se escribe como parámetro (`medidas.furlong = 201.168[m]` y `3 * medidas.furlong`; `const` es la tabla reservada de las constantes físicas y no se escribe), que sí está versionado; solo se pierde poder escribir `3[furlong]` o `unit="furlong"`. Las unidades predefinidas no se pueden redefinir porque no hay API para ello. Si más adelante hacen falta, serán **contenido del store**, versionado como los parámetros, y su ámbito se decide junto con el de las unidades por defecto (§9.3). REQ-UNI-008 pasa a *Futuro* y `define()` sale del puerto.
 
-9. **Ángulos: opción C corregida** (sustituye a §3.1 y a la opción B de §8.2). Los ángulos son adimensionales, como en el SI y pint, y hay avisos (`Notice`, no errores) solo donde el error es típico. El SI hace 1 Hz = 1 rad/s aunque físicamente 1 Hz es una vuelta por segundo (2π rad/s); ningún motor distingue solo "f en ciclos" de "ω en radianes", así que se elige dónde poner la fricción:
+9. **Ángulos: regla H** (2026-11-08, ADR-0004 sexta ronda; sustituye a la opción C corregida que sigue, que se conserva como historia). El motor lleva el exponente del ángulo como una dimensión más. Dos unidades que solo difieren en él son compatibles (el ángulo se borra, como en el SI), **salvo** cuando el resto de la dimensión es solo una potencia del tiempo (frecuencia, aceleración angular, adimensional): ahí una cantidad sin ángulo puede ser ciclos o radianes, así que mezclarla con una unidad angular es `UnitError`, y el usuario lo aclara con `* 1[rev]` (ciclos) o `* 1[rad]` (radianes).
+
+   | Caso | Resultado |
+   |---|---|
+   | `omega * r` → `m/s`, `T * omega` → `W`, `omega**2 * r` → `m/s**2`, `8[N*m] * 1[rev]` → `J` | Correcto, sin factor |
+   | `1000[rpm]` → `rad/s` / → `deg/s`; `50[Hz]` → `1/min` | 104,72 rad/s / 6000 deg/s; 3000 1/min |
+   | `1000[rpm]` → `Hz`, `10[Hz]` → `rpm`, `314[rad/s]` → `Hz`, `1[rpm] + 1[Hz]`, `1000[rpm] == 1000[1/min]` | `UnitError` |
+   | `2*pi*f` → `rad/s`, `v / r` → `rad/s` | `UnitError`; se escribe `f * 1[rev]` y `v / r * 1[rad]` |
+   | `f / polos` → `rpm` | `UnitError`; `f / polos * 1[rev]` (o declarar `1/min`) |
+   | `1000[rpm] / 1[rev]` → `Hz`; `1500[rpm] * 2[min]` → `rev` | 16,67 Hz; 3000 rev |
+   | `angulo + k`, con `k` sin unidad; `0.3[m] / 0.15[m]` → `rad`; `unit="deg"` con `2 * 3` | `UnitError`; `* 1[rad]` |
+   | `unit="deg"` con el literal `5`; `sin(30[deg])`, `sin(pi/6)`, `sin(500[mm]/1[m])` | Se completa a `5[deg]`; trigonometría sin cambios |
+
+   Se analizó con un ejemplo de reductora y red eléctrica (`angles-drivetrain-example.py`). En los casos de solo tiempo el motor coincide con astropy sin `dimensionless_angles()` (test de oráculo).
+
+   *Texto original (2026-11-04), sustituido:* **Ángulos: opción C corregida** (sustituye a §3.1 y a la opción B de §8.2). Los ángulos son adimensionales, como en el SI y pint, y hay avisos (`Notice`, no errores) solo donde el error es típico. El SI hace 1 Hz = 1 rad/s aunque físicamente 1 Hz es una vuelta por segundo (2π rad/s); ningún motor distingue solo "f en ciclos" de "ω en radianes", así que se elige dónde poner la fricción:
 
    | Caso | Resultado |
    |---|---|

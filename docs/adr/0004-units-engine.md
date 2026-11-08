@@ -2,7 +2,7 @@
 
 - **Estado**: Accepted (2026-11-04)
 - **Fecha**: 2026-11-02
-- **Requisitos relacionados**: REQ-UNI-001…008, REQ-NFR-001, REQ-NFR-005
+- **Requisitos relacionados**: REQ-UNI-001…009, REQ-NFR-001, REQ-NFR-005
 
 ## Contexto
 Los parámetros numéricos tienen unidad y las operaciones convierten implícitamente "al estilo astropy units". El motor elegido condiciona la serialización de unidades, los mensajes de error, el rendimiento y las dependencias del núcleo. La elección no debe hacerse sin estudiarla.
@@ -23,7 +23,7 @@ Tomada tras el spike de M1 con pint, motor propio y astropy ([`studies/units.md`
    - campo `unit`: unidad declarada o, si no hay, la de la expresión con simplificación mínima;
    - literal sin unidad en un parámetro con unidad declarada: se completa al guardar (REQ-PAR-008);
    - temperaturas con `delta_degC`/`delta_degF`, como pint (REQ-UNI-006);
-   - ángulos adimensionales con tres avisos (`Notice`): ángulo mezclado con un valor sin unidad, `Hz` frente a unidades basadas en vueltas y valor sin unidad convertido a una unidad angular.
+   - ~~ángulos adimensionales con tres avisos~~ (tercera ronda, sustituida): **ángulos con la regla H** (sexta ronda). El motor lleva el exponente del ángulo como una dimensión más y lo ignora al comparar dimensiones, como el SI, salvo cuando el resto de la dimensión es solo una potencia del tiempo (frecuencia, aceleración angular, adimensional): ahí mezclar un valor con ángulo y otro sin él es `UnitError`, y `* 1[rev]` o `* 1[rad]` dice si el valor son ciclos o radianes.
 5. **Constantes físicas de CODATA 2022**, la misma edición que astropy, para que `const.<nombre>` coincida en el borde.
 6. **astropy como oráculo** de los tests (dependencia de `dev`).
 
@@ -52,7 +52,7 @@ El alcance de las **unidades por defecto** (estudio §9.3) queda fuera de este A
   - mover `spikes/units/native.py` a `src/cosmovars/units/native.py` con mypy strict, sin `define()`, y borrar `spikes/` (el estudio conserva las mediciones);
   - quitar el registro `BACKENDS` y dejar `get_unit_system()` (pint ya se retiró el 2026-11-05: backend, extra, `optional-modules` y tests);
   - pasar las constantes de CODATA 2018 a 2022;
-  - implementar `delta_degC`/`delta_degF`, la simplificación mínima, los avisos de ángulos (con requisito propio y valores en `NoticeCode`) y la composición de factores con `Fraction` (estudio §10);
+  - implementar `delta_degC`/`delta_degF`, la simplificación mínima, la regla H de ángulos (REQ-UNI-009; sustituye a los avisos de la tercera ronda) y la composición de factores con `Fraction` (estudio §10);
   - añadir astropy a `dev` y los tests de oráculo.
 - Mantenimiento: unas 500 líneas propias con tablas. Añadir unidades o cambiar constantes cambia la huella (ADR-0016).
 - Integración con pint, si algún usuario la pide: conversor de borde `to_pint()` como extra, en el backlog.
@@ -71,8 +71,14 @@ El alcance de las **unidades por defecto** (estudio §9.3) queda fuera de este A
 - 2026-11-04 (tercera ronda): **ángulos adimensionales con avisos** (estudio §9.1, punto 9): avisos al mezclar un ángulo con un valor sin unidad, al convertir entre `Hz` y unidades basadas en vueltas (`rpm`, `rev`, `cycle`) y al convertir un valor sin unidad a una unidad angular declarada. Los literales (incluidos los argumentos de las funciones trigonométricas) los completan las unidades por defecto. Se descarta el ángulo como dimensión propia.
 - 2026-11-04 (cuarta ronda): **un literal numérico sin unidad en un parámetro con unidad declarada se completa al guardar** (`"120"` con `unit="mm"` → `120[mm]`) en todos los caminos de escritura; otras expresiones sin unidad siguen siendo error (estudio §9.1, punto 10; REQ-PAR-008 ampliado).
 - 2026-11-04 (quinta ronda): **motor propio como único motor**; pint fuera, sin modelo híbrido; constantes de CODATA 2022. Se acepta el ADR. El alcance de las unidades por defecto (estudio §9.3) pasa a un ADR propio.
+- 2026-11-08 (sexta ronda): **ángulos con la regla H; sustituye a los tres avisos de la tercera ronda** (estudio §9.1, punto 9, actualizado).
+  - *Problema*: con el ángulo adimensional, una cantidad en `1/s` puede ser ciclos/s (contar: `Hz`, `1/min`, `1/T`) o rad/s (fórmulas: `v/r`, `sqrt(k/m)`, `2*pi*f`), y el motor no puede saberlo. Al implementar los avisos se vio que `1000[rpm]` → `Hz` da 104,7, que `1[rpm] + 1[Hz]` y `1000[rpm] == 1000[1/min]` (`False`) no avisaban, y que un deslizamiento `(n_sinc - n)/n_sinc` con `n_sinc` en `1/min` y `n` en rpm daba −5,07 en vez de 0,033, sin aviso.
+  - *Regla*: el motor lleva el exponente del ángulo como dimensión. Si dos unidades solo difieren en él, son compatibles (el ángulo se borra, como en el SI: `omega*r` → `m/s`, `T*omega` → `W`, `omega**2*r` → `m/s**2`, par·ángulo → `J`), **salvo** cuando el resto de la dimensión es solo una potencia del tiempo, incluido el adimensional. Ahí convertir, sumar, restar o comparar es `UnitError`, con un mensaje que sugiere `* 1[rev]` (ciclos), `* 1[rad]` (radianes) o `/ 1[rev]` (frecuencia pura). Un valor sin unidad en un parámetro con unidad angular declarada también es error (los literales sueltos se completan al guardar, cuarta ronda).
+  - *Consecuencias*: `rpm` sigue siendo revoluciones por minuto. `1000[rpm]` → `rad/s`, `deg/s` y `Hz` → `1/min` convierten; `1000[rpm]` → `Hz`, `Hz` → `rpm`, `rad/s` → `Hz`, `90[deg] + k` y `1[rpm] == 1[1/min]` son errores. Se escribe `f * 1[rev]` (ω = 2πf), `f / polos * 1[rev]` (velocidad síncrona en rpm), `v / r * 1[rad]`, `s / r * 1[rad]`, `n / 1[rev]` (frecuencia en Hz). El límite de la tercera ronda desaparece: `50[Hz]` → `rad/s` sin el 2π ya no pasa en silencio. Sin unidad declarada, `omega*r` queda en `rad*m/s`, igual que en astropy. En los casos de solo tiempo el motor coincide con astropy sin `dimensionless_angles()`.
+  - *Alternativas descartadas*: mantener los avisos (no cubrían sumas ni comparaciones); error solo en `Hz` ↔ unidades de vueltas (para cerrar el caso `1/min` había que ampliarlo hasta parecerse a B); `rpm` → `Hz` = 16,67 como caso especial (incoherente con `Hz` → `rad/s`); el ángulo como dimensión completa (opción B, astropy), que también exige `/1[rad]` en `omega*r`, `T*omega` y `omega**2*r`; la variante de H que solo comprueba frecuencias y deja avisos en el caso adimensional (dos mecanismos en vez de una regla).
+  - *Implementación*: `angle` como octava dimensión base del motor nativo; `is_angle` por exponente; `is_revolution`, `is_frequency` y las etiquetas de unidad salen del puerto y del motor; los tres valores de `NoticeCode` de ángulos desaparecen. Cambia la huella del motor (ADR-0016).
 
 ## Preguntas abiertas
 - ~~¿Modelo híbrido (motor propio por defecto, pint como backend opcional)?~~ Descartado (Decisión, punto 1).
-- ~~Tratamiento de ángulos (¿radianes adimensionales?)~~: resuelto el 2026-11-04 (historial, tercera ronda).
+- ~~Tratamiento de ángulos (¿radianes adimensionales?)~~: resuelto el 2026-11-04 (historial, tercera ronda) y revisado el 2026-11-08 (sexta ronda, regla H).
 - ¿Se necesitan unidades no SI o de dominio (px, bits, dB)? Se añaden a la tabla del motor cuando aparezca el caso; `rpm` ya está.

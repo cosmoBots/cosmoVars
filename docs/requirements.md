@@ -55,6 +55,7 @@
 | REQ-UNI-004 | Las unidades se serializan a texto y se parsean desde texto de forma estable (round-trip). | MUST | M1 | test | Análisis 3.3 |
 | REQ-UNI-005 | Las funciones trigonométricas aceptan ángulos en cualquier unidad angular y adimensionales. | SHOULD | M1 | test | Análisis 3.3 |
 | REQ-UNI-006 | Las unidades con offset (°C, °F) no participan en aritmética ambigua; solo conversión absoluta o error explícito. | SHOULD | M1 | test | Análisis 3.3 |
+| REQ-UNI-009 | Ángulos con la regla H: dos unidades que solo difieren en el ángulo son compatibles (`omega*r` → `m/s`), salvo cuando el resto de la dimensión es solo una potencia del tiempo (frecuencia, aceleración angular, adimensional); ahí convertir, sumar, restar o comparar un valor con ángulo y otro sin él (`rpm` → `Hz`, `1[rpm] == 1[1/min]`, `90[deg] + k`, un valor sin unidad en un parámetro en `deg`) es un error que sugiere `* 1[rev]` o `* 1[rad]`. | SHOULD | M1 | test | ADR-0004 |
 | REQ-UNI-007 | El motor de unidades está aislado tras una interfaz (`UnitSystem`) intercambiable. | MUST | M0 | test | ADR-0004 |
 | REQ-UNI-008 | Es posible registrar unidades personalizadas, versionadas como contenido del store. Fuera de v1: una constante con unidad es un parámetro (`medidas.furlong = 201.168[m]`). | COULD | Futuro | test | Análisis 3.3, ADR-0004 |
 
@@ -188,9 +189,9 @@
 
 | ID | Requisito | Prioridad | Hito | Verificación | Origen |
 |---|---|---|---|---|---|
-| REQ-CON-001 | La librería es thread-safe: lecturas concurrentes con escrituras nunca observan estados parciales. | MUST | M3 | test | Design drivers |
-| REQ-CON-002 | Las lecturas no se bloquean por evaluaciones en curso. | SHOULD | M3 | test | Features |
-| REQ-CON-003 | Las escrituras sobre el store se serializan o resuelven con concurrencia optimista. | MUST | M3 | test | Design drivers |
+| REQ-CON-001 | La librería es thread-safe: lecturas concurrentes con escrituras nunca observan estados parciales. | MUST | M1 | test | Design drivers |
+| REQ-CON-002 | Las lecturas no se bloquean por evaluaciones en curso. | SHOULD | M1 | test | Features |
+| REQ-CON-003 | Las escrituras sobre el store se serializan o resuelven con concurrencia optimista. | MUST | M1 | test | Design drivers |
 | REQ-CON-004 | La evaluación de una sesión no bloquea a otros usuarios; el lock del store solo cubre comprobación de head, rebase, persistencia y publicación. | MUST | M3 | test | ADR-0006 |
 | REQ-CON-005 | Las variantes y montajes que siguen el head se reevalúan de forma perezosa en su siguiente lectura. | SHOULD | M4 | test | ADR-0006 |
 
