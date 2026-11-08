@@ -51,6 +51,7 @@ uv run pytest -m perf         # presupuestos de rendimiento
 ```
 - Si `uv` no está en el `PATH` (Git Bash en Windows): `export PATH="$HOME/.local/bin:$PATH"`. Los hooks de pre-commit también lo necesitan.
 - Se usa Python 3.12+ gestionado por uv; el Python del sistema se ignora.
+- Finales de línea: siempre LF (`.gitattributes`, `.editorconfig`); git normaliza al añadir. En Windows, un script Python que escribe ficheros debe pasar `newline="\n"` (`Path.write_text(texto, encoding="utf-8", newline="\n")`): el modo texto escribe CRLF.
 
 ## Git
 - Conventional Commits (`feat(io): …`, `docs(adr): …`), validados por hook. Ramas cortas `feat/`, `fix/`, `docs/`, `chore/`, `refactor/`, `test/`, `spike/`, y cambios por PR (`CONTRIBUTING.md`).
