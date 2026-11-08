@@ -14,6 +14,7 @@ Algunas features necesitan dependencias que no todos los usuarios quieren (Excel
   |---|---|---|---|
   | `xlsx` | openpyxl | Import/export Excel (mismo layout que ODS, sin fórmulas nativas) | v1 (M2) |
   | `yaml` | PyYAML | Import/export YAML | v1 (M2) |
+  | `astropy` | astropy | `quantity()`: valores como `astropy.units.Quantity` (conversor de borde, ADR-0004) | v1 (M1) |
   | `service` | starlette, uvicorn | Servicio REST + UI | v1 (M5) |
   | `postgres` | psycopg | Backend PostgreSQL (ADR-0009) | futuro |
   | ~~`pint`~~ | ~~pint~~ | ~~Backend de unidades pint~~ | retirado el 2026-11-05 (ADR-0004: motor propio) |

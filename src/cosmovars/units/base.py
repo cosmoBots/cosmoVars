@@ -64,11 +64,15 @@ class UnitSystem(Protocol):
         ...
 
     def is_compatible(self, a: Unit | str, b: Unit | str) -> bool:
-        """True if both units have the same dimension."""
+        """True if one converts to the other (same dimension; angles as in ADR-0004)."""
         ...
 
     def is_dimensionless(self, unit: Unit | str) -> bool:
-        """True for dimensionless units (including angles treated as such)."""
+        """True for dimensionless units, including pure angles (``rad``, ``deg``)."""
+        ...
+
+    def is_angle(self, unit: Unit | str) -> bool:
+        """True for units that carry an angle (``rad``, ``deg``, ``rpm``, ``rad/s``…)."""
         ...
 
     def constant(self, name: str) -> Quantity:

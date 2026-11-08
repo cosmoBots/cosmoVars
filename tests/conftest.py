@@ -43,7 +43,7 @@ def store() -> cosmovars.Store:
     return s
 
 
-@pytest.fixture(params=["native"])
-def units(request: pytest.FixtureRequest) -> Any:
-    """Every ``UnitSystem`` backend; only the native engine remains (ADR-0004)."""
-    return get_unit_system(request.param)
+@pytest.fixture
+def units() -> Any:
+    """The unit system (the native engine, ADR-0004)."""
+    return get_unit_system()

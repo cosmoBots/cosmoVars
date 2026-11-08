@@ -1,7 +1,4 @@
-"""Unit systems, written against the ``UnitSystem`` port and parametrised by backend.
-
-Also the test bench of the M1 spike that closes ADR-0004.
-"""
+"""The unit system, written against the ``UnitSystem`` port (ADR-0004)."""
 
 from __future__ import annotations
 
@@ -11,7 +8,7 @@ from typing import Any
 import pytest
 
 from cosmovars import Status, Store, UnitError
-from cosmovars.units import BACKENDS, UnitSystem, get_unit_system
+from cosmovars.units import UnitSystem, get_unit_system
 
 ENGINEERING_UNITS = ["mm", "km", "g", "kg", "s", "min", "h", "N", "Pa", "J", "W", "V", "A",
                      "deg", "rad", "m/s**2", "kg*m**2"]  # fmt: skip
@@ -24,7 +21,6 @@ def test_unit_system_is_a_port() -> None:
     expected = {"parse_unit", "format_unit", "quantity", "to", "is_compatible",
                 "is_dimensionless", "constant", "fingerprint"}  # fmt: skip
     assert expected <= {n for n, _ in inspect.getmembers(UnitSystem, inspect.isfunction)}
-    assert set(BACKENDS) == {"native"}
 
 
 @pytest.mark.milestone("M1")
@@ -40,6 +36,15 @@ def test_incompatible_dimensions(units: Any) -> None:
     assert not units.is_compatible("m", "s")
     with pytest.raises(UnitError):
         units.to(units.quantity(1, "m"), "s")
+
+
+@pytest.mark.milestone("M1")
+@pytest.mark.req("REQ-UNI-002")
+def test_errors_name_the_dimensionless_unit(units: Any) -> None:
+    with pytest.raises(UnitError, match=r"cannot add m and 1$"):
+        units.quantity(1, "m") + 1
+    with pytest.raises(UnitError, match=r"from 1 \(dimensionless\) to m"):
+        units.to(units.quantity(1, "1"), "m")
 
 
 @pytest.mark.milestone("M1")
@@ -81,8 +86,8 @@ def test_unit_text_round_trip(units: Any, text: str) -> None:
 def test_offset_units_reject_ambiguous_arithmetic(store: Store) -> None:
     store.set("t.sum", "20[degC] + 10[degC]")
     assert isinstance(store.snapshot()["t.sum"].error, UnitError)
-    store.set("t.abs", "20[degC]", unit="K")
-    assert store.value("t.abs") == pytest.approx(293.15)
+    store.set("t.absolute", "20[degC]", unit="K")
+    assert store.value("t.absolute") == pytest.approx(293.15)
 
 
 @pytest.mark.milestone("M1")
@@ -104,12 +109,11 @@ def test_offset_unit_conversion(
 
 
 @pytest.mark.milestone("M1")
-@pytest.mark.parametrize("backend", ["native"])
-def test_fingerprint_is_deterministic(backend: str) -> None:
+def test_fingerprint_is_deterministic() -> None:
     """The fingerprint goes into ``Semantics.units`` (ADR-0016).
 
     Custom units are out of v1 (REQ-UNI-008), so the definitions are fixed and two
-    fresh systems of the same backend give the same fingerprint.
+    fresh systems give the same fingerprint.
     """
-    first, second = get_unit_system(backend), get_unit_system(backend)
+    first, second = get_unit_system(), get_unit_system()
     assert first.fingerprint() == second.fingerprint() != ""
