@@ -11,8 +11,10 @@
 
 from __future__ import annotations
 
+import compileall
 import gc
 import importlib
+import importlib.util
 import inspect
 import json
 import mmap
@@ -181,6 +183,20 @@ def _is_own(module: str) -> bool:
     return module.split(".")[0] == "cosmovars"
 
 
+def _compile_package() -> None:
+    """Write the ``.pyc`` files of cosmovars, as an installed package has them.
+
+    ``compileall`` writes them even under ``PYTHONDONTWRITEBYTECODE`` (set in the Docker
+    image and in some shells), and imports still read them; otherwise every probe would
+    compile the sources again and measure the compiler instead of cosmovars.
+    """
+    spec = importlib.util.find_spec("cosmovars")
+    assert spec is not None
+    assert spec.submodule_search_locations is not None
+    for location in spec.submodule_search_locations:
+        compileall.compile_dir(location, quiet=1)
+
+
 def import_footprint(*, repeats: int = 5) -> dict[str, Any]:
     """Cost of ``import cosmovars`` in fresh interpreters (best of ``repeats``).
 
@@ -190,7 +206,10 @@ def import_footprint(*, repeats: int = 5) -> dict[str, Any]:
       i.e. the cost of cosmovars' own code. Much less machine-dependent.
     - ``stdlib_modules`` / ``own_modules``: modules the import adds; ``modules`` lists them
       in import order, so a new heavy stdlib import shows up when comparing reports.
+
+    The package's bytecode is compiled first (:func:`_compile_package`).
     """
+    _compile_package()
     rss_source = inspect.getsource(_rss_windows) + "\n" + inspect.getsource(rss_bytes)
 
     def probe(*, trace: bool, preload: list[str]) -> dict[str, Any]:
