@@ -21,14 +21,17 @@ from cosmovars.backends.memory import MemoryBackend
 from cosmovars.backends.sqlite import SQLiteBackend
 from cosmovars.engine import FIELDS, Snapshot, evaluate_incremental
 from cosmovars.errors import (
+    CosmovarsError,
     CycleError,
     LockedParameterError,
     ModelError,
     ReferenceRetargetedWarning,
     StrictCommitError,
     UnitError,
+    UnresolvedReferenceError,
 )
-from cosmovars.expr import parse
+from cosmovars.expr import evaluate, parse
+from cosmovars.expr.literals import LiteralSlot, insert_units, literal_slots
 from cosmovars.expr.parser import ReferenceSpan, rewrite_references
 from cosmovars.graph import DependencyGraph, Field, FieldRef, Node
 from cosmovars.model import (
@@ -63,6 +66,8 @@ Edges = dict[Node, frozenset[Ref] | None]
 #: A bare number: completed with the declared unit when saved (REQ-PAR-008).
 _BARE_NUMBER = re.compile(r"\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*")
 _CONSTANTS_EDITION = "CODATA-2022"
+#: What a probe of an operand may raise while completing literals (ADR-0018).
+_PROBE_ERRORS = (CosmovarsError, ArithmeticError, TypeError, ValueError)
 
 
 @dataclass
@@ -128,6 +133,7 @@ class Store(ParameterSpace):
         *,
         units: UnitSystem | None = None,
         strict: Strict = "cycles",
+        default_units: Iterable[str] = (),
     ) -> None:
         self.backend: Backend = backend if backend is not None else MemoryBackend()
         self.strict: Strict = strict
@@ -142,7 +148,15 @@ class Store(ParameterSpace):
         state = self.backend.load()
         self._head: int | None = state.head
         self._snapshot = Snapshot({}, state.head)
+        self._default_units: tuple[str, ...] = tuple(state.default_units)
         self._load(state.tables)
+        initial = tuple(default_units)
+        if initial:
+            if self._head is not None:
+                raise ModelError(
+                    "default_units only applies to a new store; use set_default_units()"
+                )
+            self.set_default_units(initial)
 
     def _load(self, tables: Mapping[TableKey, Any]) -> None:
         """Start from the tables a backend holds (none for an in-memory store)."""
@@ -179,7 +193,8 @@ class Store(ParameterSpace):
     ) -> Store:
         """Open a store by path: ``*.cvstore`` directory (JSON) or ``*.sqlite3`` file.
 
-        ``units`` and ``strict`` as in the constructor.
+        ``units`` and ``strict`` as in the constructor; the default units are read from
+        the store (ADR-0018).
         """
         path = Path(path)
         backend: Backend = (
@@ -197,6 +212,111 @@ class Store(ParameterSpace):
     def head(self) -> int | None:
         """Current revision id of the main line (``None`` while the store is empty)."""
         return self._head
+
+    # --- default units (ADR-0018) -------------------------------------------------------
+    def default_units(self) -> tuple[str, ...]:
+        """Units that complete bare literals when expressions are saved (ADR-0018)."""
+        return self._default_units
+
+    def set_default_units(self, units: Iterable[str]) -> None:
+        """Replace the default units: one per dimension, no temperatures, no plain numbers.
+
+        A write like any other (one revision, or part of the open transaction). Saved
+        expressions are not rewritten; only later writes use the new units. Presets:
+        :data:`cosmovars.units.SI_DEFAULTS`, :data:`cosmovars.units.ENGINEERING_DEFAULTS`.
+        """
+        new = tuple(units)
+        self._check_default_units(new)
+        before = self._default_units
+        if new == before:
+            return
+
+        def action(work: _Work) -> None:
+            self._default_units = new
+            work.undo.append(lambda: setattr(self, "_default_units", before))
+            work.changes.append(
+                Change(ChangeKind.DEFAULT_UNITS, detail={"before": before, "after": new})
+            )
+
+        self._write(action)
+
+    def _check_default_units(self, units: tuple[str, ...]) -> None:
+        system = self._unit_system()
+        for i, unit in enumerate(units):
+            system.parse_unit(unit)  # UnitError for unknown units
+            if system.is_compatible(unit, "K"):
+                raise ModelError(f"temperatures have no default unit ({unit!r}): REQ-UNI-006")
+            if system.is_dimensionless(unit) and not system.is_angle(unit):
+                raise ModelError(f"{unit!r} is not a unit of any dimension")
+            for other in units[:i]:
+                if system.is_compatible(unit, other):
+                    raise ModelError(
+                        f"{other!r} and {unit!r} have the same dimension: keep only one"
+                    )
+
+    def _default_for(self, unit: Any) -> str | None:
+        """The default unit with the dimension of ``unit``, if any."""
+        system = self._unit_system()
+        return next((d for d in self._default_units if system.is_compatible(d, unit)), None)
+
+    def _complete(self, text: str, origin: Ref, unit: str | None = None) -> str:
+        """``text`` with its bare literals completed (REQ-PAR-008, ADR-0018).
+
+        A bare number takes ``unit`` (the declared unit); otherwise literal operands of
+        ``+``, ``-`` and comparisons take the default unit of the other operand's
+        dimension, and literal arguments of ``sin``/``cos``/``tan`` the default angle.
+        """
+        if unit and _BARE_NUMBER.fullmatch(text):
+            return f"{text.strip()}[{unit}]"
+        if not self._default_units:
+            return text
+        while True:  # inner operands first: ``a + 5 + 3`` needs ``a + 5[mm]`` to probe
+            insertions = {
+                slot.offset: found
+                for slot in literal_slots(parse(text))
+                if (found := self._slot_unit(slot, origin)) is not None
+            }
+            if not insertions:
+                return text
+            text = insert_units(text, insertions)
+
+    def _slot_unit(self, slot: LiteralSlot, origin: Ref) -> str | None:
+        system = self._unit_system()
+        if slot.operand is None:  # argument of sin/cos/tan
+            return self._default_for("rad")
+        try:
+            value = evaluate(parse(slot.operand), self._probe_resolver(origin, set()), system)
+        except _PROBE_ERRORS:
+            return None  # the evaluation will report it
+        if not (hasattr(value, "magnitude") and hasattr(value, "unit")):
+            return None
+        return self._default_for(value.unit)
+
+    def _probe_resolver(self, origin: Ref, visiting: builtins.set[Ref]) -> Callable[[str], Any]:
+        """Resolve references for a probe: current values, or the pending definitions of
+        parameters changed in the open transaction (not evaluated yet)."""
+        system = self._unit_system()
+
+        def resolve(text: str) -> Any:
+            target = resolve_reference(text, origin, self._tables)
+            if is_constant(target):
+                return system.constant(target.name)
+            param = self._params.get(target)
+            if param is None:
+                raise UnresolvedReferenceError(str(target))
+            pending = self._work is not None and target in self._work.changed
+            entry = None if pending else self._snapshot.get(str(target))
+            if entry is not None and entry.value is not None:
+                return system.quantity(entry.value, entry.unit) if entry.unit else entry.value
+            if target in visiting:
+                raise CycleError([str(target)])
+            inner = self._probe_resolver(target, visiting | {target})
+            value = evaluate(parse(param.expression), inner, system)
+            if param.unit and hasattr(value, "unit"):
+                return system.to(value, param.unit)
+            return value
+
+        return resolve
 
     # --- grouped writes (REQ-VER-005) ----------------------------------------------------
     def update(self, changes: Mapping[str, str], *, message: str = "") -> int:
@@ -565,12 +685,6 @@ class Store(ParameterSpace):
             raise LockedParameterError(f"{ref} is locked: unlock it before editing")
         new_type = type if type is not None else (existing.type if existing else ParamType.FLOAT)
         new_unit = (unit or None) if unit is not None else (existing.unit if existing else None)
-        if (
-            new_unit
-            and new_type in (ParamType.FLOAT, ParamType.INT)
-            and _BARE_NUMBER.fullmatch(expression)
-        ):
-            expression = f"{expression.strip()}[{new_unit}]"
         param = Parameter(
             target.name,
             expression,
@@ -594,12 +708,48 @@ class Store(ParameterSpace):
             meta=existing.meta if existing else {},
         )
         self._validate_syntax(param)
+        param = self._completed(param, target, tolerance, uncertainty, min, max)
 
         def action(work: _Work) -> None:
             work.changes.append(Change(ChangeKind.SET, target, existing, param))
             self._put(work, target, param)
 
         self._write(action)
+
+    def _completed(
+        self,
+        param: Parameter,
+        target: Ref,
+        tolerance: ToleranceSpec | None,
+        uncertainty: str | None,
+        min: str | None,
+        max: str | None,
+    ) -> Parameter:
+        """``param`` with the bare literals of the texts given in this write completed."""
+        if param.type is ParamType.STR:
+            return param
+        unit = param.unit
+
+        def done(text: str) -> str:
+            return self._complete(text, target, unit)
+
+        return dataclasses.replace(
+            param,
+            expression=done(param.expression),
+            # Completed as written, before a symmetric tolerance becomes ``(t, -(t))``.
+            tolerance=param.tolerance
+            if tolerance is None
+            else tolerance_pair(
+                done(tolerance)
+                if isinstance(tolerance, str)
+                else (done(tolerance[0]), done(tolerance[1]))
+            ),
+            uncertainty=param.uncertainty
+            if uncertainty is None or param.uncertainty is None
+            else done(param.uncertainty),
+            min=param.min if min is None or param.min is None else done(param.min),
+            max=param.max if max is None or param.max is None else done(param.max),
+        )
 
     def _validate_syntax(self, param: Parameter) -> None:
         """Parse every expression and check the units they name (before any change)."""

@@ -24,6 +24,7 @@ class ChangeKind(enum.StrEnum):
     RENAME_TABLE = "rename_table"
     MOUNT = "mount"
     SEMANTICS = "semantics"
+    DEFAULT_UNITS = "default_units"  # detail: {"before": (...), "after": (...)}, ADR-0018
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +70,7 @@ class StoreState:
     header: StoreHeader
     head: int | None
     tables: Mapping[tuple[str | None, str], Table]
+    default_units: tuple[str, ...] = ()  # ADR-0018
 
 
 class Backend(Protocol):
