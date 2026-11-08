@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from cosmovars import Status, Store, UnitError
+from cosmovars import ParamType, Status, Store, UnitError
 from cosmovars.units import UnitSystem, get_unit_system
 
 ENGINEERING_UNITS = ["mm", "km", "g", "kg", "s", "min", "h", "N", "Pa", "J", "W", "V", "A",
@@ -49,12 +49,27 @@ def test_errors_name_the_dimensionless_unit(units: Any) -> None:
 
 @pytest.mark.milestone("M1")
 @pytest.mark.req("REQ-UNI-002")
-@pytest.mark.parametrize("text", ["1[m] + 1[s]", "1[m] > 1[kg]"])
+@pytest.mark.parametrize(
+    "text",
+    ["1[m] + 1[s]", "1[m] > 1[kg]", "1[m] == 1[s]", "1[m] != 1[s]", "1[m] == 1", "1 != 1[m]"],
+)
 def test_incompatible_operations_are_errors(store: Store, text: str) -> None:
-    store.set("t.p", text)
+    store.set("t.p", text, type=ParamType.FLOAT if "+" in text else ParamType.BOOL)
     result = store.snapshot()["t.p"]
     assert result.status is Status.ERROR
     assert isinstance(result.error, UnitError)
+
+
+@pytest.mark.milestone("M1")
+@pytest.mark.req("REQ-UNI-001")
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("1[m] == 100[cm]", True), ("1[m] != 100[cm]", False), ("1[mm] / 1[m] == 0.001", True),
+     ("'a' == 1[m]", False)],
+)  # fmt: skip
+def test_equality_converts_compatible_units(store: Store, text: str, expected: bool) -> None:
+    store.set("t.p", text, type=ParamType.BOOL)
+    assert store.value("t.p") is expected
 
 
 @pytest.mark.milestone("M1")

@@ -333,11 +333,12 @@ class NativeQuantity:
         return self._system._to_si(self), self._system._to_si(o)
 
     def __eq__(self, other: object) -> bool:
+        """Equal in absolute value. Incompatible units raise ``UnitError``, as ``<`` does
+        (``1[m] == 1[s]`` is a mistake, not ``False``; REQ-UNI-002); only a value that is
+        not a number (text, booleans) compares unequal."""
         try:
             a, b = self._absolute_pair(other)
-        except _AngleClashError:
-            raise  # ``1[rpm] == 1[1/min]`` is a mistake, not False
-        except (UnitError, TypeError):
+        except TypeError:
             return False
         return math.isclose(a, b, rel_tol=1e-12, abs_tol=0.0)
 
