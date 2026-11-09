@@ -59,3 +59,11 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
       - run: uv run pytest -m "perf and not timing"
+
+  pyodide:
+    # The core test suite inside pyodide (REQ-NFR-005): no threads, subprocesses, service or
+    # extras there; tests/pyodide/run_tests.py says what runs.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --profile pyodide run --build --rm pyodide

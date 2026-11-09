@@ -26,6 +26,7 @@
 **Salida**: se puede definir una tabla en Python, evaluarla y leer valores con unidades. Presupuestos de rendimiento firmes y medidos en [tradeoffs](tradeoffs.md).
 
 ## M2 — Persistencia, import/export y CLI
+- ~~Compatibilidad con pyodide vigilada antes de añadir features~~: hecho (2026-11-09). Job de CI `pyodide` con la suite del núcleo (REQ-NFR-005); lo nuevo de M2 (backends, ficheros, CLI) debe pasar también allí o quedar fuera de esa suite con motivo.
 - Backend `jsonfile` (formato canónico) y `sqlite`.
 - Registro de formatos; CSV, JSON y **ODS** (definitions/values; ODS con stdlib, manifiesto y hoja base).
 - Extras `xlsx` (mismo layout que ODS) y `yaml`.
@@ -59,7 +60,6 @@
 - `compose.cosmovars.yml` + opción en `cosmoSys_deploy`.
 
 ## Futuro / backlog
-- Soporte pyodide verificado en CI.
 - Job informativo de CI con Python free-threaded (arquitectura ya preparada, ADR-0006).
 - Notificaciones de cambio (SSE / webhooks).
 - Tipo `complex` si aparecen casos eléctricos (ADR-0002).

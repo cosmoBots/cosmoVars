@@ -211,7 +211,7 @@
 | REQ-NFR-002 | `import cosmovars` funciona sin ninguna dependencia opcional instalada. | MUST | M0 | test | ADR-0014 |
 | REQ-NFR-003 | Usar una feature opcional no instalada produce un error claro indicando el extra a instalar. | MUST | M0 | test | ADR-0014 |
 | REQ-NFR-004 | Compatible con CPython 3.12 y posteriores. | MUST | M0 | test | Design drivers |
-| REQ-NFR-005 | El núcleo es ejecutable en pyodide. | COULD | Futuro | test | Design drivers |
+| REQ-NFR-005 | El núcleo es ejecutable en pyodide. | SHOULD | M2 | test | Design drivers |
 | REQ-NFR-006 | Evaluación completa de una tabla de 200 parámetros en < 50 ms en hardware de desarrollo. | SHOULD | M1 | test | Design drivers |
 | REQ-NFR-007 | Reevaluación tras cambiar un parámetro en < 5 ms (tabla de 200). | SHOULD | M1 | test | Design drivers |
 | REQ-NFR-008 | Lectura de un valor evaluado en O(1) sin evaluar. | MUST | M1 | test | Features |
