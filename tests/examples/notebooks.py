@@ -91,7 +91,7 @@ def execute(path: Path) -> dict[str, Any]:
     finally:
         os.chdir(cwd)
         sys.path.remove(str(path.parent))
-        sys.modules.pop("mostrar", None)  # helper module of examples/, reloaded per notebook
+        sys.modules.pop("show", None)  # helper module of examples/, reloaded per notebook
     return notebook
 
 

@@ -1,35 +1,35 @@
-# Ejemplos
+# Examples
 
-Notebooks de Jupyter con casos típicos de ingeniería. Cada uno reparte los parámetros en
-varias tablas, como se organizaría un proyecto real, y muestra qué pasa al cambiar algo.
+Jupyter notebooks with typical engineering cases. Each one spreads its parameters over
+several tables, as a real project would, and shows what happens when something changes.
 
-| Notebook | Qué enseña |
+| Notebook | What it shows |
 |---|---|
-| [01 · Primeros pasos](01-primeros-pasos.ipynb) | Tablas, parámetros y unidades; referencias entre tablas; recálculo y snapshots; errores como valores; `update`/`transaction`, renombrar y bloquear; unidades por defecto; astropy |
-| [02 · Mecánica y estructuras](02-mecanica-y-estructuras.ipynb) | Viga de soporte: material, perfil, cargas y análisis con límites (flecha, coeficiente de seguridad); cambio de material y de perfil; cadena de tolerancias en un montaje |
-| [03 · Mecatrónica](03-mecatronica.ipynb) | Eje lineal con motor, reductora, husillo y encoder: rpm, mm/rev y el 2π automático; par necesario frente al nominal; errores de ángulos; varios ejes con namespaces |
-| [04 · Sistemas ópticos](04-sistemas-opticos.ipynb) | Cámara de inspección: aumento, campo y resolución frente a requisitos; elección de sensor; difracción y profundidad de campo; exposición; tolerancia e incertidumbre |
+| [01 · Getting started](01-getting-started.ipynb) | Tables, parameters and units; references between tables; recalculation and snapshots; errors as values; `update`/`transaction`, renaming and locking; default units; astropy |
+| [02 · Mechanics and structures](02-mechanics-and-structures.ipynb) | Support beam: material, section, loads and analysis with bounds (deflection, safety factor); changing the material and the section; tolerance stack-up in an assembly |
+| [03 · Mechatronics](03-mechatronics.ipynb) | Linear axis with motor, gearbox, ball screw and encoder: rpm, mm/rev and the automatic 2π; required against rated torque; angle mistakes; several axes with namespaces |
+| [04 · Optical systems](04-optical-systems.ipynb) | Inspection camera: magnification, field and resolution against requirements; choosing the sensor; diffraction and depth of field; exposure; tolerance and uncertainty |
 
-`mostrar.py` es una ayuda de presentación de los notebooks (una tabla legible de
-parámetros), no forma parte de cosmovars.
+`show.py` is a display helper for the notebooks (a readable table of parameters), not
+part of cosmovars.
 
-## Cómo abrirlos
+## Opening them
 
-Desde la raíz del repositorio, con el entorno de desarrollo (`uv sync --all-extras`):
+From the repository root, with the development environment (`uv sync --all-extras`):
 
 ```bash
 uv run --with jupyterlab jupyter lab examples
 ```
 
-Jupyter no es dependencia del proyecto: `--with` lo añade solo para esa ejecución. VS
-Code también abre los `.ipynb` directamente con el intérprete de `.venv`. El ejemplo de
-astropy del primer notebook necesita el extra `astropy` (incluido en `--all-extras`).
+Jupyter is not a project dependency: `--with` adds it for that run only. VS Code also
+opens the `.ipynb` files directly with the `.venv` interpreter. The astropy example in
+the first notebook needs the `astropy` extra (included in `--all-extras`).
 
-## Mantenimiento
+## Maintenance
 
-`tests/examples/test_notebooks.py` ejecuta todos los notebooks en la suite normal, sin
-Jupyter, así que un cambio de la API que los rompa hace fallar los tests. Tras editar un
-notebook, o si cambian los resultados, se regeneran las salidas guardadas con:
+`tests/examples/test_notebooks.py` runs every notebook in the default test suite,
+without Jupyter, so an API change that breaks them fails the tests. After editing a
+notebook, or when results change, refresh the stored outputs with:
 
 ```bash
 uv run python -m tests.examples.notebooks

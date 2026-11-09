@@ -7,7 +7,8 @@ Este fichero sigue la convención `AGENTS.md`, que leen varios asistentes de IA.
 **Para orientarte**: [`docs/roadmap.md`](docs/roadmap.md) (hito actual y qué falta), [`docs/adr/README.md`](docs/adr/README.md) (decisiones y su estado) y [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Idioma
-- Documentación de diseño (`docs/`, ADRs, requisitos): **español**.
+- Documentación de diseño (`docs/`, ADRs, requisitos) y esta guía: **español**.
+- Lo que consulta un usuario potencial: **inglés** (`README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `examples/`, incluidos los nombres de tablas y parámetros de los ejemplos). Acordado el 2026-11-09.
 - Código, docstrings, identificadores, mensajes de error y commits: **inglés**.
 
 ## Cómo se toman las decisiones
