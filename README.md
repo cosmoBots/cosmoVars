@@ -3,9 +3,9 @@
 Manager of named parameters with a type, a unit and a mathematical expression, in the style of the parameter tables of a parametric CAD. Meant to be used as a **Python library** and as a **service** (e.g. integrated into cosmoSys).
 
 ```python
-import cosmovars as cv
+import cosmovars as cvars
 
-store = cv.Store()  # or cv.Store.open("projA.cvstore") (M2)
+store = cvars.Store()  # or cvars.Store.open("projA.cvstore") (M2)
 chassis = store.create_table("chassis")  # view: names relative to the table
 chassis.set("length", "1200[mm]", unit="mm")
 chassis.set("margin", "15[mm]", unit="mm")

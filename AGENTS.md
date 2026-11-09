@@ -32,6 +32,7 @@ Este fichero sigue la convención `AGENTS.md`, que leen varios asistentes de IA.
 - **Capas**: un módulo solo importa capas estrictamente inferiores o su propio paquete. Tabla en `docs/architecture.md` §2 y en `tests/architecture/test_layering.py` (`LAYERS`): mantener ambas sincronizadas al añadir módulos.
 - **Funcionalidad pendiente**: los stubs llaman a `planned("Mx", "qué")` (lanza `NotImplementedError`). No dejes `pass` ni `...` en API pública.
 - **Dependencias opcionales**: nunca se importan estáticamente; se cargan con `cosmovars._features.require(módulo, extra=…)`, que lanza `FeatureNotInstalledError`. `import cosmovars` no debe cargar ninguna.
+- **Alias de importación** en documentación y ejemplos: `import cosmovars as cvars` (no `cv`, que se usa para OpenCV). Acordado el 2026-11-09.
 - **Nombres**: excepciones terminan en `Error`, avisos en `Warning`, bajo `CosmovarsError`/`CosmovarsWarning` (ADR-0002). Referencias cualificadas (`tabla.param`, `ns.tabla.param`) en toda la API; relativas solo dentro de un `TableView` y en expresiones.
 - **Errores de evaluación como valores** (`ResolvedValue.error`), avisos (`Notice`) en `ResolvedValue.notices`; solo los accesos de conveniencia (`value()`) lanzan.
 - Expresiones: unidades solo con corchetes (`5[mm]`), nunca `eval`/`compile` (ADR-0003). Hojas de cálculo nunca con fórmulas nativas (ADR-0009).
