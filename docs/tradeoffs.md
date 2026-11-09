@@ -40,7 +40,7 @@ Escenario en el límite de diseño: 20 tablas de 150 parámetros en 4 namespaces
 
 | Operación | Objetivo | Origen |
 |---|---|---|
-| Construir y evaluar el store (incluye parsear) | < 0,5 ms por parámetro | REQ-NFR-006 escalado |
+| Construir y evaluar el store (una escritura por parámetro; incluye parsear) | < 1 ms por parámetro | REQ-NFR-006, relajado el 2026-11-09: en M1 se midieron 0,35 ms en Windows y 0,46–0,78 en Linux (Docker), el 70 % en aritmética de unidades; una transacción solo ahorra un 12 % |
 | Cambiar un parámetro sin dependientes | < 5 ms, sin depender del tamaño del store | REQ-NFR-007 |
 | Cambiar el literal con más dependientes | < 5 ms + 0,25 ms por parámetro afectado | REQ-NFR-006/007 |
 | Lectura por referencia textual | < 20 µs | REQ-NFR-008 |

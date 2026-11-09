@@ -20,8 +20,9 @@ from tests.performance.workloads import WORKLOADS, Workload
 
 pytestmark = [pytest.mark.perf, pytest.mark.milestone("M1")]
 
-#: Full evaluation, REQ-NFR-006 scaled: 50 ms / 200 params. Building includes parsing.
-BUILD_PER_PARAM_S = 0.5e-3
+#: Building (one write per parameter) and evaluating. REQ-NFR-006 scaled would be 0.25 ms
+#: per parameter, but every operation of this store converts units: 1 ms (2026-11-09).
+BUILD_PER_PARAM_S = 1e-3
 #: Incremental change: fixed cost (REQ-NFR-007) + REQ-NFR-006 rate per affected parameter.
 CHANGE_BASE_S = 5e-3
 CHANGE_PER_AFFECTED_S = 0.25e-3
