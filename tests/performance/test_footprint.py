@@ -10,8 +10,6 @@ on a slow Windows box, ~37 ms on Linux). So the budgets are:
   (``docker compose run --build --rm perf pytest -m perf``).
 
 The time budgets are marked ``timing``: CI runs only the module count.
-
-Budgets are provisional until M1 (docs/status.md).
 """
 
 from __future__ import annotations

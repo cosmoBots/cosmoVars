@@ -3,7 +3,7 @@
 Gestor de parámetros con nombre, tipo, unidad y expresiones matemáticas, al estilo de las tablas de parámetros de un CAD paramétrico. Pensado para usarse como **librería Python** y como **servicio** (p.ej. integrado en cosmoSys).
 
 ```python
-# API pública definida; la lógica se implementa a partir de M1 (ver docs/roadmap.md)
+# Núcleo en memoria disponible desde M1; sesiones en M3 (ver docs/roadmap.md)
 import cosmovars as cv
 
 store = cv.Store()  # o cv.Store.open("proyA.cvstore")
@@ -19,7 +19,7 @@ with store.session() as s:  # edición aislada
 ```
 
 ## Estado
-**M0 — diseño y esqueleto.** API pública, arquitectura y batería de tests definidas; la lógica llega por hitos. Los tests de hitos futuros están en `xfail(strict=True)` y se activan al implementarlos.
+**M1 — núcleo en memoria.** Tablas, parámetros con unidades y expresiones, grafo de dependencias, evaluación incremental y snapshots inmutables, en un `Store` en memoria. Lo siguiente es la persistencia, la importación y exportación y la CLI (M2). Los tests de hitos futuros están en `xfail(strict=True)` y se activan al implementarlos.
 
 - [Requisitos](docs/requirements.md) · [Glosario](docs/glossary.md)
 - [Arquitectura](docs/architecture.md) · [ADRs](docs/adr/README.md) · [Compromisos](docs/tradeoffs.md)

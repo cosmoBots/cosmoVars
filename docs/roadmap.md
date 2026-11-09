@@ -11,7 +11,7 @@
 
 **Salida**: CI verde, tests de M1+ en xfail, ADRs revisados.
 
-## M1 — Núcleo en memoria
+## M1 — Núcleo en memoria (completado 2026-11-09)
 - ~~Spike de unidades~~: hecho (2026-11-04), ADR-0004 aceptado (motor propio). Implementarlo según las consecuencias del ADR.
 - ~~ADR de unidades por defecto~~: ADR-0018 aceptado (2026-11-08): ámbito store, completado al guardar (REQ-UNI-010). Implementarlo.
 - Modelo: `Parameter`, `Table`, `Store` en memoria, validación.
@@ -23,7 +23,7 @@
 - Tolerancia, incertidumbre y límites como campos-expresión, avisos en el valor resuelto (ADR-0017).
 - Presupuestos de rendimiento (REQ-NFR-006/007).
 
-**Salida**: se puede definir una tabla en Python, evaluarla y leer valores con unidades.
+**Salida**: se puede definir una tabla en Python, evaluarla y leer valores con unidades. Presupuestos de rendimiento firmes y medidos en [tradeoffs](tradeoffs.md).
 
 ## M2 — Persistencia, import/export y CLI
 - Backend `jsonfile` (formato canónico) y `sqlite`.

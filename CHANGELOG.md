@@ -49,6 +49,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Negative exponents in unit brackets are written as fractions (`5[1/s]`, not `5[s**-1]`).
 - The `mixed-line-ending` pre-commit hook was removed; `.gitattributes` normalises line endings to LF on add.
 - The import-footprint probe compiles the package bytecode first, so `PYTHONDONTWRITEBYTECODE` no longer inflates the figures.
+- Performance budgets are firm; the dense store build budget is 1 ms per parameter. Time budgets carry a `timing` marker and are checked with Docker; the CI `perf` job runs only the deterministic ones (stdlib modules, `tracemalloc` memory) and gates the merge.
 
 ### Fixed
 - Sorting `Ref`s with and without namespace no longer raises `TypeError` (root first).

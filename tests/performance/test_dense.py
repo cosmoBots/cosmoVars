@@ -29,7 +29,7 @@ CHANGE_BASE_S = 5e-3
 CHANGE_PER_AFFECTED_S = 0.25e-3
 #: REQ-NFR-008.
 READ_S = 20e-6
-#: Provisional memory budgets (docs/tradeoffs.md).
+#: Memory budgets (docs/tradeoffs.md).
 RETAINED_BYTES_PER_PARAM = 8 * 1024
 #: Memory each kept snapshot adds, amortised and divided by the store size. A full copy
 #: of the values costs ~100 B per parameter, so this catches snapshots that stop sharing.

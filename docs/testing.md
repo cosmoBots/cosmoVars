@@ -15,7 +15,7 @@ def test_self_reference_is_reported_as_cycle(): ...
 ```
 - `req(*ids)`: trazabilidad. Un test puede cubrir varios requisitos.
 - `milestone("Mx")`: obligatorio (directo o vía `pytestmark`). `conftest.py` lee `current-milestone` de `[tool.cosmovars]` en `pyproject.toml`; los tests de hitos posteriores se marcan `xfail(strict=True, raises=NotImplementedError)`: deben fallar **porque la funcionalidad está planificada** (los stubs llaman a `planned("Mx", …)`), no por un error del propio test. Si uno pasa antes de tiempo, falla (avisa de que hay que actualizar el marcador).
-  - Mientras M1 no implemente `create_table`, casi todos los tests de M1+ hacen *XFAIL at setup* (el fixture `store` ya llama a `create_table`): su cuerpo no se ejecuta hasta entonces. Por eso mypy revisa también `tests/` (`[tool.mypy] files`), para que errores de tipos o de API en esos cuerpos no esperen al hito.
+  - Muchos tests de hitos futuros fallan con `NotImplementedError` en cuanto llaman a la API del hito, así que el resto de su cuerpo no se ejecuta hasta entonces. Por eso mypy revisa también `tests/` (`[tool.mypy] files`), para que errores de tipos o de API en esos cuerpos no esperen al hito.
 - `milestone("Mx", any_failure=True)`: para tests que no pueden fallar con `NotImplementedError` (p.ej. endpoints HTTP que aún no existen, M5).
 - Al cerrar un hito se sube `current-milestone`; sus tests dejan de ser `xfail` y deben pasar.
 - Constantes compartidas (`ROOT`, `PYPROJECT`, `MILESTONES`) en `tests/support.py`.
@@ -27,7 +27,7 @@ def test_self_reference_is_reported_as_cycle(): ...
 | Directorio | Qué valida | Hito |
 |---|---|---|
 | `tests/architecture/` | Dependencias del núcleo (allowlist), capas, `import cosmovars` sin extras, `FeatureNotInstalledError`, API pública documentada, packaging, **trazabilidad REQ→tests** | M0 |
-| `tests/unit/` | Modelo, unidades (parametrizado por backend `UnitSystem`), parser y evaluador de expresiones, seguridad de expresiones, grafo, engine, formatos, backends | M1–M2 |
+| `tests/unit/` | Modelo, unidades (motor propio, con astropy como oráculo), parser y evaluador de expresiones, seguridad de expresiones, grafo, engine, formatos, backends | M1–M2 |
 | `tests/property/` | Hypothesis: round-trip de unidades y serialización; *incremental ≡ completa* sobre grafos aleatorios; el parser nunca ejecuta código ni lanza excepciones no controladas (fuzzing) | M1–M2 |
 | `tests/concurrency/` | Lectores concurrentes con escritor nunca ven snapshots parciales; aislamiento de sesiones; conflictos de commit | M3 |
 | `tests/versioning/` | Historial, lectura por revisión, tags, variantes | M4 |
