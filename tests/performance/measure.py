@@ -85,6 +85,29 @@ def traced() -> Iterator[Allocation]:
             tracemalloc.stop()
 
 
+#: Small changes measured by :func:`kept_snapshot_bytes`: enough to cross several flattens
+#: (a snapshot is a layer over the previous one, flattened into a full copy every 32
+#: layers), so their cost is amortised in the figure instead of left out.
+SNAPSHOT_CHANGES = 100
+
+
+def kept_snapshot_bytes(store: Any, ref: str, *, changes: int = SNAPSHOT_CHANGES) -> float:
+    """Bytes each snapshot keeps alive after a small change to ``ref``, amortised.
+
+    Sets ``ref`` ``changes`` times and keeps every snapshot. One change runs first,
+    outside the measurement, so caches built by the first write are not counted.
+    The figure is a cost per snapshot; dividing it by the store size only shows that it
+    does not grow with the store, except for the amortised flattens.
+    """
+    store.set(ref, "0[mm]")
+    kept = [store.snapshot()]
+    with traced() as alloc:
+        for i in range(changes):
+            store.set(ref, f"{i + 1}[mm]")
+            kept.append(store.snapshot())
+    return alloc.retained / changes
+
+
 def rss_bytes() -> int | None:
     """Current resident set size of this process, or ``None`` if the platform hides it."""
     plat: str = sys.platform  # a variable: mypy would prune the other branches per platform

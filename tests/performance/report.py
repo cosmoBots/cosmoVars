@@ -34,7 +34,13 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
-from tests.performance.measure import import_footprint, rss_bytes, time_calls, traced
+from tests.performance.measure import (
+    import_footprint,
+    kept_snapshot_bytes,
+    rss_bytes,
+    time_calls,
+    traced,
+)
 from tests.performance.workloads import WORKLOADS, Workload
 from tests.support import CURRENT_MILESTONE, ROOT
 
@@ -113,15 +119,11 @@ def run_workload(w: Workload, *, repeats: int) -> dict[str, Any]:
             "bytes_per_param": alloc.retained / n,
             "rss_delta_bytes": None if rss0 is None or rss1 is None else rss1 - rss0,
         }
-        # Snapshots kept alive after successive small changes (ADR-0006: copy + replace).
-        kept = [store.snapshot()]
-        with traced() as alloc:
-            for i in range(10):
-                store.set(w.leaf.ref, f"{200 + i}[mm]")
-                kept.append(store.snapshot())
-        out["extra_snapshot_bytes"] = alloc.retained / 10
-        out["extra_snapshot_bytes_per_param"] = alloc.retained / 10 / n
-        del kept, store
+        # Snapshots kept alive after successive small changes, flattens included.
+        per_snapshot = kept_snapshot_bytes(store, w.leaf.ref)
+        out["extra_snapshot_bytes"] = per_snapshot
+        out["extra_snapshot_bytes_per_param"] = per_snapshot / n
+        del store
         return out
 
     result["time"] = _planned(timings)

@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from cosmovars import Store
-from tests.performance.measure import traced
+from tests.performance.measure import kept_snapshot_bytes, traced
 from tests.performance.workloads import WORKLOADS, Workload
 
 pytestmark = [pytest.mark.perf, pytest.mark.milestone("M1")]
@@ -29,7 +29,9 @@ CHANGE_PER_AFFECTED_S = 0.25e-3
 READ_S = 20e-6
 #: Provisional memory budgets (docs/tradeoffs.md).
 RETAINED_BYTES_PER_PARAM = 8 * 1024
-EXTRA_SNAPSHOT_BYTES_PER_PARAM = 64
+#: Memory each kept snapshot adds, amortised and divided by the store size. A full copy
+#: of the values costs ~100 B per parameter, so this catches snapshots that stop sharing.
+SNAPSHOT_BYTES_PER_PARAM = 64
 
 
 @pytest.fixture(scope="module")
@@ -106,11 +108,6 @@ def test_retained_memory_per_parameter(workload: Workload) -> None:
 
 
 def test_snapshots_after_small_changes_are_cheap(workload: Workload) -> None:
-    store = built(workload)
-    kept = [store.snapshot()]
-    with traced() as alloc:
-        for i in range(10):
-            store.set(workload.leaf.ref, f"{i}[mm]")
-            kept.append(store.snapshot())
-    per_snapshot = alloc.retained / 10
-    assert per_snapshot / len(workload.params) < EXTRA_SNAPSHOT_BYTES_PER_PARAM
+    """Memory kept per snapshot, amortised over several flattens (see ``kept_snapshots``)."""
+    per_snapshot = kept_snapshot_bytes(built(workload), workload.leaf.ref)
+    assert per_snapshot / len(workload.params) < SNAPSHOT_BYTES_PER_PARAM

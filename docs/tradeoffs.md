@@ -45,7 +45,7 @@ Escenario en el límite de diseño: 20 tablas de 150 parámetros en 4 namespaces
 | Cambiar el literal con más dependientes | < 5 ms + 0,25 ms por parámetro afectado | REQ-NFR-006/007 |
 | Lectura por referencia textual | < 20 µs | REQ-NFR-008 |
 | Memoria retenida por el store evaluado | < 8 KiB por parámetro | Provisional |
-| Memoria extra por snapshot retenido tras un cambio pequeño | < 64 B por parámetro | Provisional (ADR-0006: copia y sustitución) |
+| Memoria extra por snapshot retenido tras un cambio pequeño, promediada sobre 100 cambios (incluye los aplanados cada 32 capas) | < 64 B por parámetro (una copia completa son ~100 B) | Provisional (ADR-0006: capas sobre el snapshot anterior) |
 
 El import en frío lo dominan los módulos de la stdlib (`dataclasses`, `typing`, `pathlib`…), cuyo coste depende mucho de la máquina: solo `import dataclasses` cuesta ~37 ms en Linux y ~160 ms en un Windows lento. Por eso el presupuesto en frío se mide solo en Linux (plataforma de referencia: CI y Docker) y en todas se presupuestan el código propio y el número de módulos de la stdlib (2026-11-07, Python 3.12: frío 75 ms en Linux y 210 ms en Windows; propio 35 y 78 ms; 30 y 28 módulos). En Linux con 3.13 y 3.14: frío 60 y 64 ms, propio 29 y 31 ms, 32 y 33 módulos de la stdlib. La máquina de desarrollo es algo antigua: en un equipo actual las cifras deberían ser mejores.
 
