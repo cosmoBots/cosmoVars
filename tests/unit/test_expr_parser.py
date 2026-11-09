@@ -25,6 +25,13 @@ def test_unit_literal_has_single_syntax() -> None:
     assert [r.text for r in parse("5 * mm").references] == ["mm"]  # a parameter named mm
 
 
+@pytest.mark.req("REQ-EXP-004")
+def test_unit_literal_has_a_single_form_for_inverses() -> None:
+    parse("5[1/s]")
+    with pytest.raises(ExpressionNotAllowedError):
+        parse("5[s**-1]")
+
+
 @pytest.mark.req("REQ-EXP-005")
 def test_conditional_expression_is_not_allowed() -> None:
     with pytest.raises(ExpressionNotAllowedError):

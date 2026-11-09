@@ -1,0 +1,36 @@
+# Examples
+
+Jupyter notebooks with typical engineering cases. Each one spreads its parameters over
+several tables, as a real project would, and shows what happens when something changes.
+
+| Notebook | What it shows |
+|---|---|
+| [01 · Getting started](01-getting-started.ipynb) | Tables, parameters and units; references between tables; recalculation and snapshots; errors as values; `update`/`transaction`, renaming and locking; default units; astropy |
+| [02 · Mechanics and structures](02-mechanics-and-structures.ipynb) | Support beam: material, section, loads and analysis with bounds (deflection, safety factor); changing the material and the section; tolerance stack-up in an assembly |
+| [03 · Mechatronics](03-mechatronics.ipynb) | Linear axis with motor, gearbox, ball screw and encoder: rpm, mm/rev and the automatic 2π; required against rated torque; angle mistakes; several axes with namespaces |
+| [04 · Optical systems](04-optical-systems.ipynb) | Inspection camera: magnification, field and resolution against requirements; choosing the sensor; diffraction and depth of field; exposure; tolerance and uncertainty |
+
+`show.py` is a display helper for the notebooks (a readable table of parameters), not
+part of cosmovars.
+
+## Opening them
+
+From the repository root, with the development environment (`uv sync --all-extras`):
+
+```bash
+uv run --with jupyterlab jupyter lab examples
+```
+
+Jupyter is not a project dependency: `--with` adds it for that run only. VS Code also
+opens the `.ipynb` files directly with the `.venv` interpreter. The astropy example in
+the first notebook needs the `astropy` extra (included in `--all-extras`).
+
+## Maintenance
+
+`tests/examples/test_notebooks.py` runs every notebook in the default test suite,
+without Jupyter, so an API change that breaks them fails the tests. After editing a
+notebook, or when results change, refresh the stored outputs with:
+
+```bash
+uv run python -m tests.examples.notebooks
+```

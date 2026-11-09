@@ -17,7 +17,7 @@ from cosmovars._features import require
 pytestmark = pytest.mark.milestone("M0")
 
 #: Top-level modules of every optional dependency (incl. dev-only ones for the service).
-OPTIONAL_MODULES = ("openpyxl", "yaml", "starlette", "uvicorn", "httpx")
+OPTIONAL_MODULES = ("openpyxl", "yaml", "starlette", "uvicorn", "httpx", "astropy", "numpy")
 
 IMPORT_WITHOUT_EXTRAS = textwrap.dedent(
     f"""

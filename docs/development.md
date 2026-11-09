@@ -47,6 +47,6 @@ Los hooks locales (ruff, mypy) se ejecutan con `uv run`, así que `uv` debe esta
 3. Docs actualizadas (requisitos, ADR, CHANGELOG) si aplica.
 
 ## Release
-1. Actualizar `CHANGELOG.md` y versión (`pyproject.toml`). Si cambia algún valor de la suite golden, subir la versión de semántica y documentarlo.
+1. Actualizar `CHANGELOG.md` y versión (`src/cosmovars/_version.py`, única fuente; hatch la lee al construir). Si cambia algún valor de la suite golden, subir la versión de semántica y documentarlo.
 2. Commit `chore(release): vX.Y.Z`, tag `vX.Y.Z`.
 3. `uv build`; publicación en PyPI cuando proceda.

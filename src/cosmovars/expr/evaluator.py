@@ -1,18 +1,384 @@
-"""AST interpreter for validated expressions (ADR-0003)."""
+"""AST interpreter for validated expressions (ADR-0003).
+
+Values are plain ``int``/``float``/``bool``/``str`` or quantities of the unit system.
+Nothing here uses ``eval``/``compile``. Failures raise :class:`~cosmovars.errors.CosmovarsError`
+subclasses (arithmetic and type errors are wrapped), so a caller can store them as values.
+"""
 
 from __future__ import annotations
 
+import ast
+import math
+import operator
 from collections.abc import Callable
 from typing import Any
 
-from cosmovars._planned import planned
-from cosmovars.expr.parser import Expression
+from cosmovars._names import MATH_CONSTANTS
+from cosmovars.errors import EvaluationError, ExpressionTooComplexError, UnitError
+from cosmovars.expr.parser import MAX_EXPONENT, MAX_STRING_LENGTH, Expression
 from cosmovars.units.base import UnitSystem
 
 #: Callback used to read the value of a referenced parameter, as written in the expression.
 Resolver = Callable[[str], Any]
 
+_MATH = {"pi": math.pi, "e": math.e, "tau": math.tau}
+assert set(_MATH) == MATH_CONSTANTS
 
-def evaluate(expression: Expression, resolve: Resolver, units: UnitSystem) -> Any:
+_BINARY: dict[type[ast.operator], Callable[[Any, Any], Any]] = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+}
+_COMPARE: dict[type[ast.cmpop], Callable[[Any, Any], Any]] = {
+    ast.Eq: operator.eq,
+    ast.NotEq: operator.ne,
+    ast.Lt: operator.lt,
+    ast.LtE: operator.le,
+    ast.Gt: operator.gt,
+    ast.GtE: operator.ge,
+}
+
+
+_DISPATCH: dict[type[ast.AST], str] = {
+    ast.Constant: "_constant",
+    ast.Name: "_name",
+    ast.Attribute: "_attribute",
+    ast.Subscript: "_subscript",
+    ast.UnaryOp: "_unary",
+    ast.BoolOp: "_bool_op",
+    ast.BinOp: "_binary",
+    ast.Compare: "_compare",
+    ast.Call: "_call",
+}
+
+
+def evaluate(
+    expression: Expression,
+    resolve: Resolver,
+    units: UnitSystem,
+) -> Any:
     """Evaluate ``expression``; references are looked up through ``resolve``."""
-    planned("M1", "Expression evaluator")
+    try:
+        return _Evaluator(resolve, units).visit(expression.tree.body)
+    except ArithmeticError as error:  # division by zero, overflow
+        raise EvaluationError(f"{type(error).__name__}: {error}") from error
+
+
+def _is_quantity(value: Any) -> bool:
+    return hasattr(value, "magnitude") and hasattr(value, "unit")
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+class _Evaluator:
+    def __init__(self, resolve: Resolver, units: UnitSystem) -> None:
+        self.resolve = resolve
+        self.units = units
+        self.functions = _Functions(units)
+
+    # --- dispatch --------------------------------------------------------------------
+    def visit(self, node: ast.expr) -> Any:
+        name = _DISPATCH.get(type(node))
+        if name is None:  # the parser whitelist makes this unreachable
+            raise EvaluationError(f"cannot evaluate {type(node).__name__}")
+        result: Any = getattr(self, name)(node)
+        return result
+
+    def _constant(self, node: ast.Constant) -> Any:
+        return node.value
+
+    def _name(self, node: ast.Name) -> Any:
+        if node.id in _MATH:
+            return _MATH[node.id]
+        return self.resolve(node.id)
+
+    def _attribute(self, node: ast.Attribute) -> Any:
+        parts: list[str] = []
+        current: ast.expr = node
+        while isinstance(current, ast.Attribute):
+            parts.append(current.attr)
+            current = current.value
+        assert isinstance(current, ast.Name)
+        parts.append(current.id)
+        return self.resolve(".".join(reversed(parts)))
+
+    def _subscript(self, node: ast.Subscript) -> Any:
+        assert isinstance(node.value, ast.Constant)
+        unit_text: str = node.unit_text  # type: ignore[attr-defined]
+        return self.units.quantity(float(node.value.value), unit_text)  # type: ignore[arg-type]
+
+    # --- operators -------------------------------------------------------------------
+    def _unary(self, node: ast.UnaryOp) -> Any:
+        operand = self.visit(node.operand)
+        if isinstance(node.op, ast.Not):
+            return not self._boolean(operand, "not")
+        if not (_is_number(operand) or _is_quantity(operand)):
+            raise EvaluationError(f"unary {_symbol(node.op)} needs a number, got {_kind(operand)}")
+        return -operand if isinstance(node.op, ast.USub) else operand
+
+    def _bool_op(self, node: ast.BoolOp) -> Any:
+        is_and = isinstance(node.op, ast.And)
+        for value in node.values:
+            result = self._boolean(self.visit(value), "and" if is_and else "or")
+            if result != is_and:  # False short-circuits `and`, True short-circuits `or`
+                return result
+        return is_and
+
+    def _binary(self, node: ast.BinOp) -> Any:
+        left, right = self.visit(node.left), self.visit(node.right)
+        if isinstance(node.op, ast.Pow):
+            return self._power(left, right)
+        if isinstance(node.op, ast.Add) and isinstance(left, str) and isinstance(right, str):
+            if len(left) + len(right) > MAX_STRING_LENGTH:
+                raise ExpressionTooComplexError(
+                    f"expression is too complex: string longer than {MAX_STRING_LENGTH}"
+                )
+            return left + right
+        for value in (left, right):
+            if not (_is_number(value) or _is_quantity(value)):
+                raise EvaluationError(
+                    f"'{_symbol(node.op)}' is not defined for {_kind(left)} and {_kind(right)}"
+                )
+        function = _BINARY[type(node.op)]
+        try:
+            return function(left, right)
+        except TypeError as error:
+            raise EvaluationError(
+                f"'{_symbol(node.op)}' is not defined for {_kind(left)} and {_kind(right)}"
+            ) from error
+
+    def _power(self, base: Any, exponent: Any) -> Any:
+        if _is_quantity(exponent):
+            exponent = self._plain(exponent, "exponent")
+        if not _is_number(exponent) or not (_is_number(base) or _is_quantity(base)):
+            raise EvaluationError(f"'**' is not defined for {_kind(base)} and {_kind(exponent)}")
+        if abs(exponent) > MAX_EXPONENT:
+            raise ExpressionTooComplexError(
+                f"expression is too complex: exponent {exponent} exceeds {MAX_EXPONENT}"
+            )
+        result = base**exponent
+        if isinstance(result, complex):
+            raise EvaluationError("the result is not a real number")
+        return result
+
+    def _compare(self, node: ast.Compare) -> Any:
+        left = self.visit(node.left)
+        for op, comparator in zip(node.ops, node.comparators, strict=True):
+            right = self.visit(comparator)
+            try:
+                outcome = _COMPARE[type(op)](left, right)
+            except TypeError as error:
+                raise EvaluationError(
+                    f"cannot compare {_kind(left)} with {_kind(right)}"
+                ) from error
+            if not outcome:
+                return False
+            left = right
+        return True
+
+    @staticmethod
+    def _boolean(value: Any, op: str) -> bool:
+        if not isinstance(value, bool):
+            raise EvaluationError(f"'{op}' needs boolean operands, got {_kind(value)}")
+        return value
+
+    # --- functions -------------------------------------------------------------------
+    def _call(self, node: ast.Call) -> Any:
+        assert isinstance(node.func, ast.Name)
+        name = node.func.id
+        args = [self.visit(arg) for arg in node.args]
+        return self.functions.call(name, args)
+
+    def _plain(self, value: Any, what: str) -> float:
+        """Magnitude of a dimensionless quantity (``what`` names it for errors)."""
+        if not self.units.is_dimensionless(value.unit):
+            raise UnitError(
+                f"{what} must be dimensionless, got {self.units.format_unit(value.unit)}"
+            )
+        return float(self.units.to(value, "1").magnitude)
+
+
+class _Functions:
+    """The built-in function whitelist (``cosmovars._names.ALLOWED_FUNCTIONS``)."""
+
+    def __init__(self, units: UnitSystem) -> None:
+        self.units = units
+
+    def call(self, name: str, args: list[Any]) -> Any:
+        handler: Callable[..., Any] = getattr(self, "f_" + name)
+        try:
+            return handler(*args)
+        except TypeError as error:
+            if "positional argument" in str(error) or "required" in str(error):
+                raise EvaluationError(f"{name}() called with {len(args)} argument(s)") from error
+            raise EvaluationError(f"{name}() is not defined for these arguments") from error
+        except ValueError as error:
+            raise EvaluationError(f"{name}(): {error}") from error
+
+    # --- helpers ---------------------------------------------------------------------
+    def _radians(self, value: Any) -> float:
+        """Angle in radians: quantities of any angular unit; plain values as radians."""
+        if _is_quantity(value):
+            if not self.units.is_dimensionless(value.unit):
+                raise UnitError(f"expected an angle, got {self.units.format_unit(value.unit)}")
+            target = "rad" if self.units.is_angle(value.unit) else "1"
+            return float(self.units.to(value, target).magnitude)
+        if not _is_number(value):
+            raise EvaluationError(f"expected a number or an angle, got {_kind(value)}")
+        return float(value)
+
+    def _scalar(self, value: Any) -> float:
+        """A dimensionless value as a float."""
+        if _is_quantity(value):
+            if not self.units.is_dimensionless(value.unit):
+                raise UnitError(
+                    f"expected a dimensionless value, got {self.units.format_unit(value.unit)}"
+                )
+            return float(self.units.to(value, "1").magnitude)
+        if not _is_number(value):
+            raise EvaluationError(f"expected a number, got {_kind(value)}")
+        return float(value)
+
+    def _angle(self, radians: float) -> Any:
+        return self.units.quantity(radians, "rad")
+
+    def _map(self, value: Any, function: Callable[[float], float | int]) -> Any:
+        """Apply ``function`` to the magnitude, keeping the unit."""
+        if _is_quantity(value):
+            return self.units.quantity(function(value.magnitude), value.unit)
+        if not _is_number(value):
+            raise EvaluationError(f"expected a number, got {_kind(value)}")
+        return function(value)
+
+    # --- trigonometry ----------------------------------------------------------------
+    def f_sin(self, x: Any) -> float:
+        return math.sin(self._radians(x))
+
+    def f_cos(self, x: Any) -> float:
+        return math.cos(self._radians(x))
+
+    def f_tan(self, x: Any) -> float:
+        return math.tan(self._radians(x))
+
+    def f_asin(self, x: Any) -> Any:
+        return self._angle(math.asin(self._scalar(x)))
+
+    def f_acos(self, x: Any) -> Any:
+        return self._angle(math.acos(self._scalar(x)))
+
+    def f_atan(self, x: Any) -> Any:
+        return self._angle(math.atan(self._scalar(x)))
+
+    def f_atan2(self, y: Any, x: Any) -> Any:
+        y_value, x_value = self._same_unit(y, x)
+        return self._angle(math.atan2(y_value, x_value))
+
+    def f_radians(self, x: Any) -> Any:
+        """Degrees to radians: a plain number is read as degrees."""
+        if _is_quantity(x):
+            return self._angle(self._radians(x))
+        return self._angle(math.radians(self._scalar(x)))
+
+    def f_degrees(self, x: Any) -> Any:
+        """Radians to degrees (angle quantities of any unit): a plain number is radians."""
+        return self.units.quantity(math.degrees(self._radians(x)), "deg")
+
+    # --- exponentials and roots ------------------------------------------------------
+    def f_sqrt(self, x: Any) -> Any:
+        if _is_quantity(x):
+            if x.magnitude < 0:
+                raise ValueError("math domain error")
+            return x**0.5
+        return math.sqrt(self._scalar(x))
+
+    def f_exp(self, x: Any) -> float:
+        try:
+            return math.exp(self._scalar(x))
+        except OverflowError as error:
+            raise EvaluationError("exp(): result too large") from error
+
+    def f_log(self, x: Any) -> float:
+        return math.log(self._scalar(x))
+
+    def f_log10(self, x: Any) -> float:
+        return math.log10(self._scalar(x))
+
+    def f_hypot(self, *args: Any) -> Any:
+        if not args:
+            raise TypeError("required positional argument")
+        values = self._same_unit(*args)
+        magnitude = math.hypot(*values)
+        first = args[0]
+        return self.units.quantity(magnitude, first.unit) if _is_quantity(first) else magnitude
+
+    # --- rounding and comparison -----------------------------------------------------
+    def f_abs(self, x: Any) -> Any:
+        return self._map(x, abs)
+
+    def f_floor(self, x: Any) -> Any:
+        return self._map(x, math.floor)
+
+    def f_ceil(self, x: Any) -> Any:
+        return self._map(x, math.ceil)
+
+    def f_round(self, x: Any, digits: Any = None) -> Any:
+        if digits is None:
+            return self._map(x, round)
+        if isinstance(digits, bool) or not isinstance(digits, int):
+            raise EvaluationError("round() digits must be an integer")
+        return self._map(x, lambda v: round(v, digits))
+
+    def f_min(self, *args: Any) -> Any:
+        return self._extreme(args, min)
+
+    def f_max(self, *args: Any) -> Any:
+        return self._extreme(args, max)
+
+    def _extreme(self, args: tuple[Any, ...], pick: Callable[..., Any]) -> Any:
+        if not args:
+            raise TypeError("required positional argument")
+        self._same_unit(*args)  # checks the kinds and the dimensions
+        try:
+            return pick(args)
+        except TypeError as error:
+            raise EvaluationError("cannot compare these values") from error
+
+    def _same_unit(self, *args: Any) -> list[float]:
+        """Magnitudes of ``args`` expressed in the unit of the first one."""
+        first = args[0]
+        if _is_quantity(first):
+            return [
+                float(self.units.to(self._as_quantity(a, first), first.unit).magnitude)
+                for a in args
+            ]
+        for value in args:
+            if _is_quantity(value):
+                raise UnitError("cannot mix quantities and plain numbers")
+            if not _is_number(value):
+                raise EvaluationError(f"expected a number, got {_kind(value)}")
+        return [float(a) for a in args]
+
+    def _as_quantity(self, value: Any, like: Any) -> Any:
+        if _is_quantity(value):
+            return value
+        raise UnitError(f"cannot mix a plain number with {self.units.format_unit(like.unit)}")
+
+
+def _symbol(op: ast.AST) -> str:
+    return {
+        ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/", ast.FloorDiv: "//",
+        ast.Mod: "%", ast.Pow: "**", ast.UAdd: "+", ast.USub: "-", ast.Not: "not",
+    }.get(type(op), type(op).__name__)  # fmt: skip
+
+
+def _kind(value: Any) -> str:
+    if _is_quantity(value):
+        return "a quantity"
+    return {bool: "a boolean", str: "text", int: "a number", float: "a number"}.get(
+        type(value), type(value).__name__
+    )

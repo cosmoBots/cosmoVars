@@ -10,8 +10,9 @@ repos:
       - id: check-toml
       - id: check-json
       - id: check-merge-conflict
-      - id: mixed-line-ending
-        args: [--fix=lf]
+      # Line endings: no hook. `.gitattributes` (`* text=auto eol=lf`) normalises every
+      # text file to LF when it is added, mixed or not, so a fixing hook only aborted
+      # commits that git would have stored correctly anyway.
 
   - repo: https://github.com/compilerla/conventional-pre-commit
     rev: v4.0.0

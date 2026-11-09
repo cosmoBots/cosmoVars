@@ -5,11 +5,12 @@ from __future__ import annotations
 import enum
 import functools
 import re
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from cosmovars._planned import planned
+from cosmovars._names import CONSTANTS_TABLE, RESERVED_NAMES
+from cosmovars.errors import ModelError
 
 #: Identifier syntax for parameters, tables and namespaces (REQ-PAR-001). Names in
 #: :data:`cosmovars._names.RESERVED_NAMES` are refused as well (ADR-0003).
@@ -67,6 +68,14 @@ class Ref:
     namespace: str | None
     table: str
     name: str
+    _hash: int = field(init=False, repr=False, compare=False, default=0)
+
+    def __post_init__(self) -> None:
+        # Refs are dictionary keys everywhere: hash them once.
+        object.__setattr__(self, "_hash", hash((self.namespace, self.table, self.name)))
+
+    def __hash__(self) -> int:
+        return self._hash
 
     def _key(self) -> tuple[bool, str, str, str]:
         return (self.namespace is not None, self.namespace or "", self.table, self.name)
@@ -79,13 +88,44 @@ class Ref:
     @classmethod
     def parse(cls, text: str) -> Ref:
         """Parse an absolute reference (``table.name`` or ``namespace.table.name``)."""
-        planned("M1", "Ref.parse")
+        return _parse_ref(text)
 
     def __str__(self) -> str:
         parts = (
             [self.namespace, self.table, self.name] if self.namespace else [self.table, self.name]
         )
         return ".".join(parts)
+
+
+@functools.lru_cache(maxsize=65536)
+def _parse_ref(text: str) -> Ref:
+    parts = text.split(".")
+    if len(parts) not in (2, 3) or not all(IDENTIFIER.fullmatch(part) for part in parts):
+        raise ModelError(f"invalid reference {text!r}: expected table.name or namespace.table.name")
+    return Ref(parts[0] if len(parts) == 3 else None, parts[-2], parts[-1])
+
+
+def resolve_reference(text: str, origin: Ref, tables: Container[tuple[str | None, str]]) -> Ref:
+    """Resolve a reference as written in an expression of ``origin`` (ADR-0010).
+
+    ``name`` is in the same table; ``table.name`` looks first for the table in the
+    namespace of ``origin`` and then in the root, deciding by the table's existence;
+    ``namespace.table.name`` is absolute.
+    """
+    parts = text.split(".")
+    if len(parts) == 1:
+        return Ref(origin.namespace, origin.table, parts[0])
+    if len(parts) == 2:
+        table, name = parts
+        if origin.namespace is not None and (origin.namespace, table) in tables:
+            return Ref(origin.namespace, table, name)
+        return Ref(None, table, name)
+    return Ref(parts[0], parts[1], parts[2])
+
+
+def is_constant(ref: Ref) -> bool:
+    """True for ``const.<name>``, the physical constants table (ADR-0003)."""
+    return ref.namespace is None and ref.table == CONSTANTS_TABLE
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,6 +213,13 @@ class Table:
     parameters: Mapping[str, Parameter] = field(default_factory=dict)
 
 
+def _check_name(name: str, what: str) -> None:
+    if not IDENTIFIER.fullmatch(name):
+        raise ModelError(f"invalid {what} name {name!r}: use letters, digits and '_'")
+    if name in RESERVED_NAMES:
+        raise ModelError(f"{what} name {name!r} is reserved by the expression language")
+
+
 def validate_parameter(param: Parameter) -> None:
     """Check the context-free rules (ADR-0002), raising :class:`ModelError`.
 
@@ -180,9 +227,26 @@ def validate_parameter(param: Parameter) -> None:
     bounds only on numeric types. Expression syntax and units depend on the store's
     unit system and are checked by ``ParameterSpace.set`` (REQ-PAR-001..004).
     """
-    planned("M1", "Parameter validation")
+    _check_name(param.name, "parameter")
+    if not isinstance(param.expression, str):
+        raise ModelError(f"the expression of {param.name!r} must be text")
+    if param.type in (ParamType.STR, ParamType.BOOL):
+        extras = {
+            "unit": param.unit,
+            "tolerance": param.tolerance,
+            "uncertainty": param.uncertainty,
+            "min": param.min,
+            "max": param.max,
+        }
+        for field_name, value in extras.items():
+            if value is not None:
+                raise ModelError(
+                    f"{param.name!r} is {param.type.value}: {field_name} is for numeric parameters"
+                )
 
 
 def validate_table_name(name: str, *, namespace: str | None = None) -> None:
     """Check a table or namespace name: identifier, not reserved (``const`` included)."""
-    planned("M1", "Table name validation")
+    _check_name(name, "table")
+    if namespace is not None:
+        _check_name(namespace, "namespace")

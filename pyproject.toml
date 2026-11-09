@@ -1,6 +1,6 @@
 [project]
 name = "cosmovars"
-version = "0.0.1"
+dynamic = ["version"]  # from src/cosmovars/_version.py ([tool.hatch.version])
 description = "Named parameters with units and math expressions, in tables, with dependency tracking, sessions, variants and history."
 readme = "README.md"
 license = "MIT"
@@ -25,8 +25,9 @@ dependencies = []
 [project.optional-dependencies]
 xlsx = ["openpyxl>=3.1"]
 yaml = ["PyYAML>=6.0"]
+astropy = ["astropy>=7.0"]
 service = ["starlette>=0.37", "uvicorn>=0.30"]
-all = ["cosmovars[xlsx,yaml,service]"]
+all = ["cosmovars[xlsx,yaml,astropy,service]"]
 
 [project.scripts]
 cosmovars = "cosmovars.cli:main"
@@ -36,6 +37,7 @@ dev = [
     "pytest>=8.3",
     "hypothesis>=6.100",
     "httpx>=0.27",        # starlette TestClient (service tests)
+    "astropy>=7.0",       # oracle of the unit tests (ADR-0004)
     "ruff>=0.8",
     "mypy>=1.13",
     "pre-commit>=4.0",
@@ -45,6 +47,9 @@ dev = [
 requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
 
+[tool.hatch.version]
+path = "src/cosmovars/_version.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/cosmovars"]
 
@@ -52,13 +57,14 @@ packages = ["src/cosmovars"]
 [tool.cosmovars]
 # Milestone currently being worked on. Tests marked with a later milestone are
 # expected to fail (strict xfail) until their milestone is reached. See docs/testing.md.
-current-milestone = "M0"
+current-milestone = "M1"
 # Third-party packages the core may import at module level (ADR-0001). Adding one
 # requires an ADR. Empty on purpose.
 core-allowed-deps = []
 # Modules that implement optional features. They may import their extra's dependency,
 # but only lazily (inside functions) through cosmovars._features.require (ADR-0014).
 optional-modules = [
+    "cosmovars.units.astropy_edge",
     "cosmovars.io.xlsx_io",
     "cosmovars.io.yaml_io",
     "cosmovars.service.app",
@@ -75,6 +81,7 @@ markers = [
     "req(*ids): requirement IDs from docs/requirements.md covered by the test",
     "milestone(name): roadmap milestone (M0..M6) that makes the test pass",
     "perf: performance budget tests (run with -m perf)",
+    "timing: perf budget measured in wall-clock time; machine-dependent, not run in CI",
 ]
 
 [tool.ruff]
@@ -98,5 +105,5 @@ strict = true
 warn_unreachable = true
 
 [[tool.mypy.overrides]]
-module = ["openpyxl.*", "yaml.*", "starlette.*", "uvicorn.*"]
+module = ["openpyxl.*", "yaml.*", "starlette.*", "uvicorn.*", "astropy.*"]
 ignore_missing_imports = true

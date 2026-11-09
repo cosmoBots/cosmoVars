@@ -11,9 +11,9 @@
 
 **Salida**: CI verde, tests de M1+ en xfail, ADRs revisados.
 
-## M1 — Núcleo en memoria
+## M1 — Núcleo en memoria (completado 2026-11-09)
 - ~~Spike de unidades~~: hecho (2026-11-04), ADR-0004 aceptado (motor propio). Implementarlo según las consecuencias del ADR.
-- ADR de **unidades por defecto** (alcance store/namespace/tabla, ligado al concepto de proyecto; estudio de unidades §9.3).
+- ~~ADR de unidades por defecto~~: ADR-0018 aceptado (2026-11-08): ámbito store, completado al guardar (REQ-UNI-010). Implementarlo.
 - Modelo: `Parameter`, `Table`, `Store` en memoria, validación.
 - Escrituras directas sin sesión (una revisión cada una) y agrupadas con `update()`/`transaction()`; el head avanza como contador entero (ADR-0007, ADR-0008).
 - Lenguaje de expresiones seguro (parser, whitelist, límites, extracción de referencias, evaluador).
@@ -23,7 +23,7 @@
 - Tolerancia, incertidumbre y límites como campos-expresión, avisos en el valor resuelto (ADR-0017).
 - Presupuestos de rendimiento (REQ-NFR-006/007).
 
-**Salida**: se puede definir una tabla en Python, evaluarla y leer valores con unidades.
+**Salida**: se puede definir una tabla en Python, evaluarla y leer valores con unidades. Presupuestos de rendimiento firmes y medidos en [tradeoffs](tradeoffs.md).
 
 ## M2 — Persistencia, import/export y CLI
 - Backend `jsonfile` (formato canónico) y `sqlite`.
@@ -32,6 +32,7 @@
 - Fixtures `.ods` guardados con LibreOffice.
 - CLI: `cosmovars check <file>`, `cosmovars eval <file> [ref]`, `cosmovars set <file> <ref> <expr>`, `cosmovars export --format csv --mode values`.
 - Búsqueda/filtrado de parámetros.
+- Unidades resultantes legibles cuando el parámetro no declara unidad: la simplificación fusiona términos de la misma dimensión (`rpm*min` → `rev`), porque la exportación y la CLI las muestran.
 
 ## M3 — Sesiones y concurrencia
 - Overlay copy-on-write; sesiones opcionales con diff, discard, commit optimista determinista (`on_conflict=fail|ours|theirs`), rebase automático, informe de commit.

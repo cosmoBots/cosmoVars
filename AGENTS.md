@@ -7,7 +7,8 @@ Este fichero sigue la convención `AGENTS.md`, que leen varios asistentes de IA.
 **Para orientarte**: [`docs/roadmap.md`](docs/roadmap.md) (hito actual y qué falta), [`docs/adr/README.md`](docs/adr/README.md) (decisiones y su estado) y [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Idioma
-- Documentación de diseño (`docs/`, ADRs, requisitos): **español**.
+- Documentación de diseño (`docs/`, ADRs, requisitos) y esta guía: **español**.
+- Lo que consulta un usuario potencial: **inglés** (`README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `examples/`, incluidos los nombres de tablas y parámetros de los ejemplos). Acordado el 2026-11-09.
 - Código, docstrings, identificadores, mensajes de error y commits: **inglés**.
 
 ## Cómo se toman las decisiones
@@ -31,6 +32,7 @@ Este fichero sigue la convención `AGENTS.md`, que leen varios asistentes de IA.
 - **Capas**: un módulo solo importa capas estrictamente inferiores o su propio paquete. Tabla en `docs/architecture.md` §2 y en `tests/architecture/test_layering.py` (`LAYERS`): mantener ambas sincronizadas al añadir módulos.
 - **Funcionalidad pendiente**: los stubs llaman a `planned("Mx", "qué")` (lanza `NotImplementedError`). No dejes `pass` ni `...` en API pública.
 - **Dependencias opcionales**: nunca se importan estáticamente; se cargan con `cosmovars._features.require(módulo, extra=…)`, que lanza `FeatureNotInstalledError`. `import cosmovars` no debe cargar ninguna.
+- **Alias de importación** en documentación y ejemplos: `import cosmovars as cvars` (no `cv`, que se usa para OpenCV). Acordado el 2026-11-09.
 - **Nombres**: excepciones terminan en `Error`, avisos en `Warning`, bajo `CosmovarsError`/`CosmovarsWarning` (ADR-0002). Referencias cualificadas (`tabla.param`, `ns.tabla.param`) en toda la API; relativas solo dentro de un `TableView` y en expresiones.
 - **Errores de evaluación como valores** (`ResolvedValue.error`), avisos (`Notice`) en `ResolvedValue.notices`; solo los accesos de conveniencia (`value()`) lanzan.
 - Expresiones: unidades solo con corchetes (`5[mm]`), nunca `eval`/`compile` (ADR-0003). Hojas de cálculo nunca con fórmulas nativas (ADR-0009).
@@ -51,6 +53,7 @@ uv run pytest -m perf         # presupuestos de rendimiento
 ```
 - Si `uv` no está en el `PATH` (Git Bash en Windows): `export PATH="$HOME/.local/bin:$PATH"`. Los hooks de pre-commit también lo necesitan.
 - Se usa Python 3.12+ gestionado por uv; el Python del sistema se ignora.
+- Finales de línea: siempre LF (`.gitattributes`, `.editorconfig`); git normaliza al añadir. En Windows, un script Python que escribe ficheros debe pasar `newline="\n"` (`Path.write_text(texto, encoding="utf-8", newline="\n")`): el modo texto escribe CRLF.
 
 ## Git
 - Conventional Commits (`feat(io): …`, `docs(adr): …`), validados por hook. Ramas cortas `feat/`, `fix/`, `docs/`, `chore/`, `refactor/`, `test/`, `spike/`, y cambios por PR (`CONTRIBUTING.md`).

@@ -8,6 +8,8 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 ## [Unreleased]
 
 ### Added
+- Example notebooks in `examples/`: getting started, mechanics and structures, mechatronics, and optical systems, each with several related tables; `tests/examples` runs them in the default suite without Jupyter and refreshes their stored outputs.
+- `README.md` in English, like the rest of the user-facing documentation (the design documentation stays in Spanish).
 - Design documentation: spec analysis, requirements catalogue, glossary, architecture, ADRs 0001–0017, roadmap, trade-offs, testing strategy, and development workflow.
 - Project skeleton: packaging (`uv`, hatchling), lint/format (ruff), type checking (mypy), tests (pytest + hypothesis), pre-commit hooks, GitHub Actions CI, Docker service stub.
 - Public API outline of the core (model, units port, expressions, graph, engine, overlays, store, backends, io, CLI, service) with milestone-gated tests traceable to requirement IDs.
@@ -21,9 +23,18 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - `FormatNotSupportedError` and `SemanticsUnavailableWarning`.
 - `current_semantics()`, read at call time, as the semantics new stores are pinned to.
 - Named evaluation limits `MAX_EXPONENT` and `MAX_STRING_LENGTH`; arithmetic and comparison declared on the `Quantity` protocol.
+- Performance: Linux environment for budgets and profiling for any supported Python (`PYTHON_VERSION=3.14 docker compose run --rm perf`), results kept per platform and Python version, and a CI `perf` job over 3.12–3.14 that uploads the report; import footprint split into cosmovars' own cost (budgeted everywhere), stdlib modules pulled in, and cold import (budgeted on Linux only).
+- Performance: deterministic dense workloads (many tables, cross references, a hub, tolerances), budgets for a 3020-parameter store and for the `import cosmovars` footprint, and a stdlib-only profiling report (`python -m tests.performance.report`: time, `tracemalloc`, RSS, import cost, `cProfile`, saved baselines and comparisons).
 - Spreadsheet columns `tol_upper`, `tol_lower`, `uncertainty`, `min`, `max` and informative `notices`.
+- Native unit engine (stdlib only, ADR-0004): SI base dimensions plus angle as an eighth one, CODATA 2022 constants, offset temperatures with `delta_degC`, `u` as the micro prefix, and minimal simplification of results.
+- Angle rule (ADR-0004, REQ-UNI-009): angles are checked only where the rest of the dimension is a pure power of time, so `1[rpm] + 1[Hz]` or `1[rad] + 1` raise `UnitError` with a hint (`* 1[rev]`, `* 1[rad]`, `/ 1[rev]`), while `omega * r` gives a speed.
+- `astropy` extra: `to_astropy()` converts a value and its unit to an `astropy` quantity at the edge.
+- Expression parser and evaluator (ADR-0003): arithmetic, comparisons, conditionals, built-in functions and constants over `Quantity` values, with the named evaluation limits.
+- Model, dependency graph, engine and in-memory `Store`: direct writes, `update()` and `transaction()`, tables and `TableView`s, `rename()`/`rename_table()`, locks and the `strict` policy, and the `value()`, `unit()` and `quantity()` accessors.
+- Default units per store (ADR-0018, REQ-UNI-010): `Store(default_units=…)`, `default_units()`/`set_default_units()` (versioned), presets `SI_DEFAULTS` and `ENGINEERING_DEFAULTS`; on save, bare literals added to, subtracted from or compared with a quantity take the default unit of its dimension, and literal arguments of `sin`/`cos`/`tan` the default angle unit.
 
 ### Changed
+- The package version lives only in `src/cosmovars/_version.py` (read by hatch at build time) instead of being read from the distribution metadata at import: `import cosmovars` no longer loads `importlib.metadata` (~60 % faster import, less than half the modules).
 - Exceptions renamed with an `Error` suffix and warnings with `Warning` (`UnresolvedReferenceError`, `HeadMovedError`, `FeatureNotInstalledError`, `ReferenceRetargetedWarning`…).
 - Table operations take qualified names (`"ligero.chasis"`) instead of a `namespace=` argument.
 - `ValueWarning`, `WarningCode` and `ResolvedValue.warnings` renamed to `Notice`, `NoticeCode` and `ResolvedValue.notices`.
@@ -33,6 +44,17 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - `Variant.promote(message, *, on_conflict, strict, author)` mirrors `Session.commit`; `Store.update_mount` and `Store.adopt_semantics` return a `CommitReport`; `Store.open` accepts `units=`.
 - `UpstreamError.cause` holds the `Ref` of the parameter in error.
 - mypy checks `tests/` too; CI syncs with `--locked`; the Docker image installs from `uv.lock` with uv.
+- The `pint` backend, its extra and `BACKENDS` are gone: the native engine is the only unit system.
+- Custom units are out of v1: `define()` left the `UnitSystem` port (REQ-UNI-008 moved to future work).
+- A bare literal for a parameter with a declared unit takes that unit (REQ-PAR-008), in tolerance, uncertainty and bound fields too.
+- Angle and frequency notices replaced by errors: mixing angles with plain numbers or turns with hertz now raises `UnitError`, and a plain number for a declared angular unit is refused (the unit must be written).
+- Negative exponents in unit brackets are written as fractions (`5[1/s]`, not `5[s**-1]`).
+- The `mixed-line-ending` pre-commit hook was removed; `.gitattributes` normalises line endings to LF on add.
+- The import-footprint probe compiles the package bytecode first, so `PYTHONDONTWRITEBYTECODE` no longer inflates the figures.
+- Performance budgets are firm; the dense store build budget is 1 ms per parameter. Time budgets carry a `timing` marker and are checked with Docker; the CI `perf` job runs only the deterministic ones (stdlib modules, `tracemalloc` memory) and gates the merge.
 
 ### Fixed
 - Sorting `Ref`s with and without namespace no longer raises `TypeError` (root first).
+- `==` and `!=` between incompatible units raise `UnitError`, as `<` does, instead of returning `False` (REQ-UNI-002); text and booleans still compare unequal.
+- Unit error messages name the dimensionless unit as `1` instead of leaving it empty.
+- Notice messages name the bound that is crossed and show values with their unit and six significant digits (`15.5203 mm is above the maximum 8 mm`, not `15.520314327495198 is outside [None, 8.0]`).

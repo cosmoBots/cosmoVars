@@ -2,9 +2,9 @@
 
 Library entry point. Typical use (from M1 on)::
 
-    import cosmovars as cv
+    import cosmovars as cvars
 
-    store = cv.Store()
+    store = cvars.Store()
     geom = store.create_table("geom")  # TableView: names relative to the table
     geom.set("width", "120[mm]", unit="mm")
     geom.set("area", "width * 80[mm]", unit="mm**2")

@@ -155,6 +155,29 @@ def test_uncertainty_lower_than_inputs(geom: Store, declared: str, warned: bool)
 
 
 @pytest.mark.req("REQ-PAR-013")
+def test_notice_messages_are_readable(geom: Store) -> None:
+    geom.set("geom.a", "15.52031432[mm]", unit="mm", max="8[mm]")
+    geom.set("geom.b", "3", min="5")
+    geom.set("geom.c", "55[mm]", unit="mm", tolerance=("0", "-0.8[mm]"), min="54.4[mm]")
+    geom.set("geom.d", "10[mm]", unit="mm", tolerance="0.1[mm]", uncertainty="0.1[mm]")
+    geom.set("geom.g", "10[mm]", unit="mm", tolerance="0.1[mm]", uncertainty="0.1[mm]")
+    geom.set("geom.f", "d + g", unit="mm", tolerance="0.1[mm]", uncertainty="0.1[mm]")
+
+    def messages(ref: str) -> list[str]:
+        return [n.message for n in geom.snapshot()[ref].notices]
+
+    assert messages("geom.a") == ["15.5203 mm is above the maximum 8 mm"]
+    assert messages("geom.b") == ["3 is below the minimum 5"]
+    assert messages("geom.c") == [
+        "55 mm can reach 54.2 mm within its tolerance, below the minimum 54.4 mm"
+    ]
+    assert messages("geom.f") == [
+        "the tolerance range 0.2 mm is narrower than the 0.4 mm its inputs give in the worst case",
+        "the uncertainty 0.1 mm is lower than the 0.141421 mm propagated from its inputs",
+    ]
+
+
+@pytest.mark.req("REQ-PAR-013")
 def test_no_warning_without_declared_tolerance(geom: Store) -> None:
     geom.set("geom.a", "10[mm]", unit="mm", tolerance="0.1[mm]")
     geom.set("geom.c", "a * 2", unit="mm")

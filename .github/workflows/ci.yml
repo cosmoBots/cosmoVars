@@ -43,11 +43,19 @@ jobs:
       - run: uv run pytest
 
   perf:
-    # Informative: performance budgets (docs/tradeoffs.md). Not a merge gate.
+    # Deterministic performance budgets (docs/tradeoffs.md): stdlib modules pulled in by
+    # the import and tracemalloc memory. Time budgets (marker `timing`) are not run here:
+    # hosted runners vary in hardware and load; times are measured with Docker instead.
+    name: perf (py${{ matrix.python }})
     runs-on: ubuntu-latest
-    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python }}
       - run: uv sync --locked
-      - run: uv run pytest -m perf
+      - run: uv run pytest -m "perf and not timing"

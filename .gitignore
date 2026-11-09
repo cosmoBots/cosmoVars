@@ -17,6 +17,9 @@ dist/
 .coverage
 htmlcov/
 
+# Profiling reports (python -m tests.performance.report)
+.perf/
+
 # Local stores and service data
 *.cvstore.local/
 data/

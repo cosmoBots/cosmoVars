@@ -9,12 +9,15 @@ import pytest
 
 from cosmovars import ConflictError, Store
 
+# Direct writes (M1) already publish snapshots atomically under one write lock, so the
+# requirements that do not involve sessions hold from M1; the session ones stay in M3.
 pytestmark = pytest.mark.milestone("M3")
 
 TIMEOUT = 5.0
 
 
 @pytest.mark.req("REQ-CON-001")
+@pytest.mark.milestone("M1")
 def test_readers_never_see_partial_states(store: Store) -> None:
     store.set("t.a", "0")
     store.set("t.b", "a * 2")
@@ -40,6 +43,7 @@ def test_readers_never_see_partial_states(store: Store) -> None:
 
 
 @pytest.mark.req("REQ-CON-002")
+@pytest.mark.milestone("M1")
 def test_reads_do_not_wait_for_the_write_lock(store: Store) -> None:
     store.set("t.a", "1")
     with store._lock, ThreadPoolExecutor(1) as pool:  # a writer holds the lock
@@ -56,6 +60,7 @@ def test_session_evaluation_does_not_take_the_store_lock(store: Store) -> None:
 
 
 @pytest.mark.req("REQ-CON-003")
+@pytest.mark.milestone("M1")
 def test_concurrent_writers_lose_no_updates(store: Store) -> None:
     def write(i: int) -> None:
         store.set(f"t.p{i}", str(i))

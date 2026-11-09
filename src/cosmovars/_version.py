@@ -1,8 +1,7 @@
-"""Package version, read from the installed distribution metadata."""
+"""Package version: the single source of truth, read by hatch at build time.
 
-from importlib.metadata import PackageNotFoundError, version
+A literal on purpose: reading it from the distribution metadata (``importlib.metadata``)
+made ``import cosmovars`` several times slower (docs/testing.md, footprint).
+"""
 
-try:
-    __version__ = version("cosmovars")
-except PackageNotFoundError:  # running from a source tree without installation
-    __version__ = "0.0.0+unknown"
+__version__ = "0.0.1"

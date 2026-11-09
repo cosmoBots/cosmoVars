@@ -1,0 +1,92 @@
+"""astropy as the oracle of the native unit engine (ADR-0004, REQ-UNI-001/003/006)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from cosmovars import ModelError, ParamType, Store, UnitError
+from cosmovars.units import get_unit_system
+
+astropy = pytest.importorskip("astropy")
+import astropy.constants as const  # noqa: E402
+import astropy.units as u  # noqa: E402
+
+from cosmovars.units.astropy_edge import to_astropy  # noqa: E402
+
+pytestmark = pytest.mark.milestone("M1")
+
+CONVERSIONS = [
+    (1, "m", "mm"), (2.5, "km", "m"), (1, "um", "nm"), (3, "h", "s"), (90, "deg", "rad"),
+    (1, "arcmin", "arcsec"), (1000, "rpm", "rad/s"), (10, "Hz", "1/min"), (101325, "Pa", "bar"),
+    (1, "kN", "N"), (1, "kW*h", "J"), (7850, "kg/m**3", "g/cm**3"), (1, "L", "m**3"),
+    (1, "inch", "mm"), (1, "ft", "inch"), (1, "lbf", "N"), (1, "psi", "Pa"), (1, "t", "kg"),
+    (1, "eV", "J"), (20, "degC", "K"), (212, "degF", "degC"), (300, "K", "degF"),
+    (-40, "degC", "degF"), (5, "delta_degC", "K"), (9, "delta_degF", "delta_degC"),
+    (1, "percent", "ppm"), (1, "ohm*A", "V"), (2, "m*km", "m**2"),
+]  # fmt: skip
+
+
+@pytest.mark.req("REQ-UNI-001", "REQ-UNI-003", "REQ-UNI-006")
+@pytest.mark.parametrize(("value", "source", "target"), CONVERSIONS)
+def test_conversions_match_astropy(value: float, source: str, target: str) -> None:
+    units = get_unit_system()
+    ours = units.to(units.quantity(value, source), target).magnitude
+    theirs = to_astropy(value, source).to_value(
+        to_astropy(1, target).unit, equivalencies=u.temperature()
+    )
+    # astropy's lbf (and so psi) is 1.4e-8 above the exact NIST value that we use.
+    tolerance = 1e-6 if source in ("lbf", "psi") else 1e-9
+    assert ours == pytest.approx(theirs, rel=tolerance)
+
+
+@pytest.mark.req("REQ-UNI-009")
+@pytest.mark.parametrize(
+    ("source", "target"),
+    [("rpm", "Hz"), ("Hz", "rpm"), ("rad/s", "Hz"), ("Hz", "rad/s"), ("deg", "1")],
+)
+def test_angle_clashes_are_refused_like_astropy(source: str, target: str) -> None:
+    """Option H agrees with astropy (angle as a dimension) wherever the rest is pure time."""
+    units = get_unit_system()
+    with pytest.raises(UnitError):
+        units.to(units.quantity(1, source), target)
+    with pytest.raises(u.UnitConversionError):
+        to_astropy(1, source).to(to_astropy(1, target).unit)
+
+
+@pytest.mark.req("REQ-EXP-013")
+@pytest.mark.parametrize(
+    ("name", "reference"),
+    [("c", const.c), ("h", const.h), ("hbar", const.hbar), ("k_B", const.k_B),
+     ("N_A", const.N_A), ("R", const.R), ("q_e", const.e), ("G", const.G),
+     ("eps0", const.eps0), ("mu0", const.mu0), ("sigma_SB", const.sigma_sb),
+     ("g0", const.g0)],
+)  # fmt: skip
+def test_constants_are_the_codata_edition_of_astropy(name: str, reference: Any) -> None:
+    units = get_unit_system()
+    constant = units.constant(name)
+    expected = to_astropy(constant.magnitude, units.format_unit(constant.unit))
+    assert expected.si.value == pytest.approx(reference.si.value, rel=1e-9)
+
+
+@pytest.mark.req("REQ-UNI-001")
+def test_edge_converter_round_trip() -> None:
+    quantity = to_astropy(120.0, "mm")
+    assert quantity.unit == u.mm
+    assert quantity.to_value(u.m) == pytest.approx(0.12)
+    assert to_astropy(3.0, "").unit == u.dimensionless_unscaled
+
+
+@pytest.mark.req("REQ-UNI-001")
+def test_store_quantity(store: Store) -> None:
+    store.set("t.l", "1[m]", unit="mm")
+    store.set("t.n", "3")
+    store.set("t.s", '"x"', type=ParamType.STR)
+    assert store.quantity("t.l").to_value(u.m) == pytest.approx(1)
+    assert store.quantity("t.n").unit == u.dimensionless_unscaled
+    assert store.table("t").quantity("l") == store.quantity("t.l")
+    with pytest.raises(UnitError):
+        store.quantity("t.s")
+    with pytest.raises(ModelError):
+        store.quantity("t.missing")
