@@ -11,6 +11,7 @@ Evaluation runs in three passes over the affected parameters:
 from __future__ import annotations
 
 import dataclasses
+import functools
 import math
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from typing import Any
@@ -464,20 +465,27 @@ class _Run:
         if not isinstance(value, int | float) or isinstance(value, bool):
             return []
         low, high = entry.min, entry.max
-        outside = (low is not None and value < low) or (high is not None and value > high)
-        if outside:
-            return [Notice(NoticeCode.OUT_OF_BOUNDS, f"{value} is outside [{low}, {high}]")]
+        amount = functools.partial(_amount, unit=entry.unit)
+        if high is not None and value > high:
+            message = f"{amount(value)} is above the maximum {amount(high)}"
+            return [Notice(NoticeCode.OUT_OF_BOUNDS, message)]
+        if low is not None and value < low:
+            message = f"{amount(value)} is below the minimum {amount(low)}"
+            return [Notice(NoticeCode.OUT_OF_BOUNDS, message)]
         if entry.tolerance is not None:
-            upper, lower = entry.tolerance
-            if (high is not None and value + upper > high) or (
-                low is not None and value + lower < low
-            ):
-                return [
-                    Notice(
-                        NoticeCode.TOLERANCE_OUT_OF_BOUNDS,
-                        f"{value} with its tolerance leaves [{low}, {high}]",
-                    )
-                ]
+            top, bottom = value + entry.tolerance[0], value + entry.tolerance[1]
+            if high is not None and top > high:
+                message = (
+                    f"{amount(value)} can reach {amount(top)} within its tolerance, above the "
+                    f"maximum {amount(high)}"
+                )
+                return [Notice(NoticeCode.TOLERANCE_OUT_OF_BOUNDS, message)]
+            if low is not None and bottom < low:
+                message = (
+                    f"{amount(value)} can reach {amount(bottom)} within its tolerance, below the "
+                    f"minimum {amount(low)}"
+                )
+                return [Notice(NoticeCode.TOLERANCE_OUT_OF_BOUNDS, message)]
         return []
 
     def _induced_notices(self, ref: Ref, param: Parameter, entry: ResolvedValue) -> list[Notice]:
@@ -496,8 +504,9 @@ class _Run:
                 found.append(
                     Notice(
                         NoticeCode.TOLERANCE_TIGHTER_THAN_INPUTS,
-                        f"declared range {declared:g} is narrower than the {induced:g} "
-                        "induced by its inputs",
+                        f"the tolerance range {_amount(declared, entry.unit)} is narrower "
+                        f"than the {_amount(induced, entry.unit)} its inputs give in the worst "
+                        "case",
                     )
                 )
         if entry.uncertainty is not None:
@@ -506,8 +515,8 @@ class _Run:
                 found.append(
                     Notice(
                         NoticeCode.UNCERTAINTY_LOWER_THAN_INPUTS,
-                        f"declared {entry.uncertainty:g} is lower than the {induced:g} "
-                        "induced by its inputs",
+                        f"the uncertainty {_amount(entry.uncertainty, entry.unit)} is lower "
+                        f"than the {_amount(induced, entry.unit)} propagated from its inputs",
                     )
                 )
         return found
@@ -584,6 +593,11 @@ def _clean(entry: ResolvedValue) -> ResolvedValue:
     return dataclasses.replace(
         entry, status=Status.OK, error=None, tolerance=None, uncertainty=None, min=None, max=None
     )
+
+
+def _amount(value: float, unit: str | None) -> str:
+    """A value for messages: six significant digits and the unit (``"15.5203 mm"``)."""
+    return f"{value:.6g} {unit}" if unit else f"{value:.6g}"
 
 
 def _describe(value: Any) -> str:

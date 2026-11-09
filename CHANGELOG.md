@@ -56,3 +56,4 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Sorting `Ref`s with and without namespace no longer raises `TypeError` (root first).
 - `==` and `!=` between incompatible units raise `UnitError`, as `<` does, instead of returning `False` (REQ-UNI-002); text and booleans still compare unequal.
 - Unit error messages name the dimensionless unit as `1` instead of leaving it empty.
+- Notice messages name the bound that is crossed and show values with their unit and six significant digits (`15.5203 mm is above the maximum 8 mm`, not `15.520314327495198 is outside [None, 8.0]`).
