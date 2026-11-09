@@ -19,7 +19,7 @@ with store.session() as s:  # edición aislada
 ```
 
 ## Estado
-**M1 — núcleo en memoria.** Tablas, parámetros con unidades y expresiones, grafo de dependencias, evaluación incremental y snapshots inmutables, en un `Store` en memoria. Lo siguiente es la persistencia, la importación y exportación y la CLI (M2). Los tests de hitos futuros están en `xfail(strict=True)` y se activan al implementarlos.
+**M1 — núcleo en memoria.** Tablas, parámetros con unidades y expresiones, grafo de dependencias, evaluación incremental y snapshots inmutables, en un `Store` en memoria. Hay [ejemplos](examples/README.md) en notebooks de Jupyter: primeros pasos, mecánica y estructuras, mecatrónica y sistemas ópticos. Lo siguiente es la persistencia, la importación y exportación y la CLI (M2). Los tests de hitos futuros están en `xfail(strict=True)` y se activan al implementarlos.
 
 - [Requisitos](docs/requirements.md) · [Glosario](docs/glossary.md)
 - [Arquitectura](docs/architecture.md) · [ADRs](docs/adr/README.md) · [Compromisos](docs/tradeoffs.md)
