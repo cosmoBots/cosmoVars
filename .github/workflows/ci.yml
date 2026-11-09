@@ -43,11 +43,11 @@ jobs:
       - run: uv run pytest
 
   perf:
-    # Informative: performance budgets (docs/tradeoffs.md). Not a merge gate.
-    # Every supported Python: budgets apply to all of them; the report shows the trend.
+    # Deterministic performance budgets (docs/tradeoffs.md): stdlib modules pulled in by
+    # the import and tracemalloc memory. Time budgets (marker `timing`) are not run here:
+    # hosted runners vary in hardware and load; times are measured with Docker instead.
     name: perf (py${{ matrix.python }})
     runs-on: ubuntu-latest
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -58,9 +58,4 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
-      - run: uv run pytest -m perf
-      - run: uv run python -m tests.performance.report --json > perf-report.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: perf-report-py${{ matrix.python }}
-          path: perf-report.json
+      - run: uv run pytest -m "perf and not timing"

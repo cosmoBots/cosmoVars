@@ -5,6 +5,7 @@ Run with ``uv run pytest -m perf``. Workload ``dense-design`` (21 tables, 3020 p
 docs/tradeoffs.md. Budgets are per parameter or per affected parameter, so they extend
 REQ-NFR-006/007/008 to the whole store instead of adding new absolute figures. The
 detailed figures (and their evolution) come from ``python -m tests.performance.report``.
+Time budgets are marked ``timing`` (not run in CI); the memory ones are deterministic.
 """
 
 from __future__ import annotations
@@ -57,12 +58,14 @@ def best_of(n: int, fn: Any) -> float:
     return best
 
 
+@pytest.mark.timing
 @pytest.mark.req("REQ-NFR-006")
 def test_build_and_evaluate_scales_linearly(workload: Workload) -> None:
     elapsed = best_of(2, lambda: built(workload))
     assert elapsed < BUILD_PER_PARAM_S * len(workload.params)
 
 
+@pytest.mark.timing
 @pytest.mark.req("REQ-NFR-007")
 def test_leaf_change_does_not_depend_on_store_size(workload: Workload) -> None:
     store = built(workload)
@@ -75,6 +78,7 @@ def test_leaf_change_does_not_depend_on_store_size(workload: Workload) -> None:
     assert best_of(5, change) < CHANGE_BASE_S
 
 
+@pytest.mark.timing
 @pytest.mark.req("REQ-NFR-007")
 def test_hub_change_scales_with_affected_parameters(workload: Workload) -> None:
     store = built(workload)
@@ -88,6 +92,7 @@ def test_hub_change_scales_with_affected_parameters(workload: Workload) -> None:
     assert best_of(3, change) < CHANGE_BASE_S + CHANGE_PER_AFFECTED_S * affected
 
 
+@pytest.mark.timing
 @pytest.mark.req("REQ-NFR-008")
 def test_reads_stay_constant_time_in_a_large_store(workload: Workload) -> None:
     snap = built(workload).snapshot()

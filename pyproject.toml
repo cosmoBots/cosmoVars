@@ -81,6 +81,7 @@ markers = [
     "req(*ids): requirement IDs from docs/requirements.md covered by the test",
     "milestone(name): roadmap milestone (M0..M6) that makes the test pass",
     "perf: performance budget tests (run with -m perf)",
+    "timing: perf budget measured in wall-clock time; machine-dependent, not run in CI",
 ]
 
 [tool.ruff]

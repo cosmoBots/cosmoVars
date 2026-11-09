@@ -8,7 +8,7 @@ import pytest
 
 from cosmovars import Store
 
-pytestmark = [pytest.mark.perf, pytest.mark.milestone("M1")]
+pytestmark = [pytest.mark.perf, pytest.mark.timing, pytest.mark.milestone("M1")]
 
 N = 200
 

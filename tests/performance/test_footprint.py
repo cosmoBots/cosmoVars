@@ -6,8 +6,10 @@ on a slow Windows box, ~37 ms on Linux). So the budgets are:
 
 - cosmovars' own code, with its stdlib dependencies already loaded: everywhere;
 - how many stdlib modules it pulls in: everywhere (a new heavy import shows up here);
-- the cold import: only on Linux, the reference platform (CI ``perf`` job and
-  ``docker compose run --build --rm perf pytest -m perf``).
+- the cold import: only on Linux, the reference platform
+  (``docker compose run --build --rm perf pytest -m perf``).
+
+The time budgets are marked ``timing``: CI runs only the module count.
 
 Budgets are provisional until M1 (docs/status.md).
 """
@@ -33,6 +35,7 @@ def footprint() -> dict[str, Any]:
     return import_footprint(repeats=5)
 
 
+@pytest.mark.timing
 def test_own_import_cost(footprint: dict[str, Any]) -> None:
     assert footprint["own_time_s"] < OWN_IMPORT_S
 
@@ -42,6 +45,7 @@ def test_stdlib_modules_pulled_in(footprint: dict[str, Any]) -> None:
     assert len(stdlib) <= MAX_STDLIB_MODULES, stdlib
 
 
+@pytest.mark.timing
 @pytest.mark.skipif(sys.platform != "linux", reason="cold import is budgeted on Linux only")
 def test_cold_import_on_linux(footprint: dict[str, Any]) -> None:
     assert footprint["time_s"] < COLD_IMPORT_LINUX_S

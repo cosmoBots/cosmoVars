@@ -20,6 +20,7 @@ def test_self_reference_is_reported_as_cycle(): ...
 - Al cerrar un hito se sube `current-milestone`; sus tests dejan de ser `xfail` y deben pasar.
 - Constantes compartidas (`ROOT`, `PYPROJECT`, `MILESTONES`) en `tests/support.py`.
 - `perf`: tests de rendimiento, excluidos por defecto (`-m perf` para ejecutarlos).
+- `timing`: presupuestos de `perf` medidos en tiempo de reloj; dependen de la máquina y no se ejecutan en CI.
 - Features opcionales: `pytest.importorskip("openpyxl")`.
 
 ## Niveles
@@ -75,7 +76,7 @@ docker compose run --rm perf pytest -m perf                                   # 
 ```
 Para que el informe registre la revisión (el contenedor no tiene `.git`): `COSMOVARS_GIT_REV=$(git describe --always --dirty) docker compose run …`.
 
-Los presupuestos se aplican a todas las versiones soportadas: la mínima (3.12) es la que más importa cumplir. Comparar versiones sirve para ver la tendencia, no para ajustar límites. En CI, el job `perf` (informativo) recorre 3.12, 3.13 y 3.14 en Ubuntu y sube el informe JSON de cada una como artefacto.
+Los presupuestos se aplican a todas las versiones soportadas: la mínima (3.12) es la que más importa cumplir. Comparar versiones sirve para ver la tendencia, no para ajustar límites. En CI, el job `perf` recorre 3.12, 3.13 y 3.14 en Ubuntu y **bloquea** el merge, pero solo con los presupuestos deterministas (`-m "perf and not timing"`: módulos de la stdlib que arrastra el import y memoria medida con `tracemalloc`). Los de tiempo (`timing`) no se ejecutan allí: los runners de GitHub cambian de hardware y comparten máquina, así que un fallo no diría nada fiable (acordado el 2026-11-09). Los tiempos se miden en Docker en la máquina de desarrollo, que es la referencia, y se guardan en `.perf/`.
 
 Los resultados van a `.perf/<plataforma>-py<X.Y>/` (`win32-py3.12`, `linux-py3.14`…; ignorado por git), porque los tiempos y la memoria de plataformas o versiones distintas no son comparables: `latest.json`, `<nombre>.json` con `--save`, una línea por ejecución en `history.jsonl` y `<escenario>.prof` con `--cprofile` (abrible con `pstats` o snakeviz). Al comparar se marca con `!` un empeoramiento de más del 20 % en tiempo, del 10 % en memoria o cualquier aumento en contadores (p. ej. módulos importados). Los tiempos dependen de la máquina: compara ejecuciones del mismo equipo; la memoria de `tracemalloc` es estable entre máquinas con la misma versión de Python.
 
