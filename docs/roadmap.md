@@ -32,6 +32,7 @@
 - Fixtures `.ods` guardados con LibreOffice.
 - CLI: `cosmovars check <file>`, `cosmovars eval <file> [ref]`, `cosmovars set <file> <ref> <expr>`, `cosmovars export --format csv --mode values`.
 - Búsqueda/filtrado de parámetros.
+- Unidades resultantes legibles cuando el parámetro no declara unidad: la simplificación fusiona términos de la misma dimensión (`rpm*min` → `rev`), porque la exportación y la CLI las muestran.
 
 ## M3 — Sesiones y concurrencia
 - Overlay copy-on-write; sesiones opcionales con diff, discard, commit optimista determinista (`on_conflict=fail|ours|theirs`), rebase automático, informe de commit.
