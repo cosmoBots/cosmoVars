@@ -536,7 +536,9 @@ class Store(ParameterSpace):
         if entry is None:
             raise ModelError(f"no parameter {ref!r}")
         if entry.error is not None:
-            raise entry.error
+            # The stored error is shared by every reader: each raise starts a new traceback
+            # instead of growing the previous one.
+            raise entry.error.with_traceback(None)
         return entry.value
 
     def unit(self, ref: str) -> str:

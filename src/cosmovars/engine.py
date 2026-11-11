@@ -590,10 +590,20 @@ _NUMBER = Parameter("_number", "0")
 
 
 def _wrap(error: Exception) -> Exception:
-    """Errors stored as values are cosmovars errors; foreign ones are wrapped."""
-    if isinstance(error, CosmovarsError):
-        return error
-    return EvaluationError(f"{type(error).__name__}: {error}")
+    """Errors stored as values are cosmovars errors; foreign ones are wrapped.
+
+    They are stored without tracebacks: a traceback keeps the frames of the evaluation
+    alive, and with them the run and the previous snapshot.
+    """
+    if not isinstance(error, CosmovarsError):
+        error = EvaluationError(f"{type(error).__name__}: {error}")
+    seen: set[int] = set()
+    link: BaseException | None = error
+    while link is not None and id(link) not in seen:
+        seen.add(id(link))
+        link.__traceback__ = None
+        link = link.__cause__ or link.__context__
+    return error
 
 
 def _clean(entry: ResolvedValue) -> ResolvedValue:

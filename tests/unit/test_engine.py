@@ -46,6 +46,31 @@ def test_stores_are_independent() -> None:
     assert two.snapshot()["u.b"].error is not None
 
 
+@pytest.mark.req("REQ-DEP-006")
+def test_stored_errors_keep_no_traceback(store: Store) -> None:
+    """A traceback would keep the evaluation and the previous snapshot alive."""
+    store.set("t.a", "1 / 0")
+    store.set("t.b", "a + nope", max="nope")
+    for ref in ("t.a", "t.b"):
+        error: BaseException | None = store.snapshot()[ref].error
+        assert error is not None
+        while error is not None:
+            assert error.__traceback__ is None
+            error = error.__cause__ or error.__context__
+
+    def frames() -> int:
+        try:
+            store.value("t.a")
+        except EvaluationError as raised:
+            count, tb = 0, raised.__traceback__
+            while tb is not None:
+                count, tb = count + 1, tb.tb_next
+            return count
+        raise AssertionError("t.a is in error")
+
+    assert frames() == frames()  # raising it again does not grow the traceback
+
+
 @pytest.mark.req("REQ-PAR-008")
 def test_integer_parameters_tolerate_conversion_noise(store: Store) -> None:
     store.set("t.n", "0.1[m] * 3", unit="mm", type=ParamType.INT)  # 300.00000000000006
