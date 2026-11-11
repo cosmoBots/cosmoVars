@@ -56,6 +56,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Performance budgets are firm; the dense store build budget is 1 ms per parameter. Time budgets carry a `timing` marker and are checked with Docker; the CI `perf` job runs only the deterministic ones (stdlib modules, `tracemalloc` memory) and gates the merge.
 
 ### Fixed
+- `2^3` is refused with a message that points to `**` instead of naming the Python node (`BitXor`).
 - `set()` stores expressions and fields without the spaces around them: a leading space was a syntax error ("unexpected indent").
 - Readers no longer see a write in progress: definitions, tables, values, default units and head are published together when the revision is appended. Before, `parameter()` and `tables()` showed uncommitted changes of an open transaction, to other threads too, next to the old values. Inside `transaction()` every read now returns the last published state.
 - Writing methods read the working state under the store lock.

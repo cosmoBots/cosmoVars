@@ -212,6 +212,8 @@ def _validate(tree: ast.Expression, text: str) -> tuple[tuple[ReferenceSpan, ...
             references.append(_span(node, dotted, lines))
             children = []
         elif isinstance(node, ast.BinOp):
+            if isinstance(node.op, ast.BitXor):
+                raise _not_allowed("'^' (a power is written **, as in 2**3)")
             if not isinstance(node.op, _BINARY_OPS):
                 raise _not_allowed(f"operator {type(node.op).__name__}")
             children = [node.left, node.right]
