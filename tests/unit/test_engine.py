@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from cosmovars import Store
+from cosmovars import EvaluationError, ParamType, Store
 
 pytestmark = pytest.mark.milestone("M1")
 
@@ -44,3 +44,15 @@ def test_stores_are_independent() -> None:
     one.set("t.a", "1")
     two.set("u.b", "t.a + 1")
     assert two.snapshot()["u.b"].error is not None
+
+
+@pytest.mark.req("REQ-PAR-008")
+def test_integer_parameters_tolerate_conversion_noise(store: Store) -> None:
+    store.set("t.n", "0.1[m] * 3", unit="mm", type=ParamType.INT)  # 300.00000000000006
+    assert store.value("t.n") == 300
+    assert isinstance(store.value("t.n"), int)
+    for k in range(1, 2000, 7):
+        store.set("t.n", f"{k / 1000}[m]", unit="mm", type=ParamType.INT)
+        assert store.value("t.n") == k
+    store.set("t.n", "300.001[mm]", unit="mm", type=ParamType.INT)
+    assert isinstance(store.snapshot()["t.n"].error, EvaluationError)

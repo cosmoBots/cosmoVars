@@ -41,6 +41,8 @@ from cosmovars.units.base import UnitSystem
 
 FIELDS: tuple[Field, ...] = ("tolerance", "uncertainty", "min", "max")
 _RELATIVE_STEP = 1e-6
+#: Relative distance to an integer still read as that integer (as ``==`` of quantities).
+_INTEGER_TOLERANCE = 1e-12
 
 
 #: A snapshot is flattened when its chain of layers grows past this depth.
@@ -398,9 +400,11 @@ class _Run:
             if target is not None:
                 text = self.units.format_unit(self.units.parse_unit(target)) or None
         if param.type is ParamType.INT:
-            if int(magnitude) != magnitude:
+            whole = round(magnitude)
+            # A conversion may leave float noise (0.1[m] * 3 is 300.00000000000006 mm).
+            if not math.isclose(magnitude, whole, rel_tol=_INTEGER_TOLERANCE, abs_tol=0.0):
                 raise EvaluationError(f"{magnitude} is not an integer")
-            return int(magnitude), text
+            return whole, text
         return float(magnitude), text
 
     # --- pass 2: fields --------------------------------------------------------------
