@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from cosmovars import ModelError, ParamType, Store
+from cosmovars import EvaluationError, ModelError, ParamType, Store
 
 pytestmark = pytest.mark.milestone("M1")
 
@@ -15,6 +15,10 @@ pytestmark = pytest.mark.milestone("M1")
 def test_arithmetic(store: Store) -> None:
     store.set("t.p", "(2 + 3) * -4 // 3 % 5 + 2 ** 3 / 4")
     assert store.value("t.p") == pytest.approx((2 + 3) * -4 // 3 % 5 + 2**3 / 4)
+    # Floor division and remainder are for plain numbers only.
+    for expression in ("10[mm] // 3[mm]", "10[mm] % 3[mm]", "10[mm] // 3"):
+        store.set("t.q", expression)
+        assert isinstance(store.snapshot()["t.q"].error, EvaluationError)
 
 
 @pytest.mark.req("REQ-EXP-002")

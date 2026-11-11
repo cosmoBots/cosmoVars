@@ -31,7 +31,7 @@
 
 | ID | Requisito | Prioridad | Hito | Verificación | Origen |
 |---|---|---|---|---|---|
-| REQ-EXP-001 | Las expresiones admiten aritmética (`+ - * / // % **`), paréntesis y signo. | MUST | M1 | test | Features |
+| REQ-EXP-001 | Las expresiones admiten aritmética (`+ - * / **` con números y cantidades; `//` y `%` solo entre números sin unidad), paréntesis y signo. | MUST | M1 | test | Features |
 | REQ-EXP-002 | Las expresiones admiten funciones matemáticas (trigonométricas, `sqrt`, `exp`, `log`, `abs`, `min`, `max`, `round`, `floor`, `ceil`…) de una lista blanca. | MUST | M1 | test | Features |
 | REQ-EXP-003 | Las expresiones referencian parámetros de la misma tabla por nombre y de otras tablas como `tabla.param`. | MUST | M1 | test | Features |
 | REQ-EXP-004 | Las expresiones admiten literales con unidad, con una única sintaxis. | MUST | M1 | test | Features, ADR-0003 |
