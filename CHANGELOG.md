@@ -55,6 +55,8 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Performance budgets are firm; the dense store build budget is 1 ms per parameter. Time budgets carry a `timing` marker and are checked with Docker; the CI `perf` job runs only the deterministic ones (stdlib modules, `tracemalloc` memory) and gates the merge.
 
 ### Fixed
+- Readers no longer see a write in progress: definitions, tables, values, default units and head are published together when the revision is appended. Before, `parameter()` and `tables()` showed uncommitted changes of an open transaction, to other threads too, next to the old values. Inside `transaction()` every read now returns the last published state.
+- Writing methods read the working state under the store lock.
 - Integers are limited to `MAX_INT_BITS` (1024 bits): nested powers and products chained through references no longer grow until they exhaust memory (REQ-EXP-007).
 - A temperature difference (`delta_degC`, `delta_degF`) no longer converts to a point of a scale: `30[degC] - 20[degC]` with `unit="degC"` is a `UnitError` instead of −263.15.
 - Fields of a parameter without unit: a dimensionless field is read by value (`max="50[percent]"` is 0.5) and a field with any other unit is a `UnitError` instead of losing its unit.

@@ -177,7 +177,7 @@ sequenceDiagram
   S-->>W: snapshot publicado (swap atómico)
 ```
 
-- Evaluación completa: `graphlib.TopologicalSorter` sobre todo el grafo; los nodos en ciclos se marcan `error` (REQ-DEP-001/002).
+- Evaluación completa: orden topológico (Kahn) sobre todo el grafo; los ciclos se localizan con Tarjan y sus nodos se marcan `error` (REQ-DEP-001/002).
 - Evaluación incremental: solo el cierre de dependientes del parámetro cambiado (REQ-DEP-004); el resultado debe ser idéntico a la completa (REQ-DEP-005, test de propiedad).
 - Errores como valores: un error no aborta la evaluación; se propaga a dependientes con causa (REQ-DEP-006).
 
@@ -196,7 +196,7 @@ flowchart LR
   P -- ours / theirs --> R7
 ```
 
-- **Lectores**: obtienen la referencia al snapshot publicado (una asignación atómica en CPython) y leen sin bloqueo (REQ-CON-001/002).
+- **Lectores**: obtienen la referencia al estado publicado (definiciones, tablas, snapshot y head de una revisión; una asignación atómica en CPython) y leen sin bloqueo (REQ-CON-001/002). Dentro de una transacción también se lee lo último publicado (ADR-0006).
 - **Escritores** en el store: serializados con un `RLock` alrededor de commit (REQ-CON-003).
 - **Overlay** (mecanismo común): `dict` copy-on-write de cambios sobre la revisión base. Evalúa en local con su propio snapshot derivado. No bloquea a nadie (ADR-0007).
 - **Session**: overlay efímero con `commit`/`discard`. Commit con concurrencia optimista: si `base == head`, aplica; si no, comprueba si los parámetros tocados fueron modificados entre `base` y `head`: si no, rebase automático; si sí, aplica la política `on_conflict` del commit: `fail` (por defecto, `ConflictError`), `ours` o `theirs` (REQ-OVL-003, REQ-OVL-008). El core nunca espera a un humano; la resolución interactiva la hacen API/UI/CLI con `conflicts()` y `apply()`.
