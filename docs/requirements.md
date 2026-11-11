@@ -25,7 +25,7 @@
 | REQ-PAR-010 | Un parámetro numérico puede declarar una incertidumbre típica (1σ). | SHOULD | M1 | test | ADR-0017 |
 | REQ-PAR-011 | Un parámetro numérico puede declarar límites `min`/`max`. | SHOULD | M1 | test | ADR-0017 |
 | REQ-PAR-012 | Tolerancia, incertidumbre y límites son expresiones con unidad compatible, pueden referenciar otros parámetros y el nominal del propio parámetro, y no se propagan a los dependientes (ni sus valores ni sus errores). | SHOULD | M1 | test | ADR-0017 |
-| REQ-PAR-013 | Un nominal o rango de tolerancia fuera de límites, o una tolerancia/incertidumbre más estrecha que la inducida por sus entradas directas, produce un aviso en el valor resuelto sin marcarlo como error. | SHOULD | M1 | test | ADR-0017 |
+| REQ-PAR-013 | Un nominal o rango de tolerancia fuera de límites, o una tolerancia/incertidumbre más estrecha que la inducida por sus entradas directas, o unos campos que se contradicen (tolerancia invertida, `min` mayor que `max`, incertidumbre negativa), produce un aviso en el valor resuelto sin marcarlo como error. | SHOULD | M1 | test | ADR-0017 |
 
 ## Expresiones (EXP)
 

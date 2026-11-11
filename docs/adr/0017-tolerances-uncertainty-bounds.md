@@ -37,6 +37,11 @@ Las expresiones calculan solo nominales. Tolerancias e incertidumbres **no se pr
 | `tolerance_out_of_bounds` | El rango nominal + desviaciones (peor caso) se sale de `[min, max]`. |
 | `tolerance_tighter_than_inputs` | La tolerancia declarada es más estrecha que la inducida por sus entradas directas (ver abajo). |
 | `uncertainty_lower_than_inputs` | Ídem para la incertidumbre. |
+| `inverted_tolerance` | La desviación superior es menor que la inferior. |
+| `inconsistent_bounds` | `min` es mayor que `max`. |
+| `negative_uncertainty` | La incertidumbre es negativa. |
+
+Los tres últimos son campos que se contradicen. Son avisos y no errores porque los campos son expresiones que pueden venir de otra tabla (`min="req.ancho_min"`), así que la contradicción puede aparecer por un cambio lejano, igual que un valor fuera de límites. Cuando se dan, las demás comprobaciones no usan el campo afectado: un valor no se compara con unos límites cruzados.
 
 **Comprobación de lo inducido** (aproximada, un solo nivel):
 - Para un parámetro con tolerancia/incertidumbre declarada, se estima la inducida por sus **entradas directas** con las tolerancias/incertidumbres que **ellas declaran** (sin encadenar), usando sensibilidades por derivada numérica.
@@ -83,3 +88,4 @@ JSON, CSV, ODS/XLSX y la API incluyen `tol_upper`, `tol_lower`, `uncertainty`, `
 - 2026-11-02: campos de tolerancia, incertidumbre y límites en el parámetro, como expresiones; sin propagación; autorreferencia al nominal para valores relativos; incertidumbre solo típica; límites como aviso por defecto; aviso si lo declarado es más estrecho que lo inducido por las entradas.
 - 2026-11-02: tolerancia como desviaciones con signo (superior, inferior), estilo ISO 286, con forma abreviada simétrica; descartadas las magnitudes positivas +/−. Un campo que no se puede evaluar deja el parámetro en error.
 - 2026-11-03: los avisos se llaman `Notice`/`NoticeCode` y viven en `ResolvedValue.notices` (ADR-0002); el error de un campo no se propaga a los dependientes (ADR-0005).
+- 2026-11-11: campos que se contradicen (tolerancia invertida, `min > max`, incertidumbre negativa) como avisos con código propio; se descartó dejar el parámetro en error.

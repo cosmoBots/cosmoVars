@@ -8,6 +8,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 ## [Unreleased]
 
 ### Added
+- Notices for fields that contradict themselves: `inverted_tolerance` (upper deviation below the lower one), `inconsistent_bounds` (`min` above `max`) and `negative_uncertainty`. They were accepted silently.
 - pyodide check: `tests/pyodide` runs the core test suite inside pyodide 314 (Node, Docker: `docker compose --profile pyodide run --build --rm pyodide`), and a CI `pyodide` job gates the merge (REQ-NFR-005, now in M2).
 - Example notebooks in `examples/`: getting started, mechanics and structures, mechatronics, and optical systems, each with several related tables; `tests/examples` runs them in the default suite without Jupyter and refreshes their stored outputs.
 - `README.md` in English, like the rest of the user-facing documentation (the design documentation stays in Spanish).

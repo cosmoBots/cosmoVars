@@ -234,3 +234,31 @@ def test_fields_can_be_removed(geom: Store) -> None:
         None,
     )
     assert not resolved.notices
+
+
+@pytest.mark.req("REQ-PAR-013")
+def test_contradictory_fields_are_notices(geom: Store) -> None:
+    geom.set(
+        "geom.a",
+        "3[mm]",
+        tolerance=("-0.2[mm]", "+0.1[mm]"),
+        uncertainty="-1[mm]",
+        min="5[mm]",
+        max="1[mm]",
+    )
+    resolved = geom.snapshot()["geom.a"]
+    assert resolved.status is Status.OK
+    # Only the contradictions: the value is not compared with bounds that cross.
+    assert codes(geom, "geom.a") == {
+        NoticeCode.INVERTED_TOLERANCE,
+        NoticeCode.INCONSISTENT_BOUNDS,
+        NoticeCode.NEGATIVE_UNCERTAINTY,
+    }
+    messages = {n.code: n.message for n in resolved.notices}
+    assert messages[NoticeCode.INCONSISTENT_BOUNDS] == "the minimum 5 mm is above the maximum 1 mm"
+    geom.set(
+        "geom.a", "3[mm]", tolerance="0.1[mm]", uncertainty="0.01[mm]", min="1[mm]", max="5[mm]"
+    )
+    assert not geom.snapshot()["geom.a"].notices
+    geom.set("geom.b", "3[mm]", min="3[mm]", max="3[mm]", tolerance="0[mm]", uncertainty="0[mm]")
+    assert not geom.snapshot()["geom.b"].notices  # equal bounds and zero spreads are fine

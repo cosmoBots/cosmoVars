@@ -427,10 +427,35 @@ class _Run:
             param = self.parameters.get(ref)
             if entry is None or param is None or entry.value is None or entry.error is not None:
                 continue
-            found = self._bounds_notices(entry)
-            found += self._induced_notices(ref, param, entry)
+            found, checked = self._consistency_notices(entry)
+            found += self._bounds_notices(checked)
+            found += self._induced_notices(ref, param, checked)
             if found or entry.notices:
                 self.values[ref] = dataclasses.replace(entry, notices=tuple(found))
+
+    @staticmethod
+    def _consistency_notices(entry: ResolvedValue) -> tuple[list[Notice], ResolvedValue]:
+        """Fields that contradict themselves, and ``entry`` without them.
+
+        The other checks run on what is left: a value cannot be compared with bounds
+        that cross, nor a tolerance range measured when its deviations are swapped.
+        """
+        found: list[Notice] = []
+        amount = functools.partial(_amount, unit=entry.unit)
+        if entry.tolerance is not None and entry.tolerance[0] < entry.tolerance[1]:
+            upper, lower = entry.tolerance
+            message = f"the upper deviation {amount(upper)} is below the lower one {amount(lower)}"
+            found.append(Notice(NoticeCode.INVERTED_TOLERANCE, message))
+            entry = dataclasses.replace(entry, tolerance=None)
+        if entry.min is not None and entry.max is not None and entry.min > entry.max:
+            message = f"the minimum {amount(entry.min)} is above the maximum {amount(entry.max)}"
+            found.append(Notice(NoticeCode.INCONSISTENT_BOUNDS, message))
+            entry = dataclasses.replace(entry, min=None, max=None)
+        if entry.uncertainty is not None and entry.uncertainty < 0:
+            message = f"the uncertainty {amount(entry.uncertainty)} is negative"
+            found.append(Notice(NoticeCode.NEGATIVE_UNCERTAINTY, message))
+            entry = dataclasses.replace(entry, uncertainty=None)
+        return found, entry
 
     @staticmethod
     def _bounds_notices(entry: ResolvedValue) -> list[Notice]:

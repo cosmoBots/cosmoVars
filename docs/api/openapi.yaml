@@ -220,7 +220,7 @@ components:
       properties:
         code:
           type: string
-          enum: [out_of_bounds, tolerance_out_of_bounds, tolerance_tighter_than_inputs, uncertainty_lower_than_inputs]
+          enum: [out_of_bounds, tolerance_out_of_bounds, tolerance_tighter_than_inputs, uncertainty_lower_than_inputs, inverted_tolerance, inconsistent_bounds, negative_uncertainty]
         message: {type: string}
     Origin:
       description: Procedencia de un valor montado (ADR-0015)

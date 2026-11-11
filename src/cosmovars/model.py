@@ -41,6 +41,9 @@ class NoticeCode(enum.StrEnum):
     TOLERANCE_OUT_OF_BOUNDS = "tolerance_out_of_bounds"
     TOLERANCE_TIGHTER_THAN_INPUTS = "tolerance_tighter_than_inputs"
     UNCERTAINTY_LOWER_THAN_INPUTS = "uncertainty_lower_than_inputs"
+    INVERTED_TOLERANCE = "inverted_tolerance"
+    INCONSISTENT_BOUNDS = "inconsistent_bounds"
+    NEGATIVE_UNCERTAINTY = "negative_uncertainty"
 
 
 #: Tolerance as written by users: one expression (symmetric) or ``(upper, lower)``.
