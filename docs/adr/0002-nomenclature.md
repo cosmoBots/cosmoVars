@@ -113,3 +113,4 @@ cosmotab, cosmoeq, cosmosheet, cosmopar, cosmoquant, cosmodim, cosmoform (libres
 - 2026-11-03: `ValueWarning`/`WarningCode`/`ResolvedValue.warnings` pasan a `Notice`/`NoticeCode`/`ResolvedValue.notices`; nuevos `FormatNotSupportedError` y `SemanticsUnavailableWarning`; sin excepciones genéricas en la API.
 - 2026-11-03: `Parameter` valida solo lo independiente del contexto; sintaxis y unidades en `set()`; los cargadores dejan las definiciones rotas como valores en error.
 - 2026-11-03: `const` es una tabla reservada (no un namespace), ver ADR-0010.
+- 2026-11-11: en `set()`, `None` conserva un campo y `""` lo borra (`unit`, `tolerance`, `uncertainty`, `min`, `max`); `set(meta=…)` sustituye los metadatos enteros, sin mezclarlos, y `Parameter.meta` es de solo lectura.

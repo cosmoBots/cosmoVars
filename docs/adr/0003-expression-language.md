@@ -102,7 +102,7 @@ Como el AST nunca se ejecuta con `eval`, el `TypeError` que daría Python al eje
 - 2026-11-03: nombres reservados para parámetros, tablas y namespaces: palabras clave, `True`/`False`/`None`, `pi`/`e`/`tau`, funciones de la lista blanca y `const`. Añadir una función es un cambio de formato.
 - 2026-11-03: `const` es una tabla reservada de la raíz (no un namespace), prohibida como nombre de tabla en cualquier ámbito y como namespace.
 - 2026-11-03: los límites tienen constante con nombre en `expr/parser.py` (`MAX_EXPONENT = 64`, `MAX_STRING_LENGTH = 256` añadidos): exponentes y strings de ingeniería son pequeños; el límite corta el abuso (enteros gigantes, cadenas que se duplican por referencias).
-- 2026-11-10: `MAX_INT_BITS = 1024` (decisión menor al corregir un fallo, a validar): `MAX_EXPONENT` limita cada `**`, pero encadenados (`((2**64)**64)**64`, o `a * a` por referencias) el entero crecía sin límite. 1024 bits es aproximadamente el rango de un `float`.
+- 2026-11-10: `MAX_INT_BITS = 1024` (decisión tomada al corregir un fallo, confirmada el 2026-11-11): `MAX_EXPONENT` limita cada `**`, pero encadenados (`((2**64)**64)**64`, o `a * a` por referencias) el entero crecía sin límite. 1024 bits es aproximadamente el rango de un `float`.
 
 ## Relacionado
 - Representación legible de expresiones (LaTeX): idea registrada, fuera del alcance de este ADR; ver [estudio](../studies/expression-rendering.md).
