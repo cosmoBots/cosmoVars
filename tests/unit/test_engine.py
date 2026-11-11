@@ -106,3 +106,18 @@ def test_integer_parameters_tolerate_conversion_noise(store: Store) -> None:
         assert store.value("t.n") == k
     store.set("t.n", "300.001[mm]", unit="mm", type=ParamType.INT)
     assert isinstance(store.snapshot()["t.n"].error, EvaluationError)
+
+
+@pytest.mark.req("REQ-PAR-007")
+def test_results_that_are_not_finite_are_errors(store: Store) -> None:
+    """``inf`` and ``nan`` are not values, and JSON cannot store them."""
+    store.set("t.big", "1e308 * 10")
+    store.set("t.nan", "1e308 * 10 - 1e308 * 10")
+    store.set("t.whole", "1e308 * 10", type=ParamType.INT)
+    for ref in ("t.big", "t.nan", "t.whole"):
+        resolved = store.snapshot()[ref]
+        assert isinstance(resolved.error, EvaluationError)
+        assert "not finite" in str(resolved.error)
+        assert resolved.value is None
+    store.set("t.fine", "1e308")
+    assert store.value("t.fine") == 1e308

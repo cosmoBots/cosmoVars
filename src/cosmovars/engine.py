@@ -365,6 +365,9 @@ class _Run:
                 )
             if target is not None:
                 text = self.units.format_unit(self.units.parse_unit(target)) or None
+        if isinstance(magnitude, float) and not math.isfinite(magnitude):
+            # inf and nan are not values: 1e308 * 10, or the difference of two of them.
+            raise EvaluationError("the result is not finite")
         if param.type is ParamType.INT:
             whole = round(magnitude)
             # A conversion may leave float noise (0.1[m] * 3 is 300.00000000000006 mm).
