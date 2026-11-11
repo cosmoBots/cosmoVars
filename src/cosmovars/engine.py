@@ -438,6 +438,9 @@ class _Run:
         def number(text: str) -> float:
             expression = parse(text)
             raw = evaluate(expression, self._resolver(ref), self.units)
+            if entry.unit is None and hasattr(raw, "magnitude") and hasattr(raw, "unit"):
+                # The nominal is a plain number: 50[percent] is 0.5, and 5[m] is an error.
+                raw = self.units.to(raw, "1").magnitude
             return float(self._finish(raw, _NUMBER, entry.unit)[0])
 
         if name == "tolerance":

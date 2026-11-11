@@ -11,6 +11,7 @@ from cosmovars import (
     ParamType,
     Status,
     Store,
+    UnitError,
     UnresolvedReferenceError,
 )
 from cosmovars.model import tolerance_pair
@@ -193,3 +194,17 @@ def test_rename_rewrites_field_expressions(geom: Store) -> None:
     param = geom.parameter("geom.width")
     assert param.max == "req.limite"
     assert param.tolerance == ("0.01 * width", "-(0.01 * width)")
+
+
+@pytest.mark.req("REQ-PAR-012")
+def test_field_units_on_a_nominal_without_unit(geom: Store) -> None:
+    """A plain nominal takes dimensionless fields by value and refuses any other unit."""
+    geom.set("geom.fill", "0.3", max="50[percent]", tolerance="5[percent]")
+    resolved = geom.snapshot()["geom.fill"]
+    assert resolved.status is Status.OK
+    assert resolved.max == pytest.approx(0.5)
+    assert resolved.tolerance == pytest.approx((0.05, -0.05))
+    assert not resolved.notices
+    geom.set("geom.ratio", "3", min="5[m]")
+    assert isinstance(geom.snapshot()["geom.ratio"].error, UnitError)
+    assert geom.snapshot()["geom.ratio"].min is None
