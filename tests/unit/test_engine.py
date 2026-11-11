@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
-from cosmovars import EvaluationError, ParamType, Store
+from cosmovars import EvaluationError, ParamType, Ref, ResolvedValue, Snapshot, Store
 
 pytestmark = pytest.mark.milestone("M1")
 
@@ -44,6 +46,29 @@ def test_stores_are_independent() -> None:
     one.set("t.a", "1")
     two.set("u.b", "t.a + 1")
     assert two.snapshot()["u.b"].error is not None
+
+
+@pytest.mark.req("REQ-CON-001")
+def test_lookup_survives_a_concurrent_flatten(store: Store) -> None:
+    """A reader in the middle of a lookup while another flattens the same snapshot.
+
+    The switch between threads is forced at the worst point: after the reader took the
+    layer and before it looks into it.
+    """
+    store.set("t.a", "1")
+    base = store.snapshot()
+    key = Ref.parse("t.a")
+    layers: list[Snapshot] = []
+
+    class Switching(dict[Ref, ResolvedValue]):
+        def get(self, ref: Ref, default: Any = None) -> Any:
+            len(layers[0])  # the other reader: flattens the layer
+            return super().get(ref, default)
+
+    layers.append(Snapshot._layer(base, Switching(), frozenset(), frozenset()))
+    assert layers[0].by_ref()[key].value == 1
+    assert layers[0]["t.a"].value == 1
+    assert len(layers[0]) == 1
 
 
 @pytest.mark.req("REQ-DEP-006")

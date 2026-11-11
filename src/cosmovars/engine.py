@@ -16,6 +16,7 @@ import math
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from typing import Any
 
+from cosmovars._layered import Layered
 from cosmovars.errors import (
     CosmovarsError,
     CycleError,
@@ -45,10 +46,6 @@ _RELATIVE_STEP = 1e-6
 _INTEGER_TOLERANCE = 1e-12
 
 
-#: A snapshot is flattened when its chain of layers grows past this depth.
-_MAX_DEPTH = 32
-
-
 class Snapshot(Mapping[str, ResolvedValue]):
     """Immutable set of resolved values of a store at a revision.
 
@@ -56,11 +53,11 @@ class Snapshot(Mapping[str, ResolvedValue]):
     (REQ-NFR-008, REQ-CON-001). Keys are textual references (``"chasis.largo"``).
 
     A snapshot produced by an evaluation shares everything unchanged with the previous
-    one: it is a thin layer over it, flattened every few layers, so a write costs
-    proportionally to what it affects and not to the size of the store.
+    one (:class:`~cosmovars._layered.Layered`), so a write costs proportionally to what
+    it affects and not to the size of the store.
     """
 
-    __slots__ = ("_base", "_delta", "_depth", "_flat", "_gone", "_view", "revision", "touched")
+    __slots__ = ("_lookup", "_values", "_view", "revision", "touched")
 
     def __init__(
         self,
@@ -68,15 +65,15 @@ class Snapshot(Mapping[str, ResolvedValue]):
         revision: int | None = None,
         touched: frozenset[Ref] = frozenset(),
     ) -> None:
-        self._base: Snapshot | None = None
-        self._delta: Mapping[Ref, ResolvedValue] = dict(values)
-        self._gone: frozenset[Ref] = frozenset()
-        self._depth = 0
-        self._flat: Mapping[Ref, ResolvedValue] | None = self._delta
-        self._view = _RefView(self)
+        self._bind(Layered(values))
         self.revision = revision
         #: References assigned by the evaluation that produced this snapshot.
         self.touched = touched
+
+    def _bind(self, values: Layered[Ref, ResolvedValue]) -> None:
+        self._values = values
+        self._lookup: Callable[[Ref], ResolvedValue | None] = values.get
+        self._view = _RefView(self)
 
     @classmethod
     def _layer(
@@ -87,14 +84,9 @@ class Snapshot(Mapping[str, ResolvedValue]):
         touched: frozenset[Ref],
     ) -> Snapshot:
         layer = cls.__new__(cls)
-        layer._base, layer._delta, layer._gone = base, delta, gone
-        layer._depth = base._depth + 1
-        layer._flat = None
-        layer._view = _RefView(layer)
+        layer._bind(base._values.child(delta, gone))
         layer.revision = base.revision
         layer.touched = touched
-        if layer._depth > _MAX_DEPTH:
-            layer._flatten()
         return layer
 
     def with_revision(self, revision: int) -> Snapshot:
@@ -103,34 +95,8 @@ class Snapshot(Mapping[str, ResolvedValue]):
         same.revision = revision
         return same
 
-    def _lookup(self, ref: Ref) -> ResolvedValue | None:
-        layer: Snapshot | None = self
-        while layer is not None:
-            if layer._flat is not None:
-                return layer._flat.get(ref)
-            found = layer._delta.get(ref)
-            if found is not None:
-                return found
-            if ref in layer._gone:
-                return None
-            layer = layer._base
-        return None
-
     def _flatten(self) -> Mapping[Ref, ResolvedValue]:
-        if self._flat is None:
-            layers: list[Snapshot] = []
-            layer: Snapshot | None = self
-            while layer is not None and layer._flat is None:
-                layers.append(layer)
-                layer = layer._base
-            merged = dict(layer._flat) if layer is not None and layer._flat is not None else {}
-            for each in reversed(layers):
-                for ref in each._gone:
-                    merged.pop(ref, None)
-                merged.update(each._delta)
-            self._flat = merged
-            self._base, self._delta, self._gone, self._depth = None, {}, frozenset(), 0
-        return self._flat
+        return self._values.flat()
 
     def __getitem__(self, key: str) -> ResolvedValue:
         try:

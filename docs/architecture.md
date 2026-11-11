@@ -54,7 +54,7 @@ Un módulo solo puede importar capas **estrictamente inferiores** o módulos de 
 
 | Nivel | Paquete / módulo | Responsabilidad |
 |---|---|---|
-| 0 | `errors`, `_planned`, `_version`, `_names` | Excepciones y avisos, marcador de funcionalidad planificada, versión, nombres del lenguaje (funciones, constantes, reservados) |
+| 0 | `errors`, `_planned`, `_version`, `_names`, `_layered` | Excepciones y avisos, marcador de funcionalidad planificada, versión, nombres del lenguaje (funciones, constantes, reservados), mapa inmutable por capas del estado publicado |
 | 1 | `_features`, `semantics` | Carga perezosa de extras (`require`), `FORMAT_VERSION`, `ENGINE_SEMANTICS`, cabecera del store |
 | 2 | `units` | Puerto `UnitSystem`, `Quantity`; motor propio `native`, solo stdlib (ADR-0004) |
 | 2 | `model` | `Parameter`, `Table`, `Ref`, `ResolvedValue`, tipos, validación |

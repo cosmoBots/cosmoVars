@@ -60,6 +60,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Fields of a parameter without unit: a dimensionless field is read by value (`max="50[percent]"` is 0.5) and a field with any other unit is a `UnitError` instead of losing its unit.
 - Integer parameters accept the float noise of a unit conversion (`0.1[m] * 3` in `mm` is 300).
 - `set()` clears `tolerance`, `uncertainty`, `min` and `max` with `""`, as it already did with `unit`, and takes `meta`; `Parameter.meta` is read-only.
+- A snapshot read while another thread flattens its layers no longer misses existing values.
 - Errors stored as values keep no traceback (they retained the evaluation and the previous snapshot), and reading them with `value()` no longer grows it.
 - Sorting `Ref`s with and without namespace no longer raises `TypeError` (root first).
 - `==` and `!=` between incompatible units raise `UnitError`, as `<` does, instead of returning `False` (REQ-UNI-002); text and booleans still compare unequal.
