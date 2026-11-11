@@ -180,3 +180,16 @@ def test_ref_parse_and_str_round_trip(text: str, ref: Ref) -> None:
 def test_mixed_refs_sort_root_first() -> None:
     refs = [Ref("ns", "a", "x"), Ref(None, "b", "y"), Ref(None, "a", "z")]
     assert sorted(refs) == [Ref(None, "a", "z"), Ref(None, "b", "y"), Ref("ns", "a", "x")]
+
+
+@pytest.mark.req("REQ-PAR-005")
+def test_meta_is_written_through_set_and_read_only(store: Store) -> None:
+    store.set("t.p", "1", meta={"source": "ICD-12"})
+    assert dict(store.parameter("t.p").meta) == {"source": "ICD-12"}
+    store.set("t.p", "2")  # None keeps it
+    assert dict(store.parameter("t.p").meta) == {"source": "ICD-12"}
+    with pytest.raises(TypeError):
+        store.parameter("t.p").meta["source"] = "other"  # type: ignore[index]
+    store.set("t.p", "2", meta={})
+    assert dict(store.parameter("t.p").meta) == {}
+    assert Parameter("p", "1", meta={"a": 1}) == Parameter("p", "1", meta={"a": 1})

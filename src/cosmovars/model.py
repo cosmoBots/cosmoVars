@@ -7,6 +7,7 @@ import functools
 import re
 from collections.abc import Container, Mapping
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, Literal
 
 from cosmovars._names import CONSTANTS_TABLE, RESERVED_NAMES
@@ -156,6 +157,8 @@ class Parameter:
 
     def __post_init__(self) -> None:
         validate_parameter(self)
+        # Definitions are immutable: a read-only copy, so nobody edits the stored one.
+        object.__setattr__(self, "meta", MappingProxyType(dict(self.meta)))
 
 
 @dataclass(frozen=True, slots=True)

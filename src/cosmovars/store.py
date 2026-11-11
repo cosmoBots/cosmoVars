@@ -669,10 +669,12 @@ class Store(ParameterSpace):
         uncertainty: str | None = None,
         min: str | None = None,
         max: str | None = None,
+        meta: Mapping[str, Any] | None = None,
     ) -> None:
         """Create or update the parameter ``ref`` (``table.name`` / ``ns.table.name``).
 
-        ``None`` keeps the current value of a field (``unit=""`` clears the unit).
+        ``None`` keeps the current value of a field; ``""`` clears ``unit``, ``tolerance``,
+        ``uncertainty``, ``min`` and ``max``. ``meta`` replaces the free-form metadata.
         ``tolerance`` is one expression (symmetric) or signed ``(upper, lower)`` deviations
         (ADR-0017). A bare number takes the declared unit (``"120"`` with ``unit="mm"`` is
         stored as ``120[mm]``, REQ-PAR-008). Raises
@@ -699,15 +701,15 @@ class Store(ParameterSpace):
             if tags is not None
             else (existing.tags if existing else frozenset()),
             locked=locked if locked is not None else (existing.locked if existing else False),
-            tolerance=tolerance_pair(tolerance)
+            tolerance=(tolerance_pair(tolerance) if tolerance else None)
             if tolerance is not None
             else (existing.tolerance if existing else None),
-            uncertainty=uncertainty
+            uncertainty=(uncertainty or None)
             if uncertainty is not None
             else (existing.uncertainty if existing else None),
-            min=min if min is not None else (existing.min if existing else None),
-            max=max if max is not None else (existing.max if existing else None),
-            meta=existing.meta if existing else {},
+            min=(min or None) if min is not None else (existing.min if existing else None),
+            max=(max or None) if max is not None else (existing.max if existing else None),
+            meta=meta if meta is not None else (existing.meta if existing else {}),
         )
         self._validate_syntax(param)
         param = self._completed(param, target, tolerance, uncertainty, min, max)
@@ -740,7 +742,7 @@ class Store(ParameterSpace):
             expression=done(param.expression),
             # Completed as written, before a symmetric tolerance becomes ``(t, -(t))``.
             tolerance=param.tolerance
-            if tolerance is None
+            if not tolerance
             else tolerance_pair(
                 done(tolerance)
                 if isinstance(tolerance, str)

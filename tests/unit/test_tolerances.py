@@ -208,3 +208,29 @@ def test_field_units_on_a_nominal_without_unit(geom: Store) -> None:
     geom.set("geom.ratio", "3", min="5[m]")
     assert isinstance(geom.snapshot()["geom.ratio"].error, UnitError)
     assert geom.snapshot()["geom.ratio"].min is None
+
+
+@pytest.mark.req("REQ-PAR-009", "REQ-PAR-010", "REQ-PAR-011")
+def test_fields_can_be_removed(geom: Store) -> None:
+    geom.set(
+        "geom.ancho",
+        "10[mm]",
+        tolerance="0.1[mm]",
+        uncertainty="0.01[mm]",
+        min="5[mm]",
+        max="8[mm]",
+    )
+    assert codes(geom, "geom.ancho") == {NoticeCode.OUT_OF_BOUNDS}
+    geom.set("geom.ancho", "10[mm]")  # None keeps them
+    assert geom.parameter("geom.ancho").max == "8[mm]"
+    geom.set("geom.ancho", "10[mm]", tolerance="", uncertainty="", min="", max="")
+    param = geom.parameter("geom.ancho")
+    assert (param.tolerance, param.uncertainty, param.min, param.max) == (None, None, None, None)
+    resolved = geom.snapshot()["geom.ancho"]
+    assert (resolved.tolerance, resolved.uncertainty, resolved.min, resolved.max) == (
+        None,
+        None,
+        None,
+        None,
+    )
+    assert not resolved.notices

@@ -59,6 +59,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - A temperature difference (`delta_degC`, `delta_degF`) no longer converts to a point of a scale: `30[degC] - 20[degC]` with `unit="degC"` is a `UnitError` instead of −263.15.
 - Fields of a parameter without unit: a dimensionless field is read by value (`max="50[percent]"` is 0.5) and a field with any other unit is a `UnitError` instead of losing its unit.
 - Integer parameters accept the float noise of a unit conversion (`0.1[m] * 3` in `mm` is 300).
+- `set()` clears `tolerance`, `uncertainty`, `min` and `max` with `""`, as it already did with `unit`, and takes `meta`; `Parameter.meta` is read-only.
 - Errors stored as values keep no traceback (they retained the evaluation and the previous snapshot), and reading them with `value()` no longer grows it.
 - Sorting `Ref`s with and without namespace no longer raises `TypeError` (root first).
 - `==` and `!=` between incompatible units raise `UnitError`, as `<` does, instead of returning `False` (REQ-UNI-002); text and booleans still compare unequal.

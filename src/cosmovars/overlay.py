@@ -101,10 +101,13 @@ class ParameterSpace:
         uncertainty: str | None = None,
         min: str | None = None,
         max: str | None = None,
+        meta: Mapping[str, Any] | None = None,
     ) -> None:
         """Create or update the parameter ``ref`` (``table.name`` / ``ns.table.name``).
 
-        ``None`` keeps the current value of a field. ``tolerance`` is one expression
+        ``None`` keeps the current value of a field; ``""`` clears ``unit``, ``tolerance``,
+        ``uncertainty``, ``min`` and ``max``. ``meta`` replaces the free-form metadata.
+        ``tolerance`` is one expression
         (symmetric) or signed ``(upper, lower)`` deviations (ADR-0017). Raises
         :class:`~cosmovars.errors.ExpressionError` for invalid syntax and
         :class:`~cosmovars.errors.UnitError` for unknown units (ADR-0002).
@@ -200,6 +203,7 @@ class TableView:
         uncertainty: str | None = None,
         min: str | None = None,
         max: str | None = None,
+        meta: Mapping[str, Any] | None = None,
     ) -> None:
         """Create or update a parameter; see :meth:`ParameterSpace.set`."""
         self.space.set(
@@ -214,6 +218,7 @@ class TableView:
             uncertainty=uncertainty,
             min=min,
             max=max,
+            meta=meta,
         )
 
     def delete(self, name: str) -> None:
