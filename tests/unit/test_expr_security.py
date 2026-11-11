@@ -12,7 +12,7 @@ from cosmovars import (
     Store,
 )
 from cosmovars.expr import ALLOWED_FUNCTIONS, parse
-from cosmovars.expr.parser import MAX_DEPTH, MAX_LENGTH, MAX_STRING_LENGTH
+from cosmovars.expr.parser import MAX_DEPTH, MAX_INT_BITS, MAX_LENGTH, MAX_STRING_LENGTH
 
 FORBIDDEN = [
     "__import__('os')",
@@ -84,3 +84,18 @@ def test_string_growth_is_limited(store: Store) -> None:
     for i in range(1, steps + 1):
         store.set(f"t.s{i}", f"s{i - 1} + s{i - 1}", type=ParamType.STR)
     assert isinstance(store.snapshot()[f"t.s{steps}"].error, ExpressionTooComplexError)
+
+
+@pytest.mark.milestone("M1")
+@pytest.mark.req("REQ-EXP-007")
+def test_integers_cannot_grow_without_bound(store: Store) -> None:
+    """Each ``**`` is within ``MAX_EXPONENT``, but chained they would not fit in memory."""
+    store.set("t.nested", "((2 ** 64) ** 64) ** 64")
+    assert isinstance(store.snapshot()["t.nested"].error, ExpressionTooComplexError)
+    store.set("t.a", "(2 ** 64) ** 15", type=ParamType.INT)  # 960 bits: within the limit
+    assert store.value("t.a") == 2**960
+    assert MAX_INT_BITS < 2 * 960
+    store.set("t.b", "a * a", type=ParamType.INT)  # through a reference
+    assert isinstance(store.snapshot()["t.b"].error, ExpressionTooComplexError)
+    store.set("t.literal", "9" * 400, type=ParamType.INT)
+    assert isinstance(store.snapshot()["t.literal"].error, ExpressionTooComplexError)

@@ -15,7 +15,7 @@ from typing import Any
 
 from cosmovars._names import MATH_CONSTANTS
 from cosmovars.errors import EvaluationError, ExpressionTooComplexError, UnitError
-from cosmovars.expr.parser import MAX_EXPONENT, MAX_STRING_LENGTH, Expression
+from cosmovars.expr.parser import MAX_EXPONENT, MAX_INT_BITS, MAX_STRING_LENGTH, Expression
 from cosmovars.units.base import UnitSystem
 
 #: Callback used to read the value of a referenced parameter, as written in the expression.
@@ -75,6 +75,19 @@ def _is_number(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
 
+def _too_large() -> ExpressionTooComplexError:
+    return ExpressionTooComplexError(
+        f"expression is too complex: integer larger than {MAX_INT_BITS} bits"
+    )
+
+
+def _bounded(value: Any) -> Any:
+    """``value``, unless it is an integer over ``MAX_INT_BITS`` (REQ-EXP-007)."""
+    if isinstance(value, int) and value.bit_length() > MAX_INT_BITS:
+        raise _too_large()
+    return value
+
+
 class _Evaluator:
     def __init__(self, resolve: Resolver, units: UnitSystem) -> None:
         self.resolve = resolve
@@ -90,7 +103,7 @@ class _Evaluator:
         return result
 
     def _constant(self, node: ast.Constant) -> Any:
-        return node.value
+        return _bounded(node.value)
 
     def _name(self, node: ast.Name) -> Any:
         if node.id in _MATH:
@@ -146,7 +159,7 @@ class _Evaluator:
                 )
         function = _BINARY[type(node.op)]
         try:
-            return function(left, right)
+            return _bounded(function(left, right))
         except TypeError as error:
             raise EvaluationError(
                 f"'{_symbol(node.op)}' is not defined for {_kind(left)} and {_kind(right)}"
@@ -161,6 +174,12 @@ class _Evaluator:
             raise ExpressionTooComplexError(
                 f"expression is too complex: exponent {exponent} exceeds {MAX_EXPONENT}"
             )
+        if (
+            isinstance(base, int)
+            and isinstance(exponent, int)
+            and base.bit_length() * exponent > MAX_INT_BITS
+        ):  # checked before computing it: the result itself may not fit in memory
+            raise _too_large()
         result = base**exponent
         if isinstance(result, complex):
             raise EvaluationError("the result is not a real number")

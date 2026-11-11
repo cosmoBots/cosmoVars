@@ -55,6 +55,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Performance budgets are firm; the dense store build budget is 1 ms per parameter. Time budgets carry a `timing` marker and are checked with Docker; the CI `perf` job runs only the deterministic ones (stdlib modules, `tracemalloc` memory) and gates the merge.
 
 ### Fixed
+- Integers are limited to `MAX_INT_BITS` (1024 bits): nested powers and products chained through references no longer grow until they exhaust memory (REQ-EXP-007).
 - Sorting `Ref`s with and without namespace no longer raises `TypeError` (root first).
 - `==` and `!=` between incompatible units raise `UnitError`, as `<` does, instead of returning `False` (REQ-UNI-002); text and booleans still compare unequal.
 - Unit error messages name the dimensionless unit as `1` instead of leaving it empty.

@@ -46,6 +46,9 @@ MAX_NODES = 500
 #: string a concatenation may produce.
 MAX_EXPONENT = 64
 MAX_STRING_LENGTH = 256
+#: Largest integer an operation may produce, in bits (about the range of a float). Without
+#: it, powers and products chained through references grow without bound.
+MAX_INT_BITS = 1024
 
 
 @dataclass(frozen=True, slots=True)

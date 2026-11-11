@@ -38,7 +38,7 @@ Las *soft keywords* (`match`, `case`, `type`, `_`) no se reservan: son identific
 
 ### Evaluación
 - **Intérprete propio** que recorre el AST; no se usan `eval()` ni `compile()` de Python. Control total de la semántica (unidades, errores) y de los límites.
-- Límites (constantes en `expr/parser.py`): longitud máxima del texto (`MAX_LENGTH`), profundidad del AST (`MAX_DEPTH`) y número de nodos (`MAX_NODES`) al parsear; magnitud de exponentes (`MAX_EXPONENT`) y longitud de strings resultantes (`MAX_STRING_LENGTH`) al evaluar. Superarlos es `ExpressionTooComplexError`.
+- Límites (constantes en `expr/parser.py`): longitud máxima del texto (`MAX_LENGTH`), profundidad del AST (`MAX_DEPTH`) y número de nodos (`MAX_NODES`) al parsear; magnitud de exponentes (`MAX_EXPONENT`), longitud de strings resultantes (`MAX_STRING_LENGTH`) y tamaño de los enteros (`MAX_INT_BITS`) al evaluar. Superarlos es `ExpressionTooComplexError`.
 - Errores de sintaxis con `lineno/col_offset` y mensaje propio.
 - Cache del AST validado por texto de expresión.
 
@@ -102,6 +102,7 @@ Como el AST nunca se ejecuta con `eval`, el `TypeError` que daría Python al eje
 - 2026-11-03: nombres reservados para parámetros, tablas y namespaces: palabras clave, `True`/`False`/`None`, `pi`/`e`/`tau`, funciones de la lista blanca y `const`. Añadir una función es un cambio de formato.
 - 2026-11-03: `const` es una tabla reservada de la raíz (no un namespace), prohibida como nombre de tabla en cualquier ámbito y como namespace.
 - 2026-11-03: los límites tienen constante con nombre en `expr/parser.py` (`MAX_EXPONENT = 64`, `MAX_STRING_LENGTH = 256` añadidos): exponentes y strings de ingeniería son pequeños; el límite corta el abuso (enteros gigantes, cadenas que se duplican por referencias).
+- 2026-11-10: `MAX_INT_BITS = 1024` (decisión menor al corregir un fallo, a validar): `MAX_EXPONENT` limita cada `**`, pero encadenados (`((2**64)**64)**64`, o `a * a` por referencias) el entero crecía sin límite. 1024 bits es aproximadamente el rango de un `float`.
 
 ## Relacionado
 - Representación legible de expresiones (LaTeX): idea registrada, fuera del alcance de este ADR; ver [estudio](../studies/expression-rendering.md).
