@@ -542,6 +542,8 @@ class NativeUnitSystem:
             )
         if source.is_point and target.is_difference:
             raise UnitError(f"cannot convert the temperature {source} to the difference {target}")
+        if source.is_difference and target.is_point:
+            raise UnitError(f"cannot convert the difference {source} to the temperature {target}")
         if not source.is_point and not target.is_point:
             if source == target:
                 return quantity

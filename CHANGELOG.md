@@ -56,6 +56,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 
 ### Fixed
 - Integers are limited to `MAX_INT_BITS` (1024 bits): nested powers and products chained through references no longer grow until they exhaust memory (REQ-EXP-007).
+- A temperature difference (`delta_degC`, `delta_degF`) no longer converts to a point of a scale: `30[degC] - 20[degC]` with `unit="degC"` is a `UnitError` instead of −263.15.
 - Sorting `Ref`s with and without namespace no longer raises `TypeError` (root first).
 - `==` and `!=` between incompatible units raise `UnitError`, as `<` does, instead of returning `False` (REQ-UNI-002); text and booleans still compare unequal.
 - Unit error messages name the dimensionless unit as `1` instead of leaving it empty.

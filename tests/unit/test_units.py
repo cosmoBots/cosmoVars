@@ -132,3 +132,16 @@ def test_fingerprint_is_deterministic() -> None:
     """
     first, second = get_unit_system(), get_unit_system()
     assert first.fingerprint() == second.fingerprint() != ""
+
+
+@pytest.mark.milestone("M1")
+@pytest.mark.req("REQ-UNI-006")
+def test_a_temperature_difference_is_not_a_temperature(store: Store) -> None:
+    """10 degrees of difference are not -263.15 degC."""
+    store.set("t.rise", "30[degC] - 20[degC]")
+    assert (store.value("t.rise"), store.unit("t.rise")) == (10, "delta_degC")
+    for expression in ("30[degC] - 20[degC]", "10[delta_degC]", "18[delta_degF]"):
+        store.set("t.point", expression, unit="degC")
+        assert isinstance(store.snapshot()["t.point"].error, UnitError)
+    store.set("t.point", "20[degC] + 10[delta_degC]", unit="degC")
+    assert store.value("t.point") == pytest.approx(30)
