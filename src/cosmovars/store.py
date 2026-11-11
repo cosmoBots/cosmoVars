@@ -124,6 +124,11 @@ def _qualified(key: TableKey) -> str:
     return f"{key[0]}.{key[1]}" if key[0] else key[1]
 
 
+def _trimmed[T](text: T) -> T:
+    """``text`` without surrounding whitespace; anything that is not text, as it is."""
+    return text.strip() if isinstance(text, str) else text  # type: ignore[return-value]
+
+
 def _field_texts(param: Parameter, name: Field) -> list[str]:
     """The expression texts of one field of a parameter."""
     if name == "tolerance":
@@ -755,6 +760,13 @@ class Store(ParameterSpace):
         target = Ref.parse(ref)
         if (target.namespace, target.table) not in self._tables:
             raise ModelError(f"no table {_qualified((target.namespace, target.table))!r}")
+        # Texts are stored without the spaces around them (a cell pasted from a sheet).
+        expression = _trimmed(expression)
+        uncertainty, min, max = _trimmed(uncertainty), _trimmed(min), _trimmed(max)
+        if isinstance(tolerance, tuple):
+            tolerance = (_trimmed(tolerance[0]), _trimmed(tolerance[1]))
+        else:
+            tolerance = _trimmed(tolerance)
         existing = self._params.get(target)
         if existing is not None and existing.locked:
             raise LockedParameterError(f"{ref} is locked: unlock it before editing")

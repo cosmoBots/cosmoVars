@@ -193,3 +193,16 @@ def test_meta_is_written_through_set_and_read_only(store: Store) -> None:
     store.set("t.p", "2", meta={})
     assert dict(store.parameter("t.p").meta) == {}
     assert Parameter("p", "1", meta={"a": 1}) == Parameter("p", "1", meta={"a": 1})
+
+
+@pytest.mark.req("REQ-PAR-004")
+def test_texts_are_stored_without_surrounding_spaces(store: Store) -> None:
+    """A cell pasted from a sheet often starts with a space, which Python reads as an indent."""
+    store.set("t.p", "  5[mm] ", min=" 1[mm]", tolerance=(" 0.1[mm]", "-0.2[mm] "))
+    param = store.parameter("t.p")
+    assert param.expression == "5[mm]"
+    assert param.min == "1[mm]"
+    assert param.tolerance == ("0.1[mm]", "-0.2[mm]")
+    assert store.value("t.p") == 5
+    store.set("t.p", "5[mm]", min="  ")  # only spaces: cleared, like ""
+    assert store.parameter("t.p").min is None
