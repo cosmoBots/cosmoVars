@@ -36,6 +36,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Default units per store (ADR-0018, REQ-UNI-010): `Store(default_units=…)`, `default_units()`/`set_default_units()` (versioned), presets `SI_DEFAULTS` and `ENGINEERING_DEFAULTS`; on save, bare literals added to, subtracted from or compared with a quantity take the default unit of its dimension, and literal arguments of `sin`/`cos`/`tan` the default angle unit.
 
 ### Changed
+- Built-in functions have a single table, `cosmovars._names.FUNCTIONS`, with the number of arguments each one takes; a wrong count says so (`round() takes 1 or 2 arguments, got 3`).
 - The package version lives only in `src/cosmovars/_version.py` (read by hatch at build time) instead of being read from the distribution metadata at import: `import cosmovars` no longer loads `importlib.metadata` (~60 % faster import, less than half the modules).
 - Exceptions renamed with an `Error` suffix and warnings with `Warning` (`UnresolvedReferenceError`, `HeadMovedError`, `FeatureNotInstalledError`, `ReferenceRetargetedWarning`…).
 - Table operations take qualified names (`"ligero.chasis"`) instead of a `namespace=` argument.

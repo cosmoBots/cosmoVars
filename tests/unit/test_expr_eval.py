@@ -7,6 +7,8 @@ import math
 import pytest
 
 from cosmovars import EvaluationError, ModelError, ParamType, Store
+from cosmovars._names import ALLOWED_FUNCTIONS, FUNCTIONS
+from cosmovars.expr import evaluator
 
 pytestmark = pytest.mark.milestone("M1")
 
@@ -80,3 +82,22 @@ def test_const_is_a_reserved_table_name(store: Store) -> None:
 def test_trigonometry_accepts_angles(store: Store, text: str) -> None:
     store.set("t.p", text)
     assert store.value("t.p") == pytest.approx(1)
+
+
+@pytest.mark.req("REQ-EXP-002", "REQ-EXP-011")
+def test_every_listed_function_is_implemented_and_checks_its_arguments(store: Store) -> None:
+    """One list of functions: the evaluator implements exactly the names of the table."""
+    assert set(evaluator._HANDLERS) == set(FUNCTIONS) == ALLOWED_FUNCTIONS
+    implemented = {name[2:] for name in vars(evaluator._Functions) if name.startswith("f_")}
+    assert implemented == ALLOWED_FUNCTIONS
+    for name, (fewest, most) in FUNCTIONS.items():
+        store.set("t.ok", f"{name}({', '.join(['0.5'] * fewest)})")
+        assert store.snapshot()["t.ok"].error is None, name
+        wrong = [fewest - 1] if most is None else [fewest - 1, most + 1]
+        for count in wrong:
+            store.set("t.bad", f"{name}({', '.join(['0.5'] * count)})")
+            error = store.snapshot()["t.bad"].error
+            assert isinstance(error, EvaluationError), (name, count)
+            assert f"{name}() takes" in str(error), (name, count)
+    store.set("t.bad", "round(1.234, 2, 3)")
+    assert str(store.snapshot()["t.bad"].error) == "round() takes 1 or 2 arguments, got 3"

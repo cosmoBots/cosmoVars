@@ -13,7 +13,7 @@ import operator
 from collections.abc import Callable
 from typing import Any
 
-from cosmovars._names import MATH_CONSTANTS
+from cosmovars._names import FUNCTIONS, MATH_CONSTANTS
 from cosmovars.errors import EvaluationError, ExpressionTooComplexError, UnitError
 from cosmovars.expr.parser import MAX_EXPONENT, MAX_INT_BITS, MAX_STRING_LENGTH, Expression
 from cosmovars.units.base import UnitSystem
@@ -223,18 +223,24 @@ class _Evaluator:
 
 
 class _Functions:
-    """The built-in function whitelist (``cosmovars._names.ALLOWED_FUNCTIONS``)."""
+    """The built-in functions: the method ``f_<name>`` implements ``<name>``.
+
+    Each one adds to its ``math`` counterpart the rule for units: what it accepts (an
+    angle, a plain number, compatible quantities) and what unit the result has. The
+    table of names and argument counts is ``cosmovars._names.FUNCTIONS``; ``_HANDLERS``
+    below pairs it with these methods when the module is imported.
+    """
 
     def __init__(self, units: UnitSystem) -> None:
         self.units = units
 
     def call(self, name: str, args: list[Any]) -> Any:
-        handler: Callable[..., Any] = getattr(self, "f_" + name)
+        fewest, most = FUNCTIONS[name]
+        if len(args) < fewest or (most is not None and len(args) > most):
+            raise EvaluationError(f"{name}() takes {_arity(fewest, most)}, got {len(args)}")
         try:
-            return handler(*args)
+            return _HANDLERS[name](self, *args)
         except TypeError as error:
-            if "positional argument" in str(error) or "required" in str(error):
-                raise EvaluationError(f"{name}() called with {len(args)} argument(s)") from error
             raise EvaluationError(f"{name}() is not defined for these arguments") from error
         except ValueError as error:
             raise EvaluationError(f"{name}(): {error}") from error
@@ -328,8 +334,6 @@ class _Functions:
         return math.log10(self._scalar(x))
 
     def f_hypot(self, *args: Any) -> Any:
-        if not args:
-            raise TypeError("required positional argument")
         values = self._same_unit(*args)
         magnitude = math.hypot(*values)
         first = args[0]
@@ -359,8 +363,6 @@ class _Functions:
         return self._extreme(args, max)
 
     def _extreme(self, args: tuple[Any, ...], pick: Callable[..., Any]) -> Any:
-        if not args:
-            raise TypeError("required positional argument")
         self._same_unit(*args)  # checks the kinds and the dimensions
         try:
             return pick(args)
@@ -386,6 +388,25 @@ class _Functions:
         if _is_quantity(value):
             return value
         raise UnitError(f"cannot mix a plain number with {self.units.format_unit(like.unit)}")
+
+
+def _arity(fewest: int, most: int | None) -> str:
+    """``(1, 2)`` as ``"1 or 2 arguments"``, for messages."""
+    if most is None:
+        return f"at least {fewest} argument{'s' if fewest != 1 else ''}"
+    if fewest == most:
+        return f"{fewest} argument{'s' if fewest != 1 else ''}"
+    return f"{fewest} to {most} arguments" if most - fewest > 1 else f"{fewest} or {most} arguments"
+
+
+#: The implementation of each function of the table. Importing the module fails if a
+#: function has no ``f_<name>`` method, or a method has no entry in the table.
+_HANDLERS: dict[str, Callable[..., Any]] = {
+    name: getattr(_Functions, "f_" + name) for name in FUNCTIONS
+}
+_UNLISTED = {name[2:] for name in vars(_Functions) if name.startswith("f_")} - set(FUNCTIONS)
+if _UNLISTED:
+    raise ImportError(f"functions missing from cosmovars._names.FUNCTIONS: {sorted(_UNLISTED)}")
 
 
 def _symbol(op: ast.AST) -> str:
