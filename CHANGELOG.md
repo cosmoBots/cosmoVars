@@ -12,7 +12,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - pyodide check: `tests/pyodide` runs the core test suite inside pyodide 314 (Node, Docker: `docker compose --profile pyodide run --build --rm pyodide`), and a CI `pyodide` job gates the merge (REQ-NFR-005, now in M2).
 - Example notebooks in `examples/`: getting started, mechanics and structures, mechatronics, and optical systems, each with several related tables; `tests/examples` runs them in the default suite without Jupyter and refreshes their stored outputs.
 - `README.md` in English, like the rest of the user-facing documentation (the design documentation stays in Spanish).
-- Design documentation: spec analysis, requirements catalogue, glossary, architecture, ADRs 0001–0017, roadmap, trade-offs, testing strategy, and development workflow.
+- Design documentation: spec analysis, requirements catalogue, glossary, architecture, ADRs 0001–0019, roadmap, trade-offs, testing strategy, and development workflow.
 - Project skeleton: packaging (`uv`, hatchling), lint/format (ruff), type checking (mypy), tests (pytest + hypothesis), pre-commit hooks, GitHub Actions CI, Docker service stub.
 - Public API outline of the core (model, units port, expressions, graph, engine, overlays, store, backends, io, CLI, service) with milestone-gated tests traceable to requirement IDs.
 - ODS as reference spreadsheet format (stdlib), XLSX with the same layout, three-way sheet import (`cosmovars.io.sheets`).

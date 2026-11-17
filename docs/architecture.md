@@ -44,32 +44,39 @@ flowchart TB
   ST --> BK
   ENG --> EXP --> UN
   GR --> MOD
-  EXP --> MOD
   BK --> MOD
 ```
 
-## 2. Capas y reglas de dependencia
+## 2. Grupos y reglas de dependencia
 
-Un módulo solo puede importar capas **estrictamente inferiores** o módulos de su propio paquete. Lo verifica `tests/architecture/test_layering.py` (REQ-NFR-009), cuya tabla `LAYERS` debe mantenerse sincronizada con esta.
+Tres reglas (ADR-0019), comprobadas por `tests/architecture/test_layering.py` (REQ-NFR-009):
 
-| Nivel | Paquete / módulo | Responsabilidad |
+1. **Cuatro grupos**, de abajo arriba: base → núcleo → formatos → entradas. Un módulo importa de su propio grupo o de uno inferior. Ningún módulo importa la fachada, y la fachada no importa formatos ni entradas.
+2. **Sin ciclos** entre los paquetes del núcleo.
+3. **Hojas**: `units` y `model` solo importan base; `expr` solo importa base y el puerto de unidades (`units.base`).
+
+Los imports solo de tipos (`TYPE_CHECKING`) cuentan igual. Un paquete nuevo es del núcleo salvo que se diga otra cosa; el test solo lista los grupos base, formatos y entradas, y las hojas.
+
+| Grupo | Paquete / módulo | Responsabilidad |
 |---|---|---|
-| 0 | `errors`, `_planned`, `_version`, `_names`, `_layered` | Excepciones y avisos, marcador de funcionalidad planificada, versión, nombres del lenguaje (funciones, constantes, reservados), mapa inmutable por capas del estado publicado |
-| 1 | `_features`, `semantics` | Carga perezosa de extras (`require`), `FORMAT_VERSION`, `ENGINE_SEMANTICS`, cabecera del store |
-| 2 | `units` | Puerto `UnitSystem`, `Quantity`; motor propio `native`, solo stdlib (ADR-0004) |
-| 2 | `model` | `Parameter`, `Table`, `Ref`, `ResolvedValue`, tipos, validación |
-| 3 | `expr` | Parser AST con whitelist, extracción y reescritura de referencias, evaluador, funciones |
-| 3 | `backends` | Protocol `Backend` (CAS `append_revision`), `memory`, `jsonfile`, `sqlite` (solo stdlib) |
-| 4 | `graph` | DAG del store, orden topológico, ciclos, dependientes |
-| 5 | `engine` | Evaluación completa/incremental, `Snapshot` inmutable |
-| 6 | `overlay` | `ParameterSpace`, `Overlay` → `Session`/`Variant`, commit, conflictos, diff |
-| 6 | `mounts` | `Mount`: store montado como namespace |
-| 7 | `store` | `Store`: tablas, escrituras, historial, tags, variantes, montajes, semántica |
-| 8 | `io` | Formatos de import/export (registro enchufable; `xlsx`/`yaml` como extras) |
-| 9 | `cli`, `service` *(extra)* | Línea de comandos; app HTTP |
-| 10 | `cosmovars` (fachada) | API pública; no importa `io`, `cli` ni `service` |
+| Base | `errors`, `_planned`, `_version`, `_names`, `_layered` | Excepciones y avisos, marcador de funcionalidad planificada, versión, nombres del lenguaje (funciones, constantes, reservados), mapa inmutable por capas del estado publicado |
+| Base | `_features`, `semantics` | Carga perezosa de extras (`require`), `FORMAT_VERSION`, `ENGINE_SEMANTICS`, cabecera del store |
+| Núcleo (hoja) | `units` | Puerto `UnitSystem`, `Quantity`; motor propio `native`, solo stdlib (ADR-0004) |
+| Núcleo (hoja) | `model` | `Parameter`, `Table`, `Ref`, `ResolvedValue`, tipos, validación |
+| Núcleo (hoja) | `expr` | Parser AST con whitelist, extracción y reescritura de referencias, evaluador, funciones |
+| Núcleo | `backends` | Protocol `Backend` (CAS `append_revision`), `memory`, `jsonfile`, `sqlite` (solo stdlib) |
+| Núcleo | `graph` | DAG del store, orden topológico, ciclos, dependientes |
+| Núcleo | `engine` | Evaluación completa/incremental, `Snapshot` inmutable |
+| Núcleo | `overlay` | `ParameterSpace`, `Overlay` → `Session`/`Variant`, `Track`, commit, conflictos, diff |
+| Núcleo | `mounts` | `Mount`: store montado como namespace |
+| Núcleo | `store` | `Store`: tablas, escrituras, historial, tags, variantes, montajes, semántica |
+| Formatos | `io` | Formatos de import/export (registro enchufable; `xlsx`/`yaml` como extras) |
+| Entradas | `cli`, `service` *(extra)* | Línea de comandos; app HTTP |
+| Fachada | `cosmovars` | API pública; no importa `io`, `cli` ni `service` |
 
-Los backends están en el nivel 3 (no junto a `io`) porque `Store` necesita un backend por defecto y `Store.open()` elige `jsonfile`/`sqlite` por la ruta; solo usan stdlib.
+Hoy las dependencias dentro del núcleo son: `graph`, `backends` y `mounts` importan `model`; `engine` importa las tres hojas y `graph`; `overlay` importa `backends`, `engine` y `model`; `mounts` importa `overlay` (`Track`); `store` importa todo el núcleo.
+
+Los backends están en el núcleo (no junto a `io`) porque `Store` necesita un backend por defecto y `Store.open()` elige `jsonfile`/`sqlite` por la ruta; solo usan stdlib.
 
 Reglas adicionales:
 - Ningún módulo importa estáticamente dependencias fuera de la stdlib salvo las de la allowlist (`[tool.cosmovars] core-allowed-deps`, hoy vacía); las dependencias opcionales se cargan solo con `require()` y un extra declarado — REQ-NFR-001 (`tests/architecture/test_dependency_policy.py`).

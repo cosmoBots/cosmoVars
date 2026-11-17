@@ -1,5 +1,11 @@
-"""Layer rules of docs/architecture.md: a module imports only strictly lower layers
-or modules of its own package."""
+"""Dependency rules of docs/architecture.md §2 (ADR-0019).
+
+1. Four groups, bottom to top: base, core, formats, front-ends. A module imports its own
+   group or a lower one.
+2. No cycles between the packages of the core.
+3. Leaves: ``units`` and ``model`` import only base; ``expr`` imports only base and the
+   units port.
+"""
 
 from __future__ import annotations
 
@@ -11,54 +17,97 @@ from tests.architecture.conftest import Import
 
 pytestmark = [pytest.mark.milestone("M0"), pytest.mark.req("REQ-NFR-009")]
 
-#: Package/module -> layer. Keep in sync with docs/architecture.md.
-LAYERS: dict[str, int] = {
-    "cosmovars.errors": 0,
-    "cosmovars._planned": 0,
-    "cosmovars._version": 0,
-    "cosmovars._names": 0,
-    "cosmovars._layered": 0,
-    "cosmovars._features": 1,
-    "cosmovars.semantics": 1,
-    "cosmovars.units": 2,
-    "cosmovars.model": 2,
-    "cosmovars.expr": 3,
-    "cosmovars.backends": 3,
-    "cosmovars.graph": 4,
-    "cosmovars.engine": 5,
-    "cosmovars.overlay": 6,
-    "cosmovars.mounts": 6,
-    "cosmovars.store": 7,
-    "cosmovars.io": 8,
-    "cosmovars.cli": 9,
-    "cosmovars.service": 9,
-    "cosmovars": 10,  # the facade
+#: The groups, bottom to top.
+ORDER = ("base", "core", "formats", "front-ends")
+
+#: Package/module -> group. A ``cosmovars`` package not listed here is in the core.
+GROUPS: dict[str, str] = {
+    "cosmovars.errors": "base",
+    "cosmovars._planned": "base",
+    "cosmovars._version": "base",
+    "cosmovars._names": "base",
+    "cosmovars._layered": "base",
+    "cosmovars._features": "base",
+    "cosmovars.semantics": "base",
+    "cosmovars.io": "formats",
+    "cosmovars.cli": "front-ends",
+    "cosmovars.service": "front-ends",
+}
+
+#: Core packages that import nothing of the core but what is listed.
+LEAVES: dict[str, frozenset[str]] = {
+    "cosmovars.units": frozenset(),
+    "cosmovars.model": frozenset(),
+    "cosmovars.expr": frozenset({"cosmovars.units.base"}),
 }
 
 #: Front-ends and optional features the facade must not pull in.
 NOT_IN_FACADE = ("cosmovars.io", "cosmovars.cli", "cosmovars.service")
 
 
+def package_of(module: str) -> str:
+    """``cosmovars.units.native`` -> ``cosmovars.units``; the facade is ``cosmovars``."""
+    return ".".join(module.split(".")[:2])
+
+
 def group_of(module: str) -> str:
-    candidates = [g for g in LAYERS if module == g or module.startswith(g + ".")]
-    assert candidates, f"{module} has no layer; add it to LAYERS and docs/architecture.md"
-    return max(candidates, key=len) if module != "cosmovars" else "cosmovars"
+    return GROUPS.get(package_of(module), "core")
 
 
-def test_every_module_has_a_layer(modules: dict[str, ast.Module]) -> None:
-    for name in modules:
-        group_of(name)
+def internal(imports: list[Import]) -> list[Import]:
+    """Imports between different top-level modules of cosmovars, the facade left out."""
+    return [
+        i
+        for i in imports
+        if i.target.startswith("cosmovars.")
+        and i.module != "cosmovars"
+        and package_of(i.module) != package_of(i.target)
+    ]
 
 
 def test_imports_point_downwards(imports: list[Import]) -> None:
-    violations = []
-    for imp in imports:
-        if not imp.target.startswith("cosmovars"):
-            continue
-        src, dst = group_of(imp.module), group_of(imp.target)
-        if src != dst and LAYERS[dst] >= LAYERS[src]:
-            violations.append(f"{imp.module}:{imp.lineno} -> {imp.target}")
-    assert not violations, "layer violations:\n" + "\n".join(violations)
+    violations = [
+        f"{i.module}:{i.lineno} -> {i.target}"
+        for i in internal(imports)
+        if ORDER.index(group_of(i.target)) > ORDER.index(group_of(i.module))
+    ]
+    violations += [
+        f"{i.module}:{i.lineno} -> cosmovars"
+        for i in imports
+        if i.target == "cosmovars" and i.module != "cosmovars"
+    ]
+    assert not violations, "imports from a higher group:\n" + "\n".join(violations)
+
+
+def test_the_core_has_no_cycles(imports: list[Import]) -> None:
+    edges: dict[str, set[str]] = {}
+    for i in internal(imports):
+        if group_of(i.module) == group_of(i.target) == "core":
+            edges.setdefault(package_of(i.module), set()).add(package_of(i.target))
+
+    def cycle_from(node: str, path: list[str]) -> list[str] | None:
+        if node in path:
+            return [*path[path.index(node) :], node]
+        for nxt in sorted(edges.get(node, ())):
+            found = cycle_from(nxt, [*path, node])
+            if found:
+                return found
+        return None
+
+    for start in sorted(edges):
+        cycle = cycle_from(start, [])
+        assert cycle is None, "import cycle in the core: " + " -> ".join(cycle)
+
+
+def test_leaves_import_only_base(imports: list[Import]) -> None:
+    violations = [
+        f"{i.module}:{i.lineno} -> {i.target}"
+        for i in internal(imports)
+        if package_of(i.module) in LEAVES
+        and group_of(i.target) != "base"
+        and i.target not in LEAVES[package_of(i.module)]
+    ]
+    assert not violations, "a leaf imports the rest of the core:\n" + "\n".join(violations)
 
 
 def test_facade_does_not_import_front_ends(imports: list[Import]) -> None:
@@ -66,6 +115,12 @@ def test_facade_does_not_import_front_ends(imports: list[Import]) -> None:
         i.target for i in imports if i.module == "cosmovars" and i.target.startswith(NOT_IN_FACADE)
     ]
     assert not bad
+
+
+def test_every_listed_module_exists(modules: dict[str, ast.Module]) -> None:
+    """A renamed or removed module must leave the tables too."""
+    packages = {package_of(name) for name in modules}
+    assert set(GROUPS) | set(LEAVES) <= packages
 
 
 @pytest.mark.req("REQ-UNI-007")
