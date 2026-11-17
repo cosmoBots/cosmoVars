@@ -17,7 +17,7 @@ La reproducibilidad de valores (ADR-0008: snapshots congelados en tags) depende 
 
 Regla: **una versión de paquete no cambia valores**. Si un cambio puede alterarlos, sube la versión de semántica.
 
-La regla empieza a contar con la primera versión publicada que persiste stores (M2). Hasta entonces no existe ningún store guardado que pueda quedar desfasado: los cambios que alteran valores se anotan en el CHANGELOG y `ENGINE_SEMANTICS` se queda en 1.
+La regla empieza a contar con la **primera versión pública** de cosmovars, que no llegará antes de cubrir M4. Hasta entonces no hay usuarios ni stores de terceros que puedan quedar desfasados: los cambios que alteran valores se anotan en el CHANGELOG, `ENGINE_SEMANTICS` se queda en 1, y el formato persistido puede cambiar sin migración (`FORMAT_VERSION` también se queda en 1). Los stores que se guarden durante el desarrollo pueden tener que regenerarse.
 
 ### Explícito en el backend (JSON y SQLite)
 - **Cabecera del store**, idéntica en ambos backends:
@@ -67,3 +67,4 @@ La regla empieza a contar con la primera versión publicada que persiste stores 
 - 2026-11-03: el aviso de semántica no disponible es `SemanticsUnavailableWarning`.
 - 2026-11-03: la cabecera incluye `store_id` (ADR-0009); los stores nuevos se fijan con `current_semantics()`, leído en cada llamada.
 - 2026-11-11: la versión de semántica no se sube antes de la primera versión con persistencia; los arreglos del 2026-11-10 que cambian valores (límite de enteros, diferencias de temperatura, unidad de los campos, enteros con ruido de conversión) quedan en `ENGINE_SEMANTICS = 1`.
+- 2026-11-17: la regla de semántica y la compatibilidad del formato cuentan desde la primera versión pública (no antes de M4), no desde M2: el proyecto no tiene usuarios hasta entonces.
