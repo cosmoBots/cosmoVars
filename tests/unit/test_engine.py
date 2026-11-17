@@ -2,11 +2,26 @@
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
 import pytest
 
-from cosmovars import EvaluationError, ParamType, Ref, ResolvedValue, Snapshot, Store
+from cosmovars import (
+    CycleError,
+    ErrorCode,
+    ErrorInfo,
+    EvaluationError,
+    ParamType,
+    Ref,
+    ResolvedValue,
+    Snapshot,
+    Store,
+    UnitError,
+    UnresolvedReferenceError,
+    UpstreamError,
+)
+from tests.support import error_code
 
 pytestmark = pytest.mark.milestone("M1")
 
@@ -72,28 +87,54 @@ def test_lookup_survives_a_concurrent_flatten(store: Store) -> None:
 
 
 @pytest.mark.req("REQ-DEP-006")
-def test_stored_errors_keep_no_traceback(store: Store) -> None:
-    """A traceback would keep the evaluation and the previous snapshot alive."""
+def test_errors_are_stored_as_data(store: Store) -> None:
+    """A stored error is an immutable value: equal across evaluations, shared safely,
+    and raised as a new exception each time (ADR-0005)."""
     store.set("t.a", "1 / 0")
-    store.set("t.b", "a + nope", max="nope")
-    for ref in ("t.a", "t.b"):
-        error: BaseException | None = store.snapshot()[ref].error
-        assert error is not None
-        while error is not None:
-            assert error.__traceback__ is None
-            error = error.__cause__ or error.__context__
+    store.set("t.b", "a + 1")
+    first = store.snapshot()["t.b"]
+    store.set("t.other", "1")
+    store.set("t.b", "a + 1", description="touched")  # evaluated again
+    assert store.snapshot()["t.b"] == first
+    assert first.error is not None
+    assert first.error == ErrorInfo(ErrorCode.UPSTREAM, first.error.message, ref="t.a")
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        first.error.message = "changed"  # type: ignore[misc]
 
-    def frames() -> int:
-        try:
-            store.value("t.a")
-        except EvaluationError as raised:
-            count, tb = 0, raised.__traceback__
-            while tb is not None:
-                count, tb = count + 1, tb.tb_next
-            return count
-        raise AssertionError("t.a is in error")
+    raised = []
+    for _ in range(2):
+        with pytest.raises(UpstreamError) as caught:
+            store.value("t.b")
+        raised.append(caught.value)
+    assert raised[0] is not raised[1]
+    assert raised[0].cause == "t.a"
+    assert str(raised[0]) == str(first.error)
 
-    assert frames() == frames()  # raising it again does not grow the traceback
+
+@pytest.mark.req("REQ-DEP-006")
+@pytest.mark.parametrize(
+    ("expression", "kwargs", "kind"),
+    [
+        ("1[m] + 1", {}, UnitError),
+        ("missing + 1", {}, UnresolvedReferenceError),
+        ("p", {}, CycleError),
+        ("1 / 0", {}, EvaluationError),
+        ("1", {"max": "missing"}, UnresolvedReferenceError),
+    ],
+)
+def test_value_raises_the_exception_of_the_stored_error(
+    store: Store, expression: str, kwargs: dict[str, Any], kind: type[Exception]
+) -> None:
+    store.strict = False  # a cycle is refused by default
+    store.set("t.p", expression, **kwargs)
+    error = store.snapshot()["t.p"].error
+    assert error is not None
+    with pytest.raises(kind) as caught:
+        store.value("t.p")
+    assert type(caught.value) is kind
+    assert str(caught.value) == error.message
+    if error.field is None:  # the data survives the round trip
+        assert ErrorInfo.of(caught.value) == error
 
 
 @pytest.mark.req("REQ-PAR-008")
@@ -105,7 +146,7 @@ def test_integer_parameters_tolerate_conversion_noise(store: Store) -> None:
         store.set("t.n", f"{k / 1000}[m]", unit="mm", type=ParamType.INT)
         assert store.value("t.n") == k
     store.set("t.n", "300.001[mm]", unit="mm", type=ParamType.INT)
-    assert isinstance(store.snapshot()["t.n"].error, EvaluationError)
+    assert error_code(store.snapshot()["t.n"]) is ErrorCode.EVALUATION
 
 
 @pytest.mark.req("REQ-PAR-007")
@@ -116,7 +157,7 @@ def test_results_that_are_not_finite_are_errors(store: Store) -> None:
     store.set("t.whole", "1e308 * 10", type=ParamType.INT)
     for ref in ("t.big", "t.nan", "t.whole"):
         resolved = store.snapshot()[ref]
-        assert isinstance(resolved.error, EvaluationError)
+        assert error_code(resolved) is ErrorCode.EVALUATION
         assert "not finite" in str(resolved.error)
         assert resolved.value is None
     store.set("t.fine", "1e308")

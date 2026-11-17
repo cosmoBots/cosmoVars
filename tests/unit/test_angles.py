@@ -12,7 +12,8 @@ import math
 
 import pytest
 
-from cosmovars import ParamType, Status, Store, UnitError
+from cosmovars import ErrorCode, ParamType, Status, Store
+from tests.support import error_code
 
 pytestmark = [pytest.mark.milestone("M1"), pytest.mark.req("REQ-UNI-009")]
 
@@ -20,7 +21,7 @@ pytestmark = [pytest.mark.milestone("M1"), pytest.mark.req("REQ-UNI-009")]
 def assert_angle_error(store: Store, ref: str) -> None:
     entry = store.snapshot()[ref]
     assert entry.status is Status.ERROR
-    assert isinstance(entry.error, UnitError)
+    assert error_code(entry) is ErrorCode.UNIT
     assert "1[rad]" in str(entry.error)
 
 

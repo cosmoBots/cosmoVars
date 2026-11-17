@@ -36,6 +36,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Default units per store (ADR-0018, REQ-UNI-010): `Store(default_units=…)`, `default_units()`/`set_default_units()` (versioned), presets `SI_DEFAULTS` and `ENGINEERING_DEFAULTS`; on save, bare literals added to, subtracted from or compared with a quantity take the default unit of its dimension, and literal arguments of `sin`/`cos`/`tan` the default angle unit.
 
 ### Changed
+- `ResolvedValue.error` is an immutable `ErrorInfo` (`code`, `message`, and `ref`, `path`, `field`, `position` where they apply) instead of the exception instance: resolved values compare by value and errors can be serialised. `value()` raises a new exception built from it each time (`ErrorInfo.exception()`), of the same classes as before. `CommitReport.new_errors` holds `ErrorInfo` too. Check the kind with `error.code is ErrorCode.UNIT` instead of `isinstance`.
 - Built-in functions have a single table, `cosmovars._names.FUNCTIONS`, with the number of arguments each one takes; a wrong count says so (`round() takes 1 or 2 arguments, got 3`).
 - The package version lives only in `src/cosmovars/_version.py` (read by hatch at build time) instead of being read from the distribution metadata at import: `import cosmovars` no longer loads `importlib.metadata` (~60 % faster import, less than half the modules).
 - Exceptions renamed with an `Error` suffix and warnings with `Warning` (`UnresolvedReferenceError`, `HeadMovedError`, `FeatureNotInstalledError`, `ReferenceRetargetedWarning`…).
@@ -68,7 +69,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Integer parameters accept the float noise of a unit conversion (`0.1[m] * 3` in `mm` is 300).
 - `set()` clears `tolerance`, `uncertainty`, `min` and `max` with `""`, as it already did with `unit`, and takes `meta`; `Parameter.meta` is read-only.
 - A snapshot read while another thread flattens its layers no longer misses existing values.
-- Errors stored as values keep no traceback (they retained the evaluation and the previous snapshot), and reading them with `value()` no longer grows it.
+- Errors stored as values no longer retain the evaluation and the previous snapshot through a traceback.
 - Sorting `Ref`s with and without namespace no longer raises `TypeError` (root first).
 - `==` and `!=` between incompatible units raise `UnitError`, as `<` does, instead of returning `False` (REQ-UNI-002); text and booleans still compare unequal.
 - Unit error messages name the dimensionless unit as `1` instead of leaving it empty.

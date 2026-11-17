@@ -200,7 +200,10 @@ components:
         value: {}
         unit: {type: [string, "null"]}
         status: {type: string, enum: [ok, error]}
-        error: {type: [string, "null"]}
+        error:
+          oneOf:
+            - {$ref: "#/components/schemas/ErrorInfo"}
+            - {type: "null"}
         tolerance:
           description: Desviaciones resueltas [superior, inferior]
           oneOf:
@@ -213,6 +216,23 @@ components:
         origin:
           oneOf:
             - {$ref: "#/components/schemas/Origin"}
+            - {type: "null"}
+    ErrorInfo:
+      description: Por qué un parámetro no se pudo resolver (ADR-0005)
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [unit, cycle, unresolved_reference, upstream, syntax, not_allowed, too_complex, evaluation]
+        message: {type: string}
+        ref: {type: [string, "null"], description: Parámetro que falta o está en error}
+        path: {type: array, items: {type: string}, description: Ciclo}
+        field: {type: [string, "null"], description: Campo que falló}
+        position:
+          description: "[línea, columna] de un error de sintaxis"
+          oneOf:
+            - {type: array, items: {type: integer}, minItems: 2, maxItems: 2}
             - {type: "null"}
     Notice:
       type: object

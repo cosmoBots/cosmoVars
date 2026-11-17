@@ -7,8 +7,8 @@ path behind: references across tables and namespaces, relative references that c
 target when a table appears or goes, cycles, deletions, renames, units, fields and
 failed transactions.
 
-The comparison covers everything a reader sees: value, unit, status, error (type and
-message), dependencies, resolved fields and notices.
+The comparison covers everything a reader sees: value, unit, status, error (code,
+message and data), dependencies, resolved fields and notices.
 """
 
 from __future__ import annotations
@@ -73,13 +73,12 @@ def _key(table: str) -> tuple[str | None, str]:
 
 
 def seen(value: ResolvedValue) -> tuple[Any, ...]:
-    """What a reader can observe of a resolved value; errors by type and message."""
-    error = None if value.error is None else (type(value.error).__name__, str(value.error))
+    """What a reader can observe of a resolved value."""
     return (
         value.value,
         value.unit,
         value.status,
-        error,
+        value.error,
         value.depends_on,
         value.tolerance,
         value.uncertainty,

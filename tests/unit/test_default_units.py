@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from cosmovars import ModelError, ParamType, Status, Store, UnitError
+from cosmovars import ErrorCode, ModelError, ParamType, Status, Store, UnitError
 from cosmovars.units import ENGINEERING_DEFAULTS, SI_DEFAULTS
+from tests.support import error_code
 
 pytestmark = [pytest.mark.milestone("M1"), pytest.mark.req("REQ-UNI-010")]
 
@@ -27,7 +28,7 @@ def test_a_new_store_has_no_default_units(store: Store) -> None:
     store.set("t.largo", "2[m]", unit="m")
     store.set("t.p", "largo + 5")
     assert saved(store, "t.p") == "largo + 5"
-    assert isinstance(store.snapshot()["t.p"].error, UnitError)
+    assert error_code(store.snapshot()["t.p"]) is ErrorCode.UNIT
 
 
 @pytest.mark.parametrize("preset", [SI_DEFAULTS, ENGINEERING_DEFAULTS])

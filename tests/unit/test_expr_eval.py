@@ -6,9 +6,10 @@ import math
 
 import pytest
 
-from cosmovars import EvaluationError, ModelError, ParamType, Store
+from cosmovars import ErrorCode, ModelError, ParamType, Store
 from cosmovars._names import ALLOWED_FUNCTIONS, FUNCTIONS
 from cosmovars.expr import evaluator
+from tests.support import error_code
 
 pytestmark = pytest.mark.milestone("M1")
 
@@ -20,7 +21,7 @@ def test_arithmetic(store: Store) -> None:
     # Floor division and remainder are for plain numbers only.
     for expression in ("10[mm] // 3[mm]", "10[mm] % 3[mm]", "10[mm] // 3"):
         store.set("t.q", expression)
-        assert isinstance(store.snapshot()["t.q"].error, EvaluationError)
+        assert error_code(store.snapshot()["t.q"]) is ErrorCode.EVALUATION
 
 
 @pytest.mark.req("REQ-EXP-002")
@@ -97,7 +98,8 @@ def test_every_listed_function_is_implemented_and_checks_its_arguments(store: St
         for count in wrong:
             store.set("t.bad", f"{name}({', '.join(['0.5'] * count)})")
             error = store.snapshot()["t.bad"].error
-            assert isinstance(error, EvaluationError), (name, count)
+            assert error is not None, (name, count)
+            assert error.code is ErrorCode.EVALUATION, (name, count)
             assert f"{name}() takes" in str(error), (name, count)
     store.set("t.bad", "round(1.234, 2, 3)")
     assert str(store.snapshot()["t.bad"].error) == "round() takes 1 or 2 arguments, got 3"

@@ -41,6 +41,8 @@ from cosmovars.errors import (
     UpstreamError,
 )
 from cosmovars.model import (
+    ErrorCode,
+    ErrorInfo,
     Notice,
     NoticeCode,
     Origin,
@@ -65,6 +67,8 @@ __all__ = [
     "CosmovarsWarning",
     "CycleError",
     "Diff",
+    "ErrorCode",
+    "ErrorInfo",
     "EvaluationError",
     "ExpressionError",
     "ExpressionNotAllowedError",

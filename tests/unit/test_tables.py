@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from cosmovars import ModelError, ReferenceRetargetedWarning, Store, UnresolvedReferenceError
+from cosmovars import (
+    ErrorCode,
+    ModelError,
+    ReferenceRetargetedWarning,
+    Store,
+)
+from tests.support import error_code
 
 pytestmark = pytest.mark.milestone("M1")
 
@@ -54,7 +60,7 @@ def test_delete_leaves_dependents_in_error(store: Store) -> None:
     store.set("t.a", "1")
     store.set("t.b", "a + 1")
     store.delete("t.a")
-    assert isinstance(store.snapshot()["t.b"].error, UnresolvedReferenceError)
+    assert error_code(store.snapshot()["t.b"]) is ErrorCode.UNRESOLVED_REFERENCE
 
 
 @pytest.mark.req("REQ-TAB-005")
@@ -89,7 +95,7 @@ def test_creating_a_table_retargets_relative_references_with_warning() -> None:
     assert s.value("ns.geo.m") == 1
     with pytest.warns(ReferenceRetargetedWarning):
         s.create_table("ns.mat")  # the table decides, even before it has the parameter
-    assert isinstance(s.snapshot()["ns.geo.m"].error, UnresolvedReferenceError)
+    assert error_code(s.snapshot()["ns.geo.m"]) is ErrorCode.UNRESOLVED_REFERENCE
     s.set("ns.mat.rho", "2")
     assert s.value("ns.geo.m") == 2
     with pytest.warns(ReferenceRetargetedWarning):

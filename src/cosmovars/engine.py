@@ -28,6 +28,7 @@ from cosmovars.errors import (
 from cosmovars.expr import Expression, evaluate, parse
 from cosmovars.graph import DependencyGraph, Field, FieldRef
 from cosmovars.model import (
+    ErrorInfo,
     Notice,
     NoticeCode,
     Parameter,
@@ -277,7 +278,7 @@ class _Run:
             path = [str(node) for node in cycle]
             for node in cycle:
                 if isinstance(node, Ref) and node in self.parameters:
-                    error = CycleError([*path, path[0]])
+                    error = ErrorInfo.of(CycleError([*path, path[0]]))
                     self.values[node] = ResolvedValue(None, None, Status.ERROR, error)
         for ref in order:
             if isinstance(ref, Ref):
@@ -293,7 +294,8 @@ class _Run:
             raw = evaluate(expression, self._resolver(ref, depends), self.units)
             value, unit = self._finish(raw, param, param.unit)
         except _EVALUATION_ERRORS as error:
-            return ResolvedValue(None, None, Status.ERROR, _wrap(error), frozenset(depends))
+            info = ErrorInfo.of(error)
+            return ResolvedValue(None, None, Status.ERROR, info, frozenset(depends))
         return ResolvedValue(value, unit, Status.OK, None, frozenset(depends))
 
     def _resolver(
@@ -390,14 +392,12 @@ class _Run:
                     self.values[ref] = _clean(entry)
                 continue
             resolved: dict[str, Any] = {}
-            error: Exception | None = None
+            error: ErrorInfo | None = None
             for name in FIELDS:
                 try:
                     resolved[name] = self._field(ref, param, entry, name)
                 except _EVALUATION_ERRORS as caught:
-                    wrapped = _wrap(caught)
-                    wrapped.args = (f"{wrapped.args[0]} (in field '{name}')",)
-                    error = error or wrapped
+                    error = error or ErrorInfo.of(caught, field=name)
                     resolved[name] = None
             self.values[ref] = dataclasses.replace(
                 entry,
@@ -581,23 +581,6 @@ class _Run:
 
 _EVALUATION_ERRORS = (CosmovarsError, ArithmeticError, TypeError, ValueError)
 _NUMBER = Parameter("_number", "0")
-
-
-def _wrap(error: Exception) -> Exception:
-    """Errors stored as values are cosmovars errors; foreign ones are wrapped.
-
-    They are stored without tracebacks: a traceback keeps the frames of the evaluation
-    alive, and with them the run and the previous snapshot.
-    """
-    if not isinstance(error, CosmovarsError):
-        error = EvaluationError(f"{type(error).__name__}: {error}")
-    seen: set[int] = set()
-    link: BaseException | None = error
-    while link is not None and id(link) not in seen:
-        seen.add(id(link))
-        link.__traceback__ = None
-        link = link.__cause__ or link.__context__
-    return error
 
 
 def _clean(entry: ResolvedValue) -> ResolvedValue:

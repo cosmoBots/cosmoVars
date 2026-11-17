@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from cosmovars import (
+    ErrorCode,
     LockedParameterError,
     ModelError,
     Parameter,
@@ -12,11 +13,11 @@ from cosmovars import (
     Ref,
     Status,
     Store,
-    UnitError,
 )
 from cosmovars._names import ALLOWED_FUNCTIONS, MATH_CONSTANTS, RESERVED_NAMES
 from cosmovars.backends import ChangeKind
 from cosmovars.expr import parse
+from tests.support import error_code
 
 pytestmark = pytest.mark.milestone("M1")
 
@@ -154,7 +155,7 @@ def test_dimensionless_expression_with_declared_unit_is_an_error(store: Store) -
     assert store.parameter("t.l").expression == "2 * 60"
     result = store.snapshot()["t.l"]
     assert result.status is Status.ERROR
-    assert isinstance(result.error, UnitError)
+    assert error_code(result) is ErrorCode.UNIT
 
 
 @pytest.mark.req("REQ-PAR-008")
@@ -162,7 +163,7 @@ def test_incompatible_declared_unit_is_an_error(store: Store) -> None:
     store.set("t.l", "1[s]", unit="mm")
     result = store.snapshot()["t.l"]
     assert result.status is Status.ERROR
-    assert isinstance(result.error, UnitError)
+    assert error_code(result) is ErrorCode.UNIT
 
 
 @pytest.mark.req("REQ-TAB-005")

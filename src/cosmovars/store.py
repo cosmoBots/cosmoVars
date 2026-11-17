@@ -37,6 +37,7 @@ from cosmovars.expr.literals import LiteralSlot, insert_units, literal_slots
 from cosmovars.expr.parser import ReferenceSpan, rewrite_references
 from cosmovars.graph import DependencyGraph, Field, FieldRef, Node
 from cosmovars.model import (
+    ErrorCode,
     Parameter,
     ParamType,
     Ref,
@@ -486,8 +487,8 @@ class Store(ParameterSpace):
                 continue
             was = old.get(ref)
             if self.strict == "cycles":
-                if isinstance(entry.error, CycleError) and not (
-                    was is not None and isinstance(was.error, CycleError)
+                if entry.error.code is ErrorCode.CYCLE and not (
+                    was is not None and was.error is not None and was.error.code is ErrorCode.CYCLE
                 ):
                     rejected.append(f"{ref}: {entry.error}")
             elif was is None or was.error is None:
@@ -600,14 +601,12 @@ class Store(ParameterSpace):
         return self._published.snapshot
 
     def value(self, ref: str) -> Any:
-        """Resolved value of ``ref``; raises the stored error if it is in error."""
+        """Resolved value of ``ref``; raises the exception of its error if it is in error."""
         entry = self._published.snapshot.by_ref().get(Ref.parse(ref))
         if entry is None:
             raise ModelError(f"no parameter {ref!r}")
         if entry.error is not None:
-            # The stored error is shared by every reader: each raise starts a new traceback
-            # instead of growing the previous one.
-            raise entry.error.with_traceback(None)
+            raise entry.error.exception()
         return entry.value
 
     def unit(self, ref: str) -> str:

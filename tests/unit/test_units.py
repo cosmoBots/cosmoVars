@@ -7,8 +7,9 @@ from typing import Any
 
 import pytest
 
-from cosmovars import ParamType, Status, Store, UnitError
+from cosmovars import ErrorCode, ParamType, Status, Store, UnitError
 from cosmovars.units import UnitSystem, get_unit_system
+from tests.support import error_code
 
 ENGINEERING_UNITS = ["mm", "km", "g", "kg", "s", "min", "h", "N", "Pa", "J", "W", "V", "A",
                      "deg", "rad", "m/s**2", "kg*m**2"]  # fmt: skip
@@ -57,7 +58,7 @@ def test_incompatible_operations_are_errors(store: Store, text: str) -> None:
     store.set("t.p", text, type=ParamType.FLOAT if "+" in text else ParamType.BOOL)
     result = store.snapshot()["t.p"]
     assert result.status is Status.ERROR
-    assert isinstance(result.error, UnitError)
+    assert error_code(result) is ErrorCode.UNIT
 
 
 @pytest.mark.milestone("M1")
@@ -100,7 +101,7 @@ def test_unit_text_round_trip(units: Any, text: str) -> None:
 @pytest.mark.req("REQ-UNI-006")
 def test_offset_units_reject_ambiguous_arithmetic(store: Store) -> None:
     store.set("t.sum", "20[degC] + 10[degC]")
-    assert isinstance(store.snapshot()["t.sum"].error, UnitError)
+    assert error_code(store.snapshot()["t.sum"]) is ErrorCode.UNIT
     store.set("t.absolute", "20[degC]", unit="K")
     assert store.value("t.absolute") == pytest.approx(293.15)
 
@@ -142,6 +143,6 @@ def test_a_temperature_difference_is_not_a_temperature(store: Store) -> None:
     assert (store.value("t.rise"), store.unit("t.rise")) == (10, "delta_degC")
     for expression in ("30[degC] - 20[degC]", "10[delta_degC]", "18[delta_degF]"):
         store.set("t.point", expression, unit="degC")
-        assert isinstance(store.snapshot()["t.point"].error, UnitError)
+        assert error_code(store.snapshot()["t.point"]) is ErrorCode.UNIT
     store.set("t.point", "20[degC] + 10[delta_degC]", unit="degC")
     assert store.value("t.point") == pytest.approx(30)

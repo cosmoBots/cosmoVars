@@ -7,15 +7,14 @@ import warnings
 import pytest
 
 from cosmovars import (
-    CycleError,
+    ErrorCode,
     Ref,
     Status,
     Store,
     StrictCommitError,
-    UnresolvedReferenceError,
-    UpstreamError,
 )
 from cosmovars.graph import DependencyGraph
+from tests.support import error_code
 
 pytestmark = pytest.mark.milestone("M1")
 
@@ -68,7 +67,7 @@ def test_cycle_does_not_block_the_rest() -> None:
     snap = store.snapshot()
     for name in ("t.a", "t.b"):
         assert snap[name].status is Status.ERROR
-        assert isinstance(snap[name].error, CycleError)
+        assert error_code(snap[name]) is ErrorCode.CYCLE
     assert snap["t.c"].value == 2
 
 
@@ -80,7 +79,7 @@ def test_direct_write_creating_a_cycle_is_rejected(store: Store) -> None:
         store.set("t.c", "missing * 2")
     with pytest.raises(StrictCommitError):
         store.set("t.b", "a + 1")
-    assert isinstance(store.snapshot()["t.a"].error, UnresolvedReferenceError)
+    assert error_code(store.snapshot()["t.a"]) is ErrorCode.UNRESOLVED_REFERENCE
 
 
 @pytest.mark.req("REQ-DEP-012")
@@ -96,15 +95,17 @@ def test_errors_propagate_with_cause(store: Store) -> None:
     store.set("t.a", "1 / 0")
     store.set("t.b", "a + 1")
     error = store.snapshot()["t.b"].error
-    assert isinstance(error, UpstreamError)
-    assert error.cause == "t.a"
+    assert error is not None
+    assert error.code is ErrorCode.UPSTREAM
+    assert error.ref == "t.a"
 
 
 @pytest.mark.req("REQ-DEP-007")
 def test_unresolved_reference_is_an_error_of_the_referrer(store: Store) -> None:
     store.set("t.a", "missing + 1")
     error = store.snapshot()["t.a"].error
-    assert isinstance(error, UnresolvedReferenceError)
+    assert error is not None
+    assert error.code is ErrorCode.UNRESOLVED_REFERENCE
 
 
 @pytest.mark.req("REQ-DEP-008")

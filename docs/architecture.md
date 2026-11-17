@@ -115,7 +115,7 @@ classDiagram
     value: Any
     unit: str|None
     status: ok|error
-    error: EvaluationError|None
+    error: ErrorInfo|None
     depends_on: frozenset~Ref~
     origin: Origin|None
     tolerance: (float, float)|None
@@ -186,7 +186,7 @@ sequenceDiagram
 
 - Evaluación completa: orden topológico (Kahn) sobre todo el grafo; los ciclos se localizan con Tarjan y sus nodos se marcan `error` (REQ-DEP-001/002).
 - Evaluación incremental: solo el cierre de dependientes del parámetro cambiado (REQ-DEP-004); el resultado debe ser idéntico a la completa (REQ-DEP-005, test de propiedad).
-- Errores como valores: un error no aborta la evaluación; se propaga a dependientes con causa (REQ-DEP-006).
+- Errores como valores: un error no aborta la evaluación; se propaga a dependientes con causa (REQ-DEP-006). Se guarda como `ErrorInfo` inmutable (código, mensaje y datos); `value()` lanza una excepción nueva construida a partir de él (ADR-0005).
 
 ## 6. Concurrencia, sesiones, variantes y commit
 

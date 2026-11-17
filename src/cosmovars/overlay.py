@@ -16,7 +16,7 @@ from cosmovars._planned import planned
 from cosmovars.backends.base import Revision
 from cosmovars.engine import Snapshot
 from cosmovars.errors import ModelError
-from cosmovars.model import Parameter, ParamType, ToleranceSpec
+from cosmovars.model import ErrorInfo, Parameter, ParamType, ToleranceSpec
 
 #: Conflict policy of a commit, promote or mount update (REQ-OVL-008).
 OnConflict = Literal["fail", "ours", "theirs"]
@@ -56,7 +56,7 @@ class CommitReport:
     changed_values: Mapping[str, tuple[Any, Any]] = field(default_factory=dict)
     #: Errors not present in the head before the commit, accepted by the ``strict``
     #: policy (ADR-0005): ref -> error. Rejected ones raise ``StrictCommitError``.
-    new_errors: Mapping[str, Exception] = field(default_factory=dict)
+    new_errors: Mapping[str, ErrorInfo] = field(default_factory=dict)
 
 
 class ParameterSpace:

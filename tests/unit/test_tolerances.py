@@ -5,16 +5,16 @@ from __future__ import annotations
 import pytest
 
 from cosmovars import (
+    ErrorCode,
     ModelError,
     NoticeCode,
     Parameter,
     ParamType,
     Status,
     Store,
-    UnitError,
-    UnresolvedReferenceError,
 )
 from cosmovars.model import tolerance_pair
+from tests.support import error_code
 
 pytestmark = pytest.mark.milestone("M1")
 
@@ -89,8 +89,10 @@ def test_broken_field_puts_the_parameter_in_error(geom: Store) -> None:
     assert geom.snapshot()["geom.a"].status is Status.ERROR
     geom.set("geom.b", "10[mm]", unit="mm", max="req.missing")
     error = geom.snapshot()["geom.b"].error
-    assert isinstance(error, UnresolvedReferenceError)
+    assert error is not None
+    assert error.code is ErrorCode.UNRESOLVED_REFERENCE
     assert "max" in str(error)
+    assert error.field == "max"
 
 
 @pytest.mark.req("REQ-PAR-012", "REQ-DEP-011")
@@ -220,7 +222,7 @@ def test_field_units_on_a_nominal_without_unit(geom: Store) -> None:
     assert resolved.tolerance == pytest.approx((0.05, -0.05))
     assert not resolved.notices
     geom.set("geom.ratio", "3", min="5[m]")
-    assert isinstance(geom.snapshot()["geom.ratio"].error, UnitError)
+    assert error_code(geom.snapshot()["geom.ratio"]) is ErrorCode.UNIT
     assert geom.snapshot()["geom.ratio"].min is None
 
 
