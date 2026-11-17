@@ -155,6 +155,20 @@ def test_uncertainty_lower_than_inputs(geom: Store, declared: str, warned: bool)
     assert (NoticeCode.UNCERTAINTY_LOWER_THAN_INPUTS in codes(geom, "geom.c")) is warned
 
 
+@pytest.mark.req("REQ-PAR-013", "REQ-DEP-005")
+def test_notices_follow_a_field_that_changes_through_a_reference(geom: Store) -> None:
+    """``q`` changes the uncertainty of ``p`` but not its value: ``r`` is not re-evaluated,
+    yet the notice that compares it with its inputs must follow."""
+    geom.set("geom.q", "0.1[mm]", unit="mm")
+    geom.set("geom.p", "10[mm]", unit="mm", uncertainty="q")
+    geom.set("geom.r", "p * 2", unit="mm", uncertainty="0.5[mm]")  # inputs induce 0.2
+    assert NoticeCode.UNCERTAINTY_LOWER_THAN_INPUTS not in codes(geom, "geom.r")
+    geom.set("geom.q", "1[mm]")  # now they induce 2
+    assert NoticeCode.UNCERTAINTY_LOWER_THAN_INPUTS in codes(geom, "geom.r")
+    geom.set("geom.q", "0.1[mm]")
+    assert NoticeCode.UNCERTAINTY_LOWER_THAN_INPUTS not in codes(geom, "geom.r")
+
+
 @pytest.mark.req("REQ-PAR-013")
 def test_notice_messages_are_readable(geom: Store) -> None:
     geom.set("geom.a", "15.52031432[mm]", unit="mm", max="8[mm]")
