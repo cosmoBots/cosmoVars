@@ -45,7 +45,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Relative references resolve by table existence; creating or deleting the table emits `ReferenceRetargetedWarning`.
 - `CommitReport.warnings` replaced by `CommitReport.new_errors` (ref -> error).
 - `Variant.promote(message, *, on_conflict, strict, author)` mirrors `Session.commit`; `Store.update_mount` and `Store.adopt_semantics` return a `CommitReport`; `Store.open` accepts `units=`.
-- `UpstreamError.cause` holds the `Ref` of the parameter in error.
+- `UpstreamError.cause` holds the qualified name of the parameter in error (`"table.name"`).
 - mypy checks `tests/` too; CI syncs with `--locked`; the Docker image installs from `uv.lock` with uv.
 - The `pint` backend, its extra and `BACKENDS` are gone: the native engine is the only unit system.
 - Custom units are out of v1: `define()` left the `UnitSystem` port (REQ-UNI-008 moved to future work).

@@ -97,7 +97,7 @@ def test_errors_propagate_with_cause(store: Store) -> None:
     store.set("t.b", "a + 1")
     error = store.snapshot()["t.b"].error
     assert isinstance(error, UpstreamError)
-    assert error.cause == Ref(None, "t", "a")
+    assert error.cause == "t.a"
 
 
 @pytest.mark.req("REQ-DEP-007")

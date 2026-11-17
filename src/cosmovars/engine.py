@@ -317,7 +317,7 @@ class _Run:
             if entry is None:
                 raise UnresolvedReferenceError(str(target))
             if entry.value is None:
-                raise UpstreamError(target)
+                raise UpstreamError(str(target))
             if entry.unit:
                 return self.units.quantity(entry.value, entry.unit)
             return entry.value
