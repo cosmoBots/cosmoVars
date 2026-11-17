@@ -31,7 +31,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Native unit engine (stdlib only, ADR-0004): SI base dimensions plus angle as an eighth one, CODATA 2022 constants, offset temperatures with `delta_degC`, `u` as the micro prefix, and minimal simplification of results.
 - Angle rule (ADR-0004, REQ-UNI-009): angles are checked only where the rest of the dimension is a pure power of time, so `1[rpm] + 1[Hz]` or `1[rad] + 1` raise `UnitError` with a hint (`* 1[rev]`, `* 1[rad]`, `/ 1[rev]`), while `omega * r` gives a speed.
 - `astropy` extra: `to_astropy()` converts a value and its unit to an `astropy` quantity at the edge.
-- Expression parser and evaluator (ADR-0003): arithmetic, comparisons, conditionals, built-in functions and constants over `Quantity` values, with the named evaluation limits.
+- Expression parser and evaluator (ADR-0003): arithmetic, comparisons, `and`/`or`/`not`, built-in functions and constants over `Quantity` values, with the named evaluation limits.
 - Model, dependency graph, engine and in-memory `Store`: direct writes, `update()` and `transaction()`, tables and `TableView`s, `rename()`/`rename_table()`, locks and the `strict` policy, and the `value()`, `unit()` and `quantity()` accessors.
 - Default units per store (ADR-0018, REQ-UNI-010): `Store(default_units=…)`, `default_units()`/`set_default_units()` (versioned), presets `SI_DEFAULTS` and `ENGINEERING_DEFAULTS`; on save, bare literals added to, subtracted from or compared with a quantity take the default unit of its dimension, and literal arguments of `sin`/`cos`/`tan` the default angle unit.
 

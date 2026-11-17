@@ -1,6 +1,6 @@
 # Arquitectura
 
-> Estado: **Proposed**. Resume las propuestas de los [ADRs](adr/); si hay discrepancia, manda el ADR. Terminología en el [glosario](glossary.md).
+> Estado: **vigente** para lo implementado (M0–M1); lo de hitos posteriores sigue siendo propuesta. Resume los [ADRs](adr/); si hay discrepancia, manda el ADR. Terminología en el [glosario](glossary.md).
 
 ## 1. Visión general
 

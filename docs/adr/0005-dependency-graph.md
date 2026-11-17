@@ -19,7 +19,7 @@ Los parámetros forman un grafo de dependencias que puede cruzar tablas y namesp
 - Referencias a parámetros inexistentes: el nodo queda en error (`UnresolvedReferenceError`) y se mantiene una arista "pendiente" que se resuelve si el parámetro se crea después.
 
 ### Evaluación
-- **Completa** con `graphlib.TopologicalSorter` (stdlib). Los ciclos se identifican con Tarjan (componentes fuertemente conexas); sus nodos se marcan `error(CycleError(path))` y se evalúa el resto.
+- **Completa** en orden topológico, con el algoritmo de Kahn sobre los nodos que no están en ciclos (unas 20 líneas en `graph`). Los ciclos se identifican antes con Tarjan (componentes fuertemente conexas); sus nodos se marcan `error(CycleError(path))` y se evalúa el resto. No se usa `graphlib.TopologicalSorter` (stdlib) porque lanza `CycleError` al primer ciclo, y aquí hay que apartar los ciclos y seguir.
 - **Incremental**: al cambiar `p`, cierre transitivo de dependientes de `p`, ordenado topológicamente; solo se reevalúan esos nodos.
 - **Errores como valores**: un nodo en error propaga `error(UpstreamError(cause=ref))` a sus dependientes; nunca aborta la evaluación global.
 - **El error guardado es un dato, no una excepción** (acordado 2026-11-17): `ResolvedValue.error` es un `ErrorInfo` inmutable, paralelo a `Notice`: `code` (`ErrorCode`: `unit`, `cycle`, `unresolved_reference`, `upstream`, `syntax`, `not_allowed`, `too_complex`, `evaluation`), `message`, y los datos que hagan falta (`ref` del parámetro que falta o está en error, `path` del ciclo, `field` que falló, `position` de un error de sintaxis). Se compara por valor y se puede serializar; el motor sigue lanzando y capturando excepciones y las convierte al guardarlas. `value()` lanza una excepción **nueva** construida con `ErrorInfo.exception()`, de la clase que corresponde al código, así que `except EvaluationError` sigue funcionando. Motivo: una instancia de excepción compartida entre lectores se comparaba por identidad, no se serializaba y relanzarla la modificaba (traceback). Alternativa descartada: guardar la clase de la excepción en vez de un código; conserva la jerarquía para `issubclass`, pero exige traducir nombres para serializar.
@@ -57,7 +57,7 @@ Dentro de una sesión todo está permitido (trabajo en curso). El commit exige u
 - Contras: las lecturas mutarían caché (complica concurrencia) y contradice el snapshot listo para leer. (La pereza sí se usa a nivel de snapshot de variantes/montajes que siguen el head, ADR-0006.)
 
 ### C. Librería de grafos (networkx)
-- Contras: dependencia innecesaria; `graphlib` + Tarjan son pocas líneas.
+- Contras: dependencia innecesaria; Kahn y Tarjan son pocas líneas.
 
 ### D. Rechazar cualquier error en el commit por defecto
 - Contras: impide pasos intermedios legítimos (p.ej. referenciar un parámetro que se creará en el siguiente commit).
@@ -75,4 +75,5 @@ Dentro de una sesión todo está permitido (trabajo en curso). El commit exige u
 - 2026-11-02: política `strict` a nivel de store; escrituras directas rechazan ciclos y aceptan otros errores sin aviso.
 - 2026-11-03: nodos de campo como `FieldRef` interno a `graph`/`engine`; los campos no propagan ni valores ni errores a los dependientes.
 - 2026-11-03: el informe del commit lista los errores nuevos aceptados en `CommitReport.new_errors` (antes `warnings: tuple[str]`).
+- 2026-11-17: el orden topológico es un Kahn propio, no `graphlib` (corrige el texto, que no coincidía con el código desde M1).
 - 2026-11-17: `ResolvedValue.error` y `CommitReport.new_errors` guardan `ErrorInfo` (código, mensaje y datos) en lugar de la instancia de excepción; `value()` lanza una excepción nueva cada vez.

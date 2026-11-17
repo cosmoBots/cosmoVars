@@ -1,6 +1,6 @@
 # Compromisos asumidos
 
-> Estado: **borrador**. Lo que cosmovars decide **no** hacer (o hacer de forma limitada) para mantenerse simple. Revisar si cambian los casos de uso.
+> Estado: **vigente**. Lo que cosmovars decide **no** hacer (o hacer de forma limitada) para mantenerse simple. Revisar si cambian los casos de uso.
 
 ## Escala
 | Supuesto | Valor de diseño | Si se supera… |

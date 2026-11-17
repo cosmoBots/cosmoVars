@@ -58,7 +58,7 @@ La base de datos aporta durabilidad; la concurrencia la gobierna el core (ADR-00
 - Contras: el coste de cada commit crece con el número de variantes.
 
 ## Consecuencias
-- Lectura O(1) sin bloqueo (REQ-NFR-008).
+- Lectura O(1) sin bloqueo (REQ-NFR-008): como mucho 32 capas por consulta, sea cual sea el tamaño del store.
 - Memoria: un snapshot por revisión viva más la caché LRU; los antiguos se liberan o se reconstruyen bajo demanda.
 - Una variante que sigue el head puede tardar algo más en su primera lectura tras un cambio de base.
 

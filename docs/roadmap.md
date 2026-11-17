@@ -1,6 +1,6 @@
 # Roadmap y features planeadas
 
-> Estado: **borrador**. Los hitos se ajustarán al cerrar los ADRs. Cada hito tiene criterio de salida: sus tests (`@pytest.mark.milestone("Mx")`) pasan y dejan de ser `xfail`.
+> Estado: **vigente**: M0 y M1 completados, M2 en curso. Los hitos siguientes se ajustan al cerrar sus ADRs. Cada hito tiene criterio de salida: sus tests (`@pytest.mark.milestone("Mx")`) pasan y dejan de ser `xfail`.
 
 ## M0 — Fundamentos (completado 2026-11-03)
 - Análisis de spec, requisitos, glosario, arquitectura, ADRs (*Proposed*).

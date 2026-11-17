@@ -1,6 +1,6 @@
 # Catálogo de requisitos
 
-> Fuente de verdad para la trazabilidad requisito → test. Estado: **borrador** (se itera junto con los ADRs).
+> Fuente de verdad para la trazabilidad requisito → test. Estado: **vigente**; se amplía y se corrige junto con los ADRs.
 >
 > - **Prioridad**: `MUST` (imprescindible), `SHOULD` (importante), `COULD` (deseable).
 > - **Hito**: ver [roadmap](roadmap.md).
@@ -214,6 +214,6 @@
 | REQ-NFR-005 | El núcleo es ejecutable en pyodide. | SHOULD | M2 | test | Design drivers |
 | REQ-NFR-006 | Evaluación completa de una tabla de 200 parámetros en < 50 ms en hardware de desarrollo. | SHOULD | M1 | test | Design drivers |
 | REQ-NFR-007 | Reevaluación tras cambiar un parámetro en < 5 ms (tabla de 200). | SHOULD | M1 | test | Design drivers |
-| REQ-NFR-008 | Lectura de un valor evaluado en O(1) sin evaluar. | MUST | M1 | test | Features |
+| REQ-NFR-008 | Lectura de un valor evaluado en O(1) sin evaluar: el coste no depende del número de parámetros (el snapshot recorre como mucho 32 capas, ADR-0006). | MUST | M1 | test | Features |
 | REQ-NFR-009 | Las capas del núcleo respetan las reglas de dependencia de la arquitectura. | MUST | M0 | test | Arquitectura |
 | REQ-NFR-010 | La API pública está tipada (`py.typed`) y documentada. | SHOULD | M0 | test | Mantenibilidad |
