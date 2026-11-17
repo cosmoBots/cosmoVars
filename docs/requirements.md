@@ -35,7 +35,7 @@
 | REQ-EXP-002 | Las expresiones admiten funciones matemáticas (trigonométricas, `sqrt`, `exp`, `log`, `abs`, `min`, `max`, `round`, `floor`, `ceil`…) de una lista blanca. | MUST | M1 | test | Features |
 | REQ-EXP-003 | Las expresiones referencian parámetros de la misma tabla por nombre y de otras tablas como `tabla.param`. | MUST | M1 | test | Features |
 | REQ-EXP-004 | Las expresiones admiten literales con unidad, con una única sintaxis. | MUST | M1 | test | Features, ADR-0003 |
-| REQ-EXP-005 | Las expresiones admiten comparaciones y operadores lógicos (resultado `bool`). El condicional `a if c else b` no se admite en v1. | SHOULD | M1 | test | Análisis 3.2, ADR-0003 |
+| REQ-EXP-005 | Las expresiones admiten comparaciones y operadores lógicos (resultado `bool`); `and`/`or` evalúan todos sus operandos (sin cortocircuito). El condicional `a if c else b` no se admite en v1. | SHOULD | M1 | test | Análisis 3.2, ADR-0003 |
 | REQ-EXP-006 | La evaluación de expresiones es segura: no permite acceso a atributos, imports, llamadas fuera de la lista blanca, lambdas, comprehensions ni ejecución de código arbitrario. | MUST | M1 | test | Análisis 5 |
 | REQ-EXP-007 | Se limitan expresiones costosas o abusivas (longitud máxima, profundidad del AST, exponentes enormes). | MUST | M1 | test | Features |
 | REQ-EXP-008 | Los errores de sintaxis se reportan con posición y mensaje comprensible. | SHOULD | M1 | test | Análisis 3.2 |

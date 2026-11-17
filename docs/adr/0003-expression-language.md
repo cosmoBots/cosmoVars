@@ -19,7 +19,7 @@ Los parámetros pueden definirse con expresiones que referencian otros parámetr
 - **Constantes matemáticas**: `pi`, `e`, `tau`.
 - **Constantes físicas**: tabla reservada **`const`** de la raíz, de solo lectura y aportada por la librería: `const.g0`, `const.c`, `const.h`… (sintácticamente `tabla.param`). `const` no puede usarse como nombre de tabla en ningún ámbito ni como namespace, de modo que ninguna tabla `ns.const` puede taparla por la resolución relativa (ADR-0010). El catálogo concreto depende del motor de unidades (ADR-0004). Conceptualmente es un montaje integrado y no editable (ADR-0015).
 - **Strings**: concatenación (`+`) y comparación (`==`, `!=`, `<`…). Sin formato ni slicing.
-- **Lógica**: comparaciones y `and`/`or`/`not`, con resultado `bool` (p.ej. `cumple = masa < 2[kg]`).
+- **Lógica**: comparaciones y `and`/`or`/`not`, con resultado `bool` (p.ej. `cumple = masa < 2[kg]`). `and`/`or` **no hacen cortocircuito** (acordado 2026-11-17): se evalúan todos los operandos, y si uno está en error el resultado es error, como `OR()` en una hoja de cálculo. Así un parámetro en error contagia a todo lo que lo usa (ADR-0005), el orden de los operandos no cambia el resultado y `depends_on` lista todas las referencias. Se pierde el patrón de guarda de Python (`y == 0 or x / y > 1`), que sin condicional solo serviría para dar un booleano.
 - **Funciones**: solo las de la lista blanca incorporada por cosmovars (`sin, cos, tan, asin, acos, atan, atan2, sqrt, exp, log, log10, abs, min, max, round, floor, ceil, hypot, radians, degrees`…), sin kwargs, `*args` ni `**kwargs`. **No habrá funciones definidas por el usuario.**
 - **Excluido en v1**: condicional `a if c else b` (`IfExp`), por falta de caso de uso. Técnicamente no complicaría el DAG (sus dependencias serían la unión de ambas ramas) y se puede añadir más adelante sin romper nada.
 
@@ -103,6 +103,7 @@ Como el AST nunca se ejecuta con `eval`, el `TypeError` que daría Python al eje
 - 2026-11-03: `const` es una tabla reservada de la raíz (no un namespace), prohibida como nombre de tabla en cualquier ámbito y como namespace.
 - 2026-11-03: los límites tienen constante con nombre en `expr/parser.py` (`MAX_EXPONENT = 64`, `MAX_STRING_LENGTH = 256` añadidos): exponentes y strings de ingeniería son pequeños; el límite corta el abuso (enteros gigantes, cadenas que se duplican por referencias).
 - 2026-11-10: `MAX_INT_BITS = 1024` (decisión tomada al corregir un fallo, confirmada el 2026-11-11): `MAX_EXPONENT` limita cada `**`, pero encadenados (`((2**64)**64)**64`, o `a * a` por referencias) el entero crecía sin límite. 1024 bits es aproximadamente el rango de un `float`.
+- 2026-11-17: `and`/`or` sin cortocircuito: se evalúan todos los operandos y uno en error hace error el resultado. Antes `True or bad` daba `True` y `bad or True` daba error.
 
 ## Relacionado
 - Representación legible de expresiones (LaTeX): idea registrada, fuera del alcance de este ADR; ver [estudio](../studies/expression-rendering.md).

@@ -135,12 +135,12 @@ class _Evaluator:
         return -operand if isinstance(node.op, ast.USub) else operand
 
     def _bool_op(self, node: ast.BoolOp) -> Any:
+        """``and``/``or`` evaluate every operand, without short-circuit (ADR-0003): an
+        operand in error makes the result an error, whatever its position."""
         is_and = isinstance(node.op, ast.And)
-        for value in node.values:
-            result = self._boolean(self.visit(value), "and" if is_and else "or")
-            if result != is_and:  # False short-circuits `and`, True short-circuits `or`
-                return result
-        return is_and
+        op = "and" if is_and else "or"
+        values = [self._boolean(self.visit(value), op) for value in node.values]
+        return all(values) if is_and else any(values)
 
     def _binary(self, node: ast.BinOp) -> Any:
         left, right = self.visit(node.left), self.visit(node.right)
