@@ -16,12 +16,14 @@ from cosmovars._planned import planned
 from cosmovars.backends.base import Revision
 from cosmovars.engine import Snapshot
 from cosmovars.errors import ModelError
-from cosmovars.model import Parameter, ParamType, ToleranceSpec, Track
+from cosmovars.model import Parameter, ParamType, ToleranceSpec
 
 #: Conflict policy of a commit, promote or mount update (REQ-OVL-008).
 OnConflict = Literal["fail", "ours", "theirs"]
 #: Consistency policy of a commit (REQ-DEP-009): reject new cycles by default.
 Strict = Literal["cycles"] | bool
+#: What a variant or mount follows: the source head, or a pinned revision id / tag name.
+Track = Literal["head"] | int | str
 
 
 @dataclass(frozen=True, slots=True)

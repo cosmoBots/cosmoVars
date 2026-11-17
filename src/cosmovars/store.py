@@ -41,7 +41,6 @@ from cosmovars.model import (
     ParamType,
     Ref,
     ToleranceSpec,
-    Track,
     is_constant,
     resolve_reference,
     tolerance_pair,
@@ -56,6 +55,7 @@ from cosmovars.overlay import (
     Session,
     Strict,
     TableView,
+    Track,
     Variant,
 )
 from cosmovars.semantics import ENGINE_SEMANTICS, Semantics, StoreHeader

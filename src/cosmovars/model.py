@@ -8,7 +8,7 @@ import re
 from collections.abc import Container, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any
 
 from cosmovars._names import CONSTANTS_TABLE, RESERVED_NAMES
 from cosmovars.errors import ModelError
@@ -48,9 +48,6 @@ class NoticeCode(enum.StrEnum):
 
 #: Tolerance as written by users: one expression (symmetric) or ``(upper, lower)``.
 ToleranceSpec = str | tuple[str, str]
-
-#: What a variant or mount follows: the source head, or a pinned revision id / tag name.
-Track = Literal["head"] | int | str
 
 
 def tolerance_pair(spec: ToleranceSpec) -> tuple[str, str]:
