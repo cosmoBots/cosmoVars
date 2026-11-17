@@ -6,36 +6,63 @@ import enum
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 
-from cosmovars.model import Parameter, Ref, ResolvedValue, Table
+from cosmovars.model import Ref, ResolvedValue, Table
 from cosmovars.semantics import Semantics, StoreHeader
 
+#: A table: ``(namespace, name)``, ``None`` for the root namespace.
+TableKey = tuple[str | None, str]
 
-class ChangeKind(enum.StrEnum):
-    """Kind of change recorded in a changeset."""
 
-    SET = "set"
-    DELETE = "delete"
-    RENAME = "rename"
-    LOCK = "lock"  # detail: {"locked": bool}
-    CREATE_TABLE = "create_table"
-    DELETE_TABLE = "delete_table"
-    RENAME_TABLE = "rename_table"
-    MOUNT = "mount"
-    SEMANTICS = "semantics"
-    DEFAULT_UNITS = "default_units"  # detail: {"before": (...), "after": (...)}, ADR-0018
+class Entity(enum.StrEnum):
+    """What a :class:`Change` is about, and what its ``key``, ``before`` and ``after`` hold."""
+
+    PARAMETER = "parameter"  # key: Ref; before/after: Parameter
+    TABLE = "table"  # key: TableKey; before/after: the description (str)
+    SETTING = "setting"  # key: the setting name ("default_units"); before/after: its value
 
 
 @dataclass(frozen=True, slots=True)
 class Change:
-    """One change of a changeset: definitions before and after."""
+    """One entity of a revision, before and after (ADR-0008).
 
-    kind: ChangeKind
-    ref: Ref | None = None
-    before: Parameter | None = None
-    after: Parameter | None = None
-    detail: Mapping[str, object] = field(default_factory=dict)
+    ``None`` means "does not exist": ``before=None`` is a creation and ``after=None`` a
+    removal. The changes of a revision are its net difference of state, so applying them
+    to the definitions of the parent gives those of the revision, without the engine, and
+    swapping ``before`` and ``after`` undoes them.
+    """
+
+    entity: Entity
+    key: Ref | TableKey | str
+    before: Any
+    after: Any
+
+
+class OperationKind(enum.StrEnum):
+    """What was asked for, as recorded in :attr:`Revision.operations`."""
+
+    SET = "set"
+    DELETE = "delete"
+    RENAME = "rename"  # detail: {"to": new reference}
+    LOCK = "lock"
+    UNLOCK = "unlock"
+    CREATE_TABLE = "create_table"
+    DELETE_TABLE = "delete_table"
+    RENAME_TABLE = "rename_table"  # detail: {"to": new table}
+    DEFAULT_UNITS = "default_units"  # ADR-0018
+    MOUNT = "mount"
+    SEMANTICS = "semantics"
+
+
+@dataclass(frozen=True, slots=True)
+class Operation:
+    """An operation the user asked for, for the history (``log``, UI). Informative only:
+    nothing rebuilds, undoes or compares revisions from it; :attr:`Revision.changes` does."""
+
+    kind: OperationKind
+    target: str = ""
+    detail: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +76,7 @@ class Revision:
     message: str
     semantics: Semantics
     changes: Sequence[Change]
+    operations: Sequence[Operation] = ()
 
 
 @dataclass(frozen=True, slots=True)

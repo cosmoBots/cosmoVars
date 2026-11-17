@@ -17,7 +17,16 @@ from typing import Any, Concatenate
 
 from cosmovars._layered import Layered
 from cosmovars._planned import planned
-from cosmovars.backends.base import Backend, Change, ChangeKind, Revision, Tag
+from cosmovars.backends.base import (
+    Backend,
+    Change,
+    Entity,
+    Operation,
+    OperationKind,
+    Revision,
+    TableKey,
+    Tag,
+)
 from cosmovars.backends.jsonfile import JsonFileBackend
 from cosmovars.backends.memory import MemoryBackend
 from cosmovars.backends.sqlite import SQLiteBackend
@@ -63,7 +72,6 @@ from cosmovars.semantics import ENGINE_SEMANTICS, Semantics, StoreHeader
 from cosmovars.units import get_unit_system, to_astropy
 from cosmovars.units.base import UnitSystem
 
-TableKey = tuple[str | None, str]
 Edges = dict[Node, frozenset[Ref] | None]
 
 #: A bare number: completed with the declared unit when saved (REQ-PAR-008).
@@ -77,7 +85,8 @@ _PROBE_ERRORS = (CosmovarsError, ArithmeticError, TypeError, ValueError)
 class _Work:
     """One unit of work: every effect is undoable until it is published as a revision."""
 
-    changes: list[Change] = field(default_factory=list)
+    #: What was asked for, for the history; the changes are computed when publishing.
+    operations: list[Operation] = field(default_factory=list)
     undo: list[Callable[[], None]] = field(default_factory=list)
     changed: dict[Ref, None] = field(default_factory=dict)
     #: Parameters whose definition was installed or removed (to publish them).
@@ -119,6 +128,11 @@ def _split_table(name: str) -> TableKey:
     if len(parts) > 2:
         raise ModelError(f"invalid table name {name!r}: use table or namespace.table")
     return (parts[0], parts[1]) if len(parts) == 2 else (None, parts[0])
+
+
+def _table_order(key: TableKey) -> tuple[bool, str, str]:
+    """Root tables first, then by namespace and name (as :class:`Ref` sorts)."""
+    return (key[0] is not None, key[0] or "", key[1])
 
 
 def _qualified(key: TableKey) -> str:
@@ -289,9 +303,7 @@ class Store(ParameterSpace):
         def action(work: _Work) -> None:
             self._default_units = new
             work.undo.append(lambda: setattr(self, "_default_units", before))
-            work.changes.append(
-                Change(ChangeKind.DEFAULT_UNITS, detail={"before": before, "after": new})
-            )
+            work.operations.append(Operation(OperationKind.DEFAULT_UNITS, " ".join(new)))
 
         self._write(action)
 
@@ -375,7 +387,8 @@ class Store(ParameterSpace):
 
     # --- grouped writes (REQ-VER-005) ----------------------------------------------------
     def update(self, changes: Mapping[str, str], *, message: str = "") -> int:
-        """Set several parameters in a single revision; returns its id."""
+        """Set several parameters in a single revision; returns the head after it (the
+        same as before if nothing changed)."""
         if not changes:
             raise ModelError("nothing to update")
         with self.transaction(message):
@@ -424,8 +437,12 @@ class Store(ParameterSpace):
         work.undo.clear()
 
     def _publish(self, work: _Work, message: str) -> None:
-        """Evaluate, apply the ``strict`` policy and append the revision."""
-        if not work.changes:
+        """Evaluate, apply the ``strict`` policy and append the revision.
+
+        A write that leaves the definitions as they were publishes nothing: no revision.
+        """
+        changes = self._changes(work)
+        if not changes:
             return
         previous = self._snapshot
         snapshot = previous
@@ -447,7 +464,8 @@ class Store(ParameterSpace):
             timestamp=datetime.now(UTC),
             message=message,
             semantics=self._current_semantics(),
-            changes=tuple(work.changes),
+            changes=changes,
+            operations=tuple(work.operations),
         )
         self.backend.append_revision(self._head, revision)
         if snapshot is previous:
@@ -474,6 +492,40 @@ class Store(ParameterSpace):
                 ReferenceRetargetedWarning,
                 stacklevel=5,  # the caller of the public method (behind `_locked`)
             )
+
+    def _changes(self, work: _Work) -> tuple[Change, ...]:
+        """The net difference between the published definitions and the working ones.
+
+        Computed here, from the state, instead of by each writing method: whatever a write
+        did, the revision records all of it, and nothing it undid itself (ADR-0008).
+        Order: tables that appear or change, parameters, tables that go, settings; so that
+        applying them in order never leaves a parameter without its table.
+        """
+        published = self._published
+        params = [
+            Change(Entity.PARAMETER, ref, published.params.get(ref), self._params.get(ref))
+            for ref in sorted(work.defined)
+            if published.params.get(ref) != self._params.get(ref)
+        ]
+        tables: list[Change] = []
+        if work.tables_changed:
+            for key in sorted({*published.tables, *self._tables}, key=_table_order):
+                before, after = published.tables.get(key), self._tables.get(key)
+                if before != after:
+                    tables.append(Change(Entity.TABLE, key, before, after))
+        settings = []
+        if published.default_units != self._default_units:
+            settings.append(
+                Change(
+                    Entity.SETTING, "default_units", published.default_units, self._default_units
+                )
+            )
+        return (
+            *(change for change in tables if change.after is not None),
+            *params,
+            *(change for change in tables if change.after is None),
+            *settings,
+        )
 
     def _check_strict(self, before: Snapshot, after: Snapshot) -> None:
         """Reject the errors the ``strict`` policy forbids (ADR-0005)."""
@@ -650,7 +702,7 @@ class Store(ParameterSpace):
             self._tables[key] = description
             work.tables_changed = True
             work.undo.append(lambda: self._tables.__delitem__(key))
-            work.changes.append(Change(ChangeKind.CREATE_TABLE, detail={"table": name}))
+            work.operations.append(Operation(OperationKind.CREATE_TABLE, name))
             self._retarget(work)
 
         self._write(action)
@@ -669,12 +721,11 @@ class Store(ParameterSpace):
 
         def action(work: _Work) -> None:
             for ref in members:
-                work.changes.append(Change(ChangeKind.DELETE, ref, self._params[ref], None))
                 self._put(work, ref, None)
             description = self._tables.pop(key)
             work.tables_changed = True
             work.undo.append(lambda: self._tables.__setitem__(key, description))
-            work.changes.append(Change(ChangeKind.DELETE_TABLE, detail={"table": name}))
+            work.operations.append(Operation(OperationKind.DELETE_TABLE, name))
             self._retarget(work)
 
         self._write(action)
@@ -716,13 +767,12 @@ class Store(ParameterSpace):
                 self._put(work, ref, None)
             for ref, param in rewritten.items():
                 if ref not in originals:
-                    work.changes.append(Change(ChangeKind.SET, ref, self._params[ref], param))
                     self._put(work, ref, param)
             for ref in members:
                 moved = Ref(key[0], new_name, ref.name)
                 self._put(work, moved, rewritten.get(ref, originals[ref]))
-            work.changes.append(
-                Change(ChangeKind.RENAME_TABLE, detail={"from": name, "to": _qualified(new_key)})
+            work.operations.append(
+                Operation(OperationKind.RENAME_TABLE, name, {"to": _qualified(new_key)})
             )
             self._retarget(work)
 
@@ -797,7 +847,7 @@ class Store(ParameterSpace):
         param = self._completed(param, target, tolerance, uncertainty, min, max)
 
         def action(work: _Work) -> None:
-            work.changes.append(Change(ChangeKind.SET, target, existing, param))
+            work.operations.append(Operation(OperationKind.SET, str(target)))
             self._put(work, target, param)
 
         self._write(action)
@@ -858,7 +908,7 @@ class Store(ParameterSpace):
             raise LockedParameterError(f"{ref} is locked: unlock it before deleting")
 
         def action(work: _Work) -> None:
-            work.changes.append(Change(ChangeKind.DELETE, target, existing, None))
+            work.operations.append(Operation(OperationKind.DELETE, str(target)))
             self._put(work, target, None)
 
         self._write(action)
@@ -882,9 +932,8 @@ class Store(ParameterSpace):
         updated = dataclasses.replace(existing, locked=locked)
 
         def action(work: _Work) -> None:
-            work.changes.append(
-                Change(ChangeKind.LOCK, target, existing, updated, {"locked": locked})
-            )
+            kind = OperationKind.LOCK if locked else OperationKind.UNLOCK
+            work.operations.append(Operation(kind, str(target)))
             self._put(work, target, updated, evaluate=False)
 
         self._write(action)
@@ -912,11 +961,12 @@ class Store(ParameterSpace):
 
         def action(work: _Work) -> None:
             rewritten = self._rewrites(self._referrers([target]) | {target}, retarget)
-            work.changes.append(Change(ChangeKind.RENAME, target, detail={"to": str(renamed)}))
+            work.operations.append(
+                Operation(OperationKind.RENAME, str(target), {"to": str(renamed)})
+            )
             self._put(work, target, None)
             for other, param in rewritten.items():
                 if other != target:
-                    work.changes.append(Change(ChangeKind.SET, other, self._params[other], param))
                     self._put(work, other, param)
             self._put(
                 work, renamed, dataclasses.replace(rewritten.get(target, existing), name=new_name)

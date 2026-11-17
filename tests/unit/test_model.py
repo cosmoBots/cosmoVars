@@ -15,7 +15,7 @@ from cosmovars import (
     Store,
 )
 from cosmovars._names import ALLOWED_FUNCTIONS, MATH_CONSTANTS, RESERVED_NAMES
-from cosmovars.backends import ChangeKind
+from cosmovars.backends import OperationKind
 from cosmovars.expr import parse
 from tests.support import error_code
 
@@ -112,8 +112,8 @@ def test_lock_changes_are_recorded(store: Store) -> None:
     store.set("t.g", "1")
     store.lock("t.g")
     store.unlock("t.g")
-    kinds = [c.kind for rev in store.log()[:2] for c in rev.changes]
-    assert kinds == [ChangeKind.LOCK, ChangeKind.LOCK]
+    kinds = [op.kind for rev in store.log()[:2] for op in rev.operations]
+    assert kinds == [OperationKind.UNLOCK, OperationKind.LOCK]
 
 
 @pytest.mark.req("REQ-PAR-007")

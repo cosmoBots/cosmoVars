@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from cosmovars import FormatVersionError, HeadMovedError, ModelError, Semantics, Store
-from cosmovars.backends import Backend, Change, ChangeKind, Revision
+from cosmovars.backends import Backend, Change, Entity, Revision
 from cosmovars.backends.jsonfile import JsonFileBackend
 from cosmovars.backends.memory import MemoryBackend
 from cosmovars.backends.sqlite import SQLiteBackend
@@ -28,7 +28,7 @@ PERSISTENT = ["jsonfile", "sqlite"]
 
 def revision(id: int, parent: int | None) -> Revision:
     return Revision(id, parent, "test", datetime.now(UTC), "", Semantics(),
-                    [Change(ChangeKind.CREATE_TABLE, detail={"table": f"t{id}"})])  # fmt: skip
+                    [Change(Entity.TABLE, (None, f"t{id}"), None, "")])  # fmt: skip
 
 
 def open_store(kind: str, tmp: Path) -> Store:
@@ -89,7 +89,7 @@ def test_jsonfile_detects_external_edits(tmp_path: Path) -> None:
 def test_sqlite_write_is_transactional(tmp_path: Path) -> None:
     backend = SQLiteBackend(tmp_path / "p.sqlite3")
     bad = Revision(1, None, "test", datetime.now(UTC), "", Semantics(),
-                   [Change(ChangeKind.SET, detail={"broken": object()})])  # fmt: skip
+                   [Change(Entity.SETTING, "broken", None, object())])  # fmt: skip
     with pytest.raises(Exception):  # noqa: B017, PT011 - any serialisation failure
         backend.append_revision(None, bad)
     assert backend.load().head is None

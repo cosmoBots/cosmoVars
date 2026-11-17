@@ -28,7 +28,7 @@
 | **Dependency graph** | Grafo de dependencias | DAG de referencias entre parámetros (de todo el store). |
 | **Snapshot** | Instantánea | Conjunto inmutable de valores resueltos de un store en una revisión. Las lecturas se sirven desde aquí. |
 | **Revision** | Revisión | Estado confirmado del store tras un commit. Identificada por un entero incremental por store (`42` en Python, `r42` en CLI/REST). |
-| **Changeset** | Conjunto de cambios | Diferencia entre dos revisiones (alta, baja, modificación de parámetros/tablas). |
+| **Changeset** | Conjunto de cambios | Diferencia de estado entre una revisión y su padre: antes y después de cada parámetro, tabla o ajuste tocado (ADR-0008). |
 | **Overlay** | Superposición | Mecanismo interno común a sesiones y variantes: capa copy-on-write sobre una revisión base que solo guarda lo que cambia y hereda el resto. |
 | **Session** | Sesión | Overlay efímero donde un usuario edita y evalúa cambios aislados hasta hacer `commit` o `discard`. |
 | **Variant** | Variante | Overlay persistente y con nombre (escenario de exploración) que puede abarcar varias tablas. Puede seguir la base o anclarse a una revisión. Se consolida con `promote` (a la línea principal) o `materialize` (tablas nuevas independientes). |

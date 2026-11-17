@@ -7,6 +7,9 @@ path behind: references across tables and namespaces, relative references that c
 target when a table appears or goes, cycles, deletions, renames, units, fields and
 failed transactions.
 
+Each revision is also checked as a difference of state (ADR-0008): applied to the
+definitions before the write it gives those after, and its inverse gives them back.
+
 The comparison covers everything a reader sees: value, unit, status, error (code,
 message and data), dependencies, resolved fields and notices.
 """
@@ -25,6 +28,7 @@ from hypothesis import strategies as st
 from cosmovars import CosmovarsError, Parameter, ResolvedValue, Store, Table
 from cosmovars.backends.base import StoreState
 from cosmovars.backends.memory import MemoryBackend
+from tests.support import Definitions, RecordingBackend, apply_changes, definitions, inverse
 
 pytestmark = [pytest.mark.milestone("M1"), pytest.mark.req("REQ-DEP-005")]
 
@@ -242,8 +246,18 @@ def _apply(store: Store, action: Callable[[Store], object]) -> None:
         action(store)
 
 
-def _definitions(store: Store) -> tuple[list[str], dict[str, Parameter]]:
-    return store.tables(), {ref: store.parameter(ref) for ref in store.snapshot()}
+def assert_revision_is_the_difference(
+    backend: RecordingBackend, before: Definitions, head: int | None, after: Definitions, step: str
+) -> None:
+    """The revision of a write turns the old definitions into the new ones, and its inverse
+    turns them back (ADR-0008); a write that changes nothing makes no revision."""
+    revision = backend.received[-1] if backend.received else None
+    if revision is None or revision.id == head:
+        assert after == before, f"{step} changed definitions without a revision"
+        return
+    assert revision.parent == head, step
+    assert apply_changes(before, revision.changes) == after, step
+    assert apply_changes(after, inverse(revision.changes)) == before, step
 
 
 @settings(
@@ -253,7 +267,8 @@ def _definitions(store: Store) -> tuple[list[str], dict[str, Parameter]]:
 )
 @given(st.lists(set_op(), min_size=4, max_size=12), st.lists(operation, min_size=1, max_size=20))
 def test_any_sequence_of_writes_matches_a_full_evaluation(start: list[Op], ops: list[Op]) -> None:
-    store = Store(strict=False)
+    backend = RecordingBackend()
+    store = Store(backend, strict=False)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # retargeting and value notices are expected
         for table in TABLES:
@@ -261,9 +276,10 @@ def test_any_sequence_of_writes_matches_a_full_evaluation(start: list[Op], ops: 
         for _, action in start:
             _apply(store, action)
         for step, action in ops:
-            before = _definitions(store), store.head
+            before, head = definitions(store), store.head
             try:
                 action(store)
             except CosmovarsError:
-                assert (_definitions(store), store.head) == before, f"refused {step} left changes"
+                assert (definitions(store), store.head) == (before, head), f"refused {step}"
             assert_same_as_full(store, step)
+            assert_revision_is_the_difference(backend, before, head, definitions(store), step)
