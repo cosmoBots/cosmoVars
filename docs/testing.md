@@ -28,7 +28,7 @@ def test_self_reference_is_reported_as_cycle(): ...
 |---|---|---|
 | `tests/architecture/` | Dependencias del núcleo (allowlist), capas, `import cosmovars` sin extras, `FeatureNotInstalledError`, API pública documentada, packaging, **trazabilidad REQ→tests** | M0 |
 | `tests/unit/` | Modelo, unidades (motor propio, con astropy como oráculo), parser y evaluador de expresiones, seguridad de expresiones, grafo, engine, formatos, backends | M1–M2 |
-| `tests/property/` | Hypothesis: round-trip de unidades y serialización; *incremental ≡ completa* sobre grafos aleatorios; el parser nunca ejecuta código ni lanza excepciones no controladas (fuzzing) | M1–M2 |
+| `tests/property/` | Hypothesis: round-trip de unidades y serialización; *incremental ≡ completa* sobre grafos aleatorios y sobre secuencias aleatorias de escrituras (tablas y namespaces, referencias que cambian de destino, ciclos, renombrados, borrados, unidades, campos, transacciones fallidas), comparando todo lo que ve un lector; el parser nunca ejecuta código ni lanza excepciones no controladas (fuzzing) | M1–M2 |
 | `tests/concurrency/` | Lectores concurrentes con escritor nunca ven snapshots parciales; aislamiento de sesiones; conflictos de commit | M3 |
 | `tests/versioning/` | Historial, lectura por revisión, tags, variantes | M4 |
 | `tests/service/` | API con cliente de test; contrato OpenAPI; auth y ACL | M5 |
