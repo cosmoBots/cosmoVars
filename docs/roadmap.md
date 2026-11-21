@@ -26,12 +26,25 @@
 **Salida**: se puede definir una tabla en Python, evaluarla y leer valores con unidades. Presupuestos de rendimiento firmes y medidos en [tradeoffs](tradeoffs.md).
 
 ## M2 — Persistencia, import/export y CLI
+Se hace en tres pasos (acordado el 2026-11-21): primero lo mínimo para guardar un store, después un corte vertical hasta cosmoSys y por último el resto, con lo aprendido del uso real.
+
 - ~~Compatibilidad con pyodide vigilada antes de añadir features~~: hecho (2026-11-09). Job de CI `pyodide` con la suite del núcleo (REQ-NFR-005); lo nuevo de M2 (backends, ficheros, CLI) debe pasar también allí o quedar fuera de esa suite con motivo.
-- Backend `jsonfile` (formato canónico) y `sqlite`.
+
+**Paso 1 — guardar un store**
+- Backend `jsonfile` (formato canónico).
+- CLI mínima para probarlo: `cosmovars check <file>` y `cosmovars eval <file> [ref]`.
+
+**Paso 2 — corte vertical hacia cosmoSys**: el caso de uso que origina el proyecto se valida pronto, antes de sesiones, variantes y montajes, para comprobar con uso real el modelo de tablas, las referencias y las unidades.
+- Un `GET` de solo lectura del snapshot (adelanto mínimo de M5; sin ACL, sesiones de servicio ni escritura). Antes de implementarlo se fija solo lo que pide de ADR-0011 y ADR-0013.
+- Referencias `${cv:…}` en el plugin Redmine `cosmosys_vars` (adelanto mínimo de M6, repo aparte).
+- Lo que salga del uso se registra antes del paso 3 y puede reordenar lo que queda.
+
+**Paso 3 — el resto**
+- Backend `sqlite`.
 - Registro de formatos; CSV, JSON y **ODS** (definitions/values; ODS con stdlib, manifiesto y hoja base).
 - Extras `xlsx` (mismo layout que ODS) y `yaml`.
 - Fixtures `.ods` guardados con LibreOffice.
-- CLI: `cosmovars check <file>`, `cosmovars eval <file> [ref]`, `cosmovars set <file> <ref> <expr>`, `cosmovars export --format csv --mode values`.
+- Resto de la CLI: `cosmovars set <file> <ref> <expr>`, `cosmovars export --format csv --mode values`.
 - Búsqueda/filtrado de parámetros.
 - Unidades resultantes legibles cuando el parámetro no declara unidad: la simplificación fusiona términos de la misma dimensión (`rpm*min` → `rev`), porque la exportación y la CLI las muestran.
 
@@ -49,14 +62,14 @@
 - Comparación entre revisiones.
 
 ## M5 — Servicio
-- API REST + OpenAPI, sesiones de servicio con TTL.
+- API REST + OpenAPI (el `GET` de solo lectura del snapshot ya llega en el paso 2 de M2), sesiones de servicio con TTL.
 - Tokens, ACL por tabla, delegación.
 - Resolución interactiva de conflictos vía API.
 - Imagen Docker, `compose.yml`, documentación de despliegue.
 
 ## M6 — UI e integración cosmoSys
 - UI web de tablas (ver/buscar/filtrar/editar/crear) servida por el servicio.
-- Plugin Redmine `cosmosys_vars` (repo aparte): settings, referencias `${cv:…}`, pestaña.
+- Plugin Redmine `cosmosys_vars` (repo aparte): settings, referencias `${cv:…}` (primera versión en el paso 2 de M2), pestaña.
 - `compose.cosmovars.yml` + opción en `cosmoSys_deploy`.
 
 ## Futuro / backlog
