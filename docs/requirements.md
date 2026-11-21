@@ -176,6 +176,7 @@
 | REQ-SVC-004 | El servicio expone un endpoint de salud. | MUST | M0 | test | Análisis |
 | REQ-SVC-005 | El servicio puede notificar cambios a los clientes. | COULD | Futuro | test | Análisis |
 | REQ-SVC-006 | Se puede desplegar como servicio opcional de cosmoSys_deploy. | SHOULD | M6 | manual | Integración |
+| REQ-SVC-007 | Una instancia del servicio sirve varios stores de un directorio y da, en una sola petición de solo lectura, los valores resueltos de una lista de referencias de un store. | MUST | M2 | test | Integración |
 
 ## Control de acceso (ACL)
 
@@ -200,7 +201,7 @@
 
 | ID | Requisito | Prioridad | Hito | Verificación | Origen |
 |---|---|---|---|---|---|
-| REQ-INT-001 | Los textos de cosmoSys pueden referenciar parámetros de cosmovars con una sintaxis que no colisione con `${KEY}`/`${KEY.value}`. | SHOULD | M6 | manual | Integración |
+| REQ-INT-001 | Los textos de cosmoSys pueden referenciar parámetros de cosmovars con una sintaxis que no colisione con `${KEY}`/`${KEY.value}`. | SHOULD | M2 | manual | Integración |
 | REQ-INT-002 | Existe una UI para ver, buscar, filtrar, editar y crear tablas. | SHOULD | M6 | manual | Integración |
 
 ## No funcionales (NFR)

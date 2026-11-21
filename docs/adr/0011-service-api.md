@@ -50,3 +50,10 @@ El servicio da funcionalidad cosmovars a aplicaciones no Python (principalmente 
 ## Preguntas abiertas
 - ¿Un solo store por instancia o multi-store (un store por proyecto Redmine)?
 - ¿Versionado de la API (`/v1`)? Propuesta: sí desde el principio.
+
+## Historial de acuerdos
+- 2026-11-21 (M2, paso 2: corte vertical hacia cosmoSys). Se fija solo lo que pide una lectura mínima; el resto del ADR sigue *Proposed* hasta M5:
+  - **Una instancia, varios stores**: `cosmovars serve <directorio>` sirve cada `<nombre>.cvstore` del directorio. Un proyecto nuevo solo necesita su directorio, sin tocar el despliegue; ADR-0006 pide un único escritor por store, no un store por proceso. Los stores se abren la primera vez que se piden y se recargan si sus ficheros cambian (CLI, `git pull`). Nombre de store: letras, dígitos, `_` y `-`.
+  - **Versionado de la API**: prefijo `/v1` desde el principio.
+  - **Primer recurso**: `GET /v1/stores/{store}/snapshot?refs=a.b,ns.c.d` (REQ-SVC-007): `{"revision", "values": {ref: {value, unit, status, expression, error?}}, "missing": [...]}`. Un valor en error lleva `value: null`; una referencia inexistente o mal escrita va a `missing` y no hace fallar la petición. Sin avisos ni tolerancias hasta que el plugin los use.
+  - **Sin autenticación** hasta M5 (ADR-0012): escucha en `127.0.0.1` por defecto y, desplegado, solo en la red interna.

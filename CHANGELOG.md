@@ -8,6 +8,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 ## [Unreleased]
 
 ### Added
+- Service: `cosmovars serve <directory>` serves every `<name>.cvstore` of a directory (extra `service`; no authentication yet, it listens on `127.0.0.1` by default). `GET /v1/stores/{store}/snapshot?refs=a.b,ns.c.d` returns the resolved values of several references in one read-only request; references that do not exist are listed under `missing`. Stores open on first use and reopen when their files change.
 - `jsonfile` backend: `Store.open("project.cvstore")` saves a store as a directory with `store.json` and one JSON file per table, written in a canonical, diff-friendly form. Hand edits load as long as they are valid JSON; unknown fields raise `UnknownFieldWarning`. Writes are compare-and-swap against the head and a fingerprint of the files (`HeadMovedError`).
 - `Store.header`.
 - CLI: `cosmovars check <store>` lists parameters in error and notices, and `cosmovars eval <store> [ref]` prints `ref = value unit`. Exit code 0 if everything resolves, 1 if some parameter is in error, 2 if the command cannot run.

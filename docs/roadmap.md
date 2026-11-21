@@ -34,7 +34,7 @@ Se hace en tres pasos (acordado el 2026-11-21): primero lo mínimo para guardar 
 - Backend `jsonfile` (formato canónico).
 - CLI mínima para probarlo: `cosmovars check <file>` y `cosmovars eval <file> [ref]`.
 
-**Paso 2 — corte vertical hacia cosmoSys**: el caso de uso que origina el proyecto se valida pronto, antes de sesiones, variantes y montajes, para comprobar con uso real el modelo de tablas, las referencias y las unidades.
+**Paso 2 — corte vertical hacia cosmoSys** (lado de cosmovars hecho el 2026-11-21; falta el plugin): el caso de uso que origina el proyecto se valida pronto, antes de sesiones, variantes y montajes, para comprobar con uso real el modelo de tablas, las referencias y las unidades.
 - Un `GET` de solo lectura del snapshot (adelanto mínimo de M5; sin ACL, sesiones de servicio ni escritura). Antes de implementarlo se fija solo lo que pide de ADR-0011 y ADR-0013.
 - Referencias `${cv:…}` en el plugin Redmine `cosmosys_vars` (adelanto mínimo de M6, repo aparte).
 - Lo que salga del uso se registra antes del paso 3 y puede reordenar lo que queda.

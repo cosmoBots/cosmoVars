@@ -3,7 +3,8 @@
 The repository is mounted read-only at ``/repo``: cosmovars is imported from its
 sources, without installing it, and no bytecode is written. Left out: threads
 (``tests/concurrency``, pyodide has none), subprocesses (``tests/architecture``), the
-service (``tests/service``, needs FastAPI) and performance budgets (``tests/performance``,
+service (``tests/service``: the extra ``service``, outside REQ-NFR-005, which covers the
+core in library mode) and performance budgets (``tests/performance``,
 not comparable). Extras are not installed, so their tests are skipped.
 """
 

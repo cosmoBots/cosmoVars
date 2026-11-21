@@ -95,6 +95,16 @@ class JsonFileBackend:
             )
         return state
 
+    def changed_on_disk(self) -> bool:
+        """Whether the files differ from what this backend last loaded or wrote (another
+        writer, a manual edit, ``git pull``). A reader reopens the store when it is true."""
+        if self._fingerprint is None:
+            return True
+        try:
+            return self._files_fingerprint() != self._fingerprint
+        except OSError:  # files removed or being replaced
+            return True
+
     def _create(self) -> None:
         try:
             self.path.mkdir()

@@ -13,10 +13,12 @@ import warnings
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from cosmovars._features import require
 from cosmovars._planned import planned
 from cosmovars._version import __version__
-from cosmovars.errors import CosmovarsError
+from cosmovars.errors import CosmovarsError, FeatureNotInstalledError
 from cosmovars.model import Ref, ResolvedValue
+from cosmovars.service.app import create_app
 from cosmovars.store import Store
 
 #: Subcommand → (milestone, help). Implemented progressively; see docs/roadmap.md.
@@ -31,7 +33,7 @@ COMMANDS: dict[str, tuple[str, str]] = {
     "tag": ("M4", "create or list tags"),
     "mount": ("M4", "mount, update or list shared stores"),
     "migrate": ("M4", "migrate a store to the current format or semantics"),
-    "serve": ("M5", "run the network service (extra 'service')"),
+    "serve": ("M2", "serve the stores of a directory over HTTP (extra 'service')"),
 }
 
 OK, IN_ERROR, CANNOT_RUN = 0, 1, 2
@@ -48,7 +50,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", metavar="<command>")
     for name, (_, help_text) in COMMANDS.items():
         cmd = sub.add_parser(name, help=help_text)
-        if name in _HANDLERS:
+        if name == "serve":
+            cmd.add_argument("directory", help="directory with the <name>.cvstore stores")
+            cmd.add_argument("--host", default="127.0.0.1", help="default: %(default)s")
+            cmd.add_argument("--port", type=int, default=8000, help="default: %(default)s")
+        elif name in _HANDLERS:
             cmd.add_argument("store", help="path of the store (a *.cvstore directory)")
             if name == "eval":
                 cmd.add_argument("ref", nargs="?", help="parameter to print (default: all)")
@@ -108,7 +114,32 @@ def _eval(ns: argparse.Namespace) -> int:
     return IN_ERROR if any(e.error is not None for _, e in entries) else OK
 
 
-_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {"check": _check, "eval": _eval}
+def _serve(ns: argparse.Namespace) -> int:
+    """Run the service on every store of a directory until interrupted (ADR-0011).
+
+    No authentication until M5: keep the default host, or a private network.
+    """
+    directory = Path(ns.directory)
+    if not directory.is_dir():
+        raise _CannotRunError(f"{directory} is not a directory")
+    try:
+        app = create_app(directory)
+        _run_server(app, ns.host, ns.port)
+    except FeatureNotInstalledError as exc:
+        raise _CannotRunError(str(exc)) from None
+    return OK
+
+
+def _run_server(app: object, host: str, port: int) -> None:
+    uvicorn = require("uvicorn", extra="service", feature="the service")
+    uvicorn.run(app, host=host, port=port, workers=1)
+
+
+_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
+    "check": _check,
+    "eval": _eval,
+    "serve": _serve,
+}
 
 
 # --- helpers --------------------------------------------------------------------------
