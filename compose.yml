@@ -1,9 +1,10 @@
-# Local service environment. Until M5 only GET /health is implemented.
+# Local service environment: GET /health and GET /v1/stores/{store}/snapshot over the
+# stores of the volume. No authentication until M5, so only on localhost.
 services:
   cosmovars:
     build: .
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - cosmovars-data:/data
     healthcheck:
