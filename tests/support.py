@@ -22,6 +22,18 @@ def error_code(entry: ResolvedValue) -> ErrorCode | None:
     return None if entry.error is None else entry.error.code
 
 
+def published(store: Store) -> dict[str, object]:
+    """What a reader gets, with the definition and the value of ``t.a`` together."""
+    return {
+        "expression": store.parameter("t.a").expression,
+        "value": store.value("t.a"),
+        "tables": store.tables(),
+        "names": store.table("t").names(),
+        "head": store.head,
+        "default_units": store.default_units(),
+    }
+
+
 class RecordingBackend(MemoryBackend):
     """An in-memory backend that keeps the revisions it receives, for tests to read."""
 
