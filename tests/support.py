@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT: dict[str, Any] = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 MILESTONES = ("M0", "M1", "M2", "M3", "M4", "M5", "M6", "future")
 CURRENT_MILESTONE: str = PYPROJECT["tool"]["cosmovars"]["current-milestone"]
+#: Steps of the milestone after ``CURRENT_MILESTONE`` that are done (docs/testing.md).
+CURRENT_STEP: int = PYPROJECT["tool"]["cosmovars"].get("current-step", 0)
 
 
 def error_code(entry: ResolvedValue) -> ErrorCode | None:

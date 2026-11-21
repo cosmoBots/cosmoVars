@@ -30,7 +30,7 @@ Se hace en tres pasos (acordado el 2026-11-21): primero lo mínimo para guardar 
 
 - ~~Compatibilidad con pyodide vigilada antes de añadir features~~: hecho (2026-11-09). Job de CI `pyodide` con la suite del núcleo (REQ-NFR-005); lo nuevo de M2 (backends, ficheros, CLI) debe pasar también allí o quedar fuera de esa suite con motivo.
 
-**Paso 1 — guardar un store**
+**Paso 1 — guardar un store** (hecho el 2026-11-21)
 - Backend `jsonfile` (formato canónico).
 - CLI mínima para probarlo: `cosmovars check <file>` y `cosmovars eval <file> [ref]`.
 

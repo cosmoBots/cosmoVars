@@ -1,13 +1,23 @@
-"""Command line interface: ``cosmovars <command>`` (REQ-CON-*, ADR-0007)."""
+"""Command line interface: ``cosmovars <command>`` (REQ-CON-*, ADR-0007).
+
+Exit codes: 0 when everything resolves, 1 when some parameter is in error, 2 when the
+command cannot run (bad arguments, a path that is not a store, an unknown reference).
+"""
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
-from collections.abc import Sequence
+import warnings
+from collections.abc import Callable, Sequence
+from pathlib import Path
 
 from cosmovars._planned import planned
 from cosmovars._version import __version__
+from cosmovars.errors import CosmovarsError
+from cosmovars.model import Ref, ResolvedValue
+from cosmovars.store import Store
 
 #: Subcommand → (milestone, help). Implemented progressively; see docs/roadmap.md.
 COMMANDS: dict[str, tuple[str, str]] = {
@@ -24,6 +34,12 @@ COMMANDS: dict[str, tuple[str, str]] = {
     "serve": ("M5", "run the network service (extra 'service')"),
 }
 
+OK, IN_ERROR, CANNOT_RUN = 0, 1, 2
+
+
+class _CannotRunError(Exception):
+    """The command cannot run; the message goes to stderr with exit code 2."""
+
 
 def build_parser() -> argparse.ArgumentParser:
     """Argument parser with every planned subcommand."""
@@ -32,7 +48,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", metavar="<command>")
     for name, (_, help_text) in COMMANDS.items():
         cmd = sub.add_parser(name, help=help_text)
-        cmd.add_argument("args", nargs=argparse.REMAINDER)
+        if name in _HANDLERS:
+            cmd.add_argument("store", help="path of the store (a *.cvstore directory)")
+            if name == "eval":
+                cmd.add_argument("ref", nargs="?", help="parameter to print (default: all)")
+        else:
+            cmd.add_argument("args", nargs=argparse.REMAINDER)
     return parser
 
 
@@ -42,13 +63,93 @@ def main(argv: Sequence[str] | None = None) -> int:
     ns = parser.parse_args(argv)
     if ns.command is None:
         parser.print_help()
-        return 0
-    milestone, _ = COMMANDS[ns.command]
+        return OK
+    handler = _HANDLERS.get(ns.command)
     try:
-        planned(milestone, f"'cosmovars {ns.command}'")
-    except NotImplementedError as exc:
+        if handler is None:
+            milestone, _ = COMMANDS[ns.command]
+            planned(milestone, f"'cosmovars {ns.command}'")
+        return handler(ns)
+    except (NotImplementedError, _CannotRunError) as exc:
         print(f"cosmovars: {exc}", file=sys.stderr)
-        return 2
+        return CANNOT_RUN
+
+
+# --- commands -------------------------------------------------------------------------
+def _check(ns: argparse.Namespace) -> int:
+    """One line per parameter in error or with notices; exit 1 if any is in error."""
+    store = _open(ns.store)
+    entries = _entries(store)
+    errors = 0
+    for ref, entry in entries:
+        if entry.error is not None:
+            errors += 1
+            print(f"{ref}: error: {entry.error.code.value}: {entry.error.message}")
+        for notice in entry.notices:
+            print(f"{ref}: notice: {notice.code.value}: {notice.message}")
+    tables = len(store.tables())
+    print(f"{len(entries)} parameters in {tables} tables, {errors} in error")
+    return IN_ERROR if errors else OK
+
+
+def _eval(ns: argparse.Namespace) -> int:
+    """``ref = value unit`` for one parameter or all of them; exit 1 if any is in error."""
+    store = _open(ns.store)
+    if ns.ref is None:
+        entries = _entries(store)
+    else:
+        try:
+            entry = store.snapshot()[ns.ref]
+        except (KeyError, CosmovarsError):
+            raise _CannotRunError(f"no parameter {ns.ref!r} in {ns.store}") from None
+        entries = [(ns.ref, entry)]
+    for ref, entry in entries:
+        print(f"{ref} = {_format(entry)}")
+    return IN_ERROR if any(e.error is not None for _, e in entries) else OK
+
+
+_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {"check": _check, "eval": _eval}
+
+
+# --- helpers --------------------------------------------------------------------------
+def _open(path_text: str) -> Store:
+    """Open an existing store; never create one (a typo would make an empty store)."""
+    path = Path(path_text)
+    if not path.is_dir():
+        raise _CannotRunError(f"{path} is not a store directory")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            store = Store.open(path)
+        except CosmovarsError as exc:
+            raise _CannotRunError(f"{path}: {exc}") from None
+    for warning in caught:
+        print(f"cosmovars: warning: {warning.message}", file=sys.stderr)
+    return store
+
+
+def _entries(store: Store) -> list[tuple[str, ResolvedValue]]:
+    """Every resolved value, in reference order (root namespace first)."""
+    by_ref: dict[Ref, ResolvedValue] = dict(store.snapshot().by_ref())
+    return [(str(ref), by_ref[ref]) for ref in sorted(by_ref)]
+
+
+def _format(entry: ResolvedValue) -> str:
+    if entry.error is not None:
+        return f"error: {entry.error.message}"
+    text = _format_value(entry.value)
+    return f"{text} {entry.unit}" if entry.unit else text
+
+
+def _format_value(value: object) -> str:
+    """Integral floats without ``.0``; other floats with every significant digit."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e16:
+        return str(int(value))
+    return repr(value)
 
 
 if __name__ == "__main__":

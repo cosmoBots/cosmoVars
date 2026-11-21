@@ -207,6 +207,7 @@ class Store(ParameterSpace):
         self._work: _Work | None = None
         self._semantics: Semantics | None = None
         state = self.backend.load()
+        self._header = state.header
         self._head: int | None = state.head
         self._snapshot = Snapshot({}, state.head)
         self._default_units: tuple[str, ...] = tuple(state.default_units)
@@ -235,7 +236,11 @@ class Store(ParameterSpace):
             self._tables[key] = table.description
         for key, table in tables.items():
             for name, param in table.parameters.items():
-                self._put(work, Ref(key[0], key[1], name), param)
+                ref = Ref(key[0], key[1], name)
+                try:
+                    self._put(work, ref, param)
+                except CosmovarsError as exc:  # e.g. a hand-edited expression
+                    raise ModelError(f"{ref}: {exc}") from exc
         self._snapshot = evaluate_incremental(
             self._snapshot,
             self._params,
@@ -273,8 +278,8 @@ class Store(ParameterSpace):
     # --- metadata -----------------------------------------------------------------------
     @property
     def header(self) -> StoreHeader:
-        """Format and semantics header (ADR-0016)."""
-        planned("M2", "Store.header")
+        """Format and semantics header (ADR-0016), as the backend loaded it."""
+        return self._header
 
     @property
     def head(self) -> int | None:

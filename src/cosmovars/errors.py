@@ -141,6 +141,13 @@ class SemanticsUnavailableWarning(CosmovarsWarning):
     """The store's pinned semantics is not available; values use the current one (ADR-0016)."""
 
 
+class UnknownFieldWarning(CosmovarsWarning):
+    """A stored file has a field cosmovars does not know (e.g. a typo in a hand edit).
+
+    The field is ignored, and dropped the next time that file is written (ADR-0009).
+    """
+
+
 # --- optional features (ADR-0014) -------------------------------------------------------
 class FeatureNotInstalledError(CosmovarsError, ImportError):
     """An optional feature is used but its extra is not installed."""

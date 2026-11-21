@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from cosmovars import Store
+from cosmovars import ParamType, Store
 from cosmovars.cli import main
 
 
@@ -19,12 +19,12 @@ def store_path(tmp_path: Path) -> Path:
     return path
 
 
-@pytest.mark.milestone("M2")
+@pytest.mark.milestone("M2", step=1)
 def test_check_ok(store_path: Path) -> None:
     assert main(["check", str(store_path)]) == 0
 
 
-@pytest.mark.milestone("M2")
+@pytest.mark.milestone("M2", step=1)
 @pytest.mark.req("REQ-DEP-001")
 def test_check_reports_cycles(store_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     s = Store.open(store_path, strict=False)
@@ -34,13 +34,13 @@ def test_check_reports_cycles(store_path: Path, capsys: pytest.CaptureFixture[st
     assert "t.b" in capsys.readouterr().out
 
 
-@pytest.mark.milestone("M2")
+@pytest.mark.milestone("M2", step=1)
 def test_eval_prints_value(store_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["eval", str(store_path), "t.a"]) == 0
     assert capsys.readouterr().out.strip() == "t.a = 2000 mm"
 
 
-@pytest.mark.milestone("M2")
+@pytest.mark.milestone("M2", any_failure=True)  # the CLI exits with 2, no exception
 @pytest.mark.req("REQ-OVL-007")
 def test_set_is_a_direct_write(store_path: Path) -> None:
     head = Store.open(store_path).head
@@ -58,7 +58,7 @@ def test_sessions_have_no_command() -> None:
         main(["session", "list"])
 
 
-@pytest.mark.milestone("M4")
+@pytest.mark.milestone("M4", any_failure=True)  # the CLI exits with 2, no exception
 @pytest.mark.req("REQ-OVL-009")
 def test_history_commands(store_path: Path) -> None:
     assert main(["log", str(store_path)]) == 0
@@ -66,9 +66,60 @@ def test_history_commands(store_path: Path) -> None:
     assert main(["variant", "list", str(store_path)]) == 0
 
 
-@pytest.mark.milestone("M3")
+@pytest.mark.milestone("M3", any_failure=True)  # the CLI exits with 2, no exception
 @pytest.mark.req("REQ-IO-013", "REQ-OVL-009")
 def test_import_sheet_with_conflict_policy(store_path: Path, tmp_path: Path) -> None:
     sheet = tmp_path / "t.ods"
     assert main(["export", str(store_path), str(sheet)]) == 0
     assert main(["import", str(store_path), str(sheet), "--on-conflict", "ours"]) == 0
+
+
+@pytest.mark.milestone("M2", step=1)
+def test_eval_prints_every_parameter_in_order(
+    store_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    s = Store.open(store_path)
+    s.create_table("ns.u")
+    s.set("ns.u.r", "1 / 3")
+    s.set("t.s", '"hola"', type=ParamType.STR)
+    s.set("t.f", "a > 1[m]", type=ParamType.BOOL)
+    assert main(["eval", str(store_path)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "t.a = 2000 mm",
+        "t.f = true",
+        't.s = "hola"',
+        "ns.u.r = 0.3333333333333333",
+    ]
+
+
+@pytest.mark.milestone("M2", step=1)
+def test_eval_of_a_value_in_error_exits_1(
+    store_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    Store.open(store_path).set("t.b", "missing * 2")
+    assert main(["eval", str(store_path), "t.b"]) == 1
+    assert capsys.readouterr().out.startswith("t.b = error: ")
+
+
+@pytest.mark.milestone("M2", step=1)
+def test_commands_that_cannot_run_exit_2(
+    store_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["eval", str(store_path), "t.nope"]) == 2
+    assert "no parameter 't.nope'" in capsys.readouterr().err
+    missing = tmp_path / "typo.cvstore"
+    assert main(["check", str(missing)]) == 2
+    assert not missing.exists()  # the CLI never creates a store
+    (store_path / "store.json").write_text("{", encoding="utf-8")
+    assert main(["check", str(store_path)]) == 2
+    assert "store.json:1:2" in capsys.readouterr().err
+
+
+@pytest.mark.milestone("M2", step=1)
+def test_load_warnings_go_to_stderr(store_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    file = store_path / "tables" / "t.json"
+    file.write_text('{"parameters": {"a": {"expression": "1", "colour": "red"}}}', "utf-8")
+    assert main(["check", str(store_path)]) == 0
+    out, err = capsys.readouterr()
+    assert out == "1 parameters in 1 tables, 0 in error\n"
+    assert "warning: tables/t.json: parameter 'a': unknown field(s) colour" in err

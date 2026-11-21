@@ -23,7 +23,10 @@ BACKENDS: dict[str, Callable[[Path], Backend]] = {
     "jsonfile": lambda tmp: JsonFileBackend(tmp / "p.cvstore"),
     "sqlite": lambda tmp: SQLiteBackend(tmp / "p.sqlite3"),
 }
-PERSISTENT = ["jsonfile", "sqlite"]
+#: Step 1 of M2 (docs/roadmap.md) covers ``jsonfile``; the rest waits for its milestone.
+STEP_1 = pytest.mark.milestone("M2", step=1)
+ALL = [pytest.param(kind, marks=STEP_1) if kind == "jsonfile" else kind for kind in BACKENDS]
+PERSISTENT = [pytest.param("jsonfile", marks=STEP_1), "sqlite"]
 
 
 def revision(id: int, parent: int | None) -> Revision:
@@ -36,7 +39,7 @@ def open_store(kind: str, tmp: Path) -> Store:
 
 
 @pytest.mark.req("REQ-IO-009")
-@pytest.mark.parametrize("kind", list(BACKENDS))
+@pytest.mark.parametrize("kind", ALL)
 def test_compare_and_swap_rejects_stale_head(kind: str, tmp_path: Path) -> None:
     backend = BACKENDS[kind](tmp_path)
     head = backend.load().head
@@ -57,6 +60,7 @@ def test_store_round_trip(kind: str, tmp_path: Path) -> None:
     assert reopened.value("proy.geom.ancho") == pytest.approx(120)
 
 
+@STEP_1
 @pytest.mark.req("REQ-IO-002")
 def test_json_layout_is_one_file_per_table(tmp_path: Path) -> None:
     s = open_store("jsonfile", tmp_path)
@@ -70,6 +74,7 @@ def test_json_layout_is_one_file_per_table(tmp_path: Path) -> None:
     assert "\n  " in text  # indented, diff-friendly
 
 
+@STEP_1
 @pytest.mark.req("REQ-IO-009")
 def test_jsonfile_detects_external_edits(tmp_path: Path) -> None:
     backend = JsonFileBackend(tmp_path / "p.cvstore")
@@ -107,6 +112,7 @@ def test_header_is_written(kind: str, tmp_path: Path) -> None:
     assert header.written_by.startswith("cosmovars ")
 
 
+@STEP_1
 @pytest.mark.req("REQ-SEM-004")
 def test_newer_format_is_rejected(tmp_path: Path) -> None:
     open_store("jsonfile", tmp_path).create_table("a")

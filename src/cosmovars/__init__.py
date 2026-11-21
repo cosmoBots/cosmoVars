@@ -37,6 +37,7 @@ from cosmovars.errors import (
     SheetError,
     StrictCommitError,
     UnitError,
+    UnknownFieldWarning,
     UnresolvedReferenceError,
     UpstreamError,
 )
@@ -101,6 +102,7 @@ __all__ = [
     "Table",
     "TableView",
     "UnitError",
+    "UnknownFieldWarning",
     "UnresolvedReferenceError",
     "UpstreamError",
     "Variant",

@@ -9,7 +9,7 @@ from importlib.metadata import entry_points, version
 import pytest
 
 import cosmovars
-from cosmovars.cli import COMMANDS, main
+from cosmovars.cli import _HANDLERS, COMMANDS, main
 from tests.support import PYPROJECT
 
 pytestmark = pytest.mark.milestone("M0")
@@ -58,7 +58,7 @@ def test_cli_version(capsys: pytest.CaptureFixture[str]) -> None:
     assert capsys.readouterr().out.strip() == f"cosmovars {cosmovars.__version__}"
 
 
-@pytest.mark.parametrize("command", sorted(COMMANDS))
+@pytest.mark.parametrize("command", sorted(set(COMMANDS) - set(_HANDLERS)))
 def test_planned_cli_commands_exit_cleanly(
     command: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
