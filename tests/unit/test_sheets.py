@@ -100,18 +100,10 @@ def test_ods_package_is_valid_and_has_no_formulas(sample: Store, tmp_path: Path)
     assert 240 in [cell for row in rows for cell in row]  # informative value, a number
 
 
-def needs_fixture(name: str) -> Path:
-    path = FIXTURES / name
-    if not path.exists():  # until the LibreOffice fixtures are added
-        pytest.skip(f"missing fixture {name}; see tests/fixtures/README.md")
-    return path
-
-
 @pytest.mark.milestone("M2", step=3)
 @pytest.mark.req("REQ-IO-011")
 def test_reads_files_saved_by_libreoffice() -> None:
     """See tests/fixtures/README.md for how the fixture was produced."""
-    needs_fixture("libreoffice-basic.ods")
     workbook = ods_io.read_workbook(FIXTURES / "libreoffice-basic.ods")
     assert list(workbook.sheets["geom"][0][: len(DEFINITION_COLUMNS)]) == list(DEFINITION_COLUMNS)
     store = Store()
@@ -122,12 +114,13 @@ def test_reads_files_saved_by_libreoffice() -> None:
 @pytest.mark.milestone("M2", step=3)
 @pytest.mark.req("REQ-IO-011")
 def test_libreoffice_quirks_and_formula_cells() -> None:
-    needs_fixture("libreoffice-edited.ods")
     edited = ods_io.read_workbook(FIXTURES / "libreoffice-edited.ods")
     rows = {row[0]: row for row in edited.sheets["geom"][1:]}
     description = DEFINITION_COLUMNS.index("description")
     assert "  " in rows["alto"][description]  # text:s expanded
     assert "\n" in rows["alto"][description]  # text:line-break kept
+    assert rows["ancho"][DEFINITION_COLUMNS.index("expression")] == "150[mm]"
+    assert rows["ancho"][-2:] == ["ok", "ok"]  # status pasted on notices: repeated cells
     with pytest.raises(SheetError, match="nombre"):
         cvio.import_(Store(), FIXTURES / "libreoffice-edited.ods")
 
