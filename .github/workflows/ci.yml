@@ -66,4 +66,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose --profile pyodide run --build --rm pyodide
+      # The image (Node, pyodide and its packages) changes rarely: its layers are kept in
+      # the GitHub Actions cache instead of being downloaded on every run.
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: tests/pyodide
+          tags: cosmovars-pyodide
+          load: true
+          cache-from: type=gha,scope=pyodide
+          cache-to: type=gha,scope=pyodide,mode=max
+      # As `docker compose --profile pyodide run --rm pyodide`, without building again.
+      - run: docker run --rm -v "$PWD:/repo:ro" cosmovars-pyodide

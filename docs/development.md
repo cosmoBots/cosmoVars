@@ -31,7 +31,7 @@ Los hooks locales (ruff, mypy) se ejecutan con `uv run`, así que `uv` debe esta
 | **dev** | Local con uv, Python 3.12+ (`.python-version`). |
 | **test** | CI: matriz {3.12, 3.13, 3.14} × {ubuntu, windows} × {sin extras, all}. Localmente con `uv run --python …`. |
 | **service** | `docker compose up`: imagen con `cosmovars[service]` que sirve los stores `<nombre>.cvstore` del volumen `/data` (`COSMOVARS_STORES`), en `127.0.0.1:8080`; sin autenticación hasta M5. |
-| **pyodide** | La suite del núcleo dentro de pyodide 314 (CPython 3.14 sobre WebAssembly), en Node con Docker: `docker compose --profile pyodide run --build --rm pyodide`. Job de CI `pyodide`, que bloquea el merge (REQ-NFR-005). |
+| **pyodide** | La suite del núcleo dentro de pyodide 314 (CPython 3.14 sobre WebAssembly), en Node con Docker: `docker compose --profile pyodide run --build --rm pyodide`. Job de CI `pyodide`, que bloquea el merge (REQ-NFR-005); allí la imagen se guarda en la caché de GitHub Actions. |
 
 ## Git
 - Repositorio propio en `cosmovars/`, rama principal `main` (siempre verde).
