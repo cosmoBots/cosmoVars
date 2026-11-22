@@ -30,6 +30,14 @@ def test_import_does_not_read_distribution_metadata() -> None:
     assert out.stdout.strip() == "False"
 
 
+@pytest.mark.milestone("M2", step=3)
+def test_import_does_not_load_sqlite3() -> None:
+    """``sqlite3`` is imported when a SQLite store is opened, not with the package."""
+    code = "import sys, cosmovars, cosmovars.cli; print('sqlite3' in sys.modules)"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "False"
+
+
 @pytest.mark.req("REQ-NFR-004")
 def test_supported_python() -> None:
     assert PYPROJECT["project"]["requires-python"] == ">=3.12"

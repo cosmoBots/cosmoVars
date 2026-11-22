@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import subprocess
-import sys
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -175,10 +173,3 @@ def test_a_failed_write_leaves_the_store_usable(path: Path) -> None:
     assert Store.open(path).head == 1
     s.set("geom.a", "1")
     assert Store.open(path).value("geom.a") == 1
-
-
-def test_import_cosmovars_does_not_load_sqlite3() -> None:
-    """``sqlite3`` is imported when a store is opened, not with the package."""
-    code = "import sys, cosmovars, cosmovars.cli; print('sqlite3' in sys.modules)"
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
-    assert out.stdout.strip() == "False"
