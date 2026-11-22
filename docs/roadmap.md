@@ -1,6 +1,6 @@
 # Roadmap y features planeadas
 
-> Estado: **vigente**: M0 y M1 completados, M2 en curso. Los hitos siguientes se ajustan al cerrar sus ADRs. Cada hito tiene criterio de salida: sus tests (`@pytest.mark.milestone("Mx")`) pasan y dejan de ser `xfail`.
+> Estado: **vigente**: M0, M1 y M2 completados; M3 es el siguiente. Los hitos siguientes se ajustan al cerrar sus ADRs. Cada hito tiene criterio de salida: sus tests (`@pytest.mark.milestone("Mx")`) pasan y dejan de ser `xfail`.
 
 ## M0 — Fundamentos (completado 2026-11-03)
 - Análisis de spec, requisitos, glosario, arquitectura, ADRs (*Proposed*).
@@ -25,7 +25,7 @@
 
 **Salida**: se puede definir una tabla en Python, evaluarla y leer valores con unidades. Presupuestos de rendimiento firmes y medidos en [tradeoffs](tradeoffs.md).
 
-## M2 — Persistencia, import/export y CLI
+## M2 — Persistencia, import/export y CLI (completado 2026-11-22)
 Se hace en tres pasos (acordado el 2026-11-21): primero lo mínimo para guardar un store, después un corte vertical hasta cosmoSys y por último el resto, con lo aprendido del uso real.
 
 - ~~Compatibilidad con pyodide vigilada antes de añadir features~~: hecho (2026-11-09). Job de CI `pyodide` con la suite del núcleo (REQ-NFR-005); lo nuevo de M2 (backends, ficheros, CLI) debe pasar también allí o quedar fuera de esa suite con motivo.
@@ -44,14 +44,17 @@ Se hace en tres pasos (acordado el 2026-11-21): primero lo mínimo para guardar 
   - Las baselines de presentación aprobada de cosmoSys no incluyen `${cv:…}`: un cambio de valor no marca un item aprobado. Necesita un cambio en cosmoSys; pasa a M6.
   - Con el servicio caído, las referencias se muestran sin resolver. Guardar en cosmoSys el último valor conocido (caché o espejo) pasa a M6.
 
-**Paso 3 — el resto**
+**Paso 3 — el resto** (hecho el 2026-11-22)
 - Backend `sqlite`.
 - Registro de formatos; CSV, JSON y **ODS** (definitions/values; ODS con stdlib, manifiesto y hoja base).
 - Extras `xlsx` (mismo layout que ODS) y `yaml`.
 - Fixtures `.ods` guardados con LibreOffice.
-- Resto de la CLI: `cosmovars set <file> <ref> <expr>`, `cosmovars export --format csv --mode values`.
-- Búsqueda/filtrado de parámetros.
+- Resto de la CLI: `cosmovars set <file> <ref> <expr>`, `cosmovars export --format csv --mode values`, `cosmovars import` y `cosmovars find`.
+- Búsqueda/filtrado de parámetros (`Store.find`).
 - Unidades resultantes legibles cuando el parámetro no declara unidad: la simplificación fusiona términos de la misma dimensión (`rpm*min` → `rev`), porque la exportación y la CLI las muestran.
+- Notebook de ejemplo con ficheros, intercambio y CLI (`examples/05-files-and-exchange.ipynb`).
+
+**Salida**: un store se guarda en ficheros JSON o en SQLite, se intercambia con hojas de cálculo y otros formatos, y se usa desde la línea de comandos; el servicio sirve sus valores a cosmoSys. La suite del núcleo pasa en pyodide.
 
 ## M3 — Sesiones y concurrencia
 - Overlay copy-on-write; sesiones opcionales con diff, discard, commit optimista determinista (`on_conflict=fail|ours|theirs`), rebase automático, informe de commit.

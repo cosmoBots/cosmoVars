@@ -1,6 +1,6 @@
 # Estrategia de tests
 
-> Estado: **vigente** desde M0. El hito actual es `current-milestone` en `pyproject.toml` (hoy `M1`): sus tests y los de hitos anteriores pasan; los de hitos posteriores están en `xfail` estricto.
+> Estado: **vigente** desde M0. El hito actual es `current-milestone` en `pyproject.toml` (hoy `M2`): sus tests y los de hitos anteriores pasan; los de hitos posteriores están en `xfail` estricto.
 
 ## Objetivos
 1. **Validar requisitos**: cada requisito verificable de [`requirements.md`](requirements.md) tiene al menos un test marcado con su ID.

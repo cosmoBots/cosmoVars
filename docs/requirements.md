@@ -162,7 +162,7 @@
 | REQ-IO-008 | Los formatos de import/export se registran de forma enchufable. | SHOULD | M2 | test | ADR-0014 |
 | REQ-IO-009 | Los backends implementan escritura compare-and-swap del head (`append_revision(expected_head, …)`), de modo que un backend SQL servidor (PostgreSQL) se pueda añadir sin cambiar el core. | SHOULD | M2 | test | ADR-0009 |
 | REQ-IO-010 | Backend PostgreSQL opcional (extra `postgres`). | COULD | Futuro | test | ADR-0009 |
-| REQ-IO-011 | Se exporta/importa ODS (LibreOffice) sin dependencias externas, en modos *definiciones* y *valores*, con la expresión como texto y nunca fórmulas nativas; se leen correctamente ficheros guardados por LibreOffice. | MUST | M2 | test | Integración cosmoSys, ADR-0009 |
+| REQ-IO-011 | Se exporta/importa ODS (LibreOffice) sin dependencias externas, en modo *definiciones* con el valor evaluado como columna informativa, la expresión como texto y nunca fórmulas nativas; se leen correctamente ficheros guardados por LibreOffice. | MUST | M2 | test | Integración cosmoSys, ADR-0009 |
 | REQ-IO-012 | Las hojas exportadas (ODS/XLSX) incluyen un manifiesto (formato, `store_id`, head base, semántica, id de export) y la definición base de cada fila. | SHOULD | M2 | test | ADR-0009 |
 | REQ-IO-013 | Importar una hoja con manifiesto aplica solo las filas cambiadas respecto a la base, como una sesión con detección de conflictos a tres bandas (base/actual/propuesto) y política `on_conflict`; se rechaza si el `store_id` no coincide. | SHOULD | M3 | test | ADR-0007, ADR-0009 |
 | REQ-IO-014 | Los formatos de import/export incluyen tolerancia, incertidumbre, límites y avisos. | SHOULD | M2 | test | ADR-0017 |
