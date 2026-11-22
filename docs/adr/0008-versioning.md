@@ -14,12 +14,17 @@ Versionado propio y simple, **por store**.
 - Identificador **entero incremental por store**: `int` en la API de Python (`42`); la CLI y la API REST lo escriben `r42`. Un `str` en la API de Python es siempre un tag, por lo que los nombres de tag con forma `r<n>` están prohibidos (`ModelError`).
 - Cada revisión guarda: `parent`, autor, fecha, mensaje, **semántica de evaluación** usada (ADR-0016) y **changeset** (definiciones antes/después de cada parámetro o tabla tocado).
 - Historial **append-only**: nunca se reescribe.
+- **El changeset es una diferencia de estado** (acordado 2026-11-17): para cada entidad tocada, su valor antes y después (`Change(entity, key, before, after)`, con `None` para "no existe"). Hay tres tipos de entidad: parámetro (`Ref` → `Parameter`), tabla (`(namespace, nombre)` → descripción) y ajuste del store (`default_units`; en M4 la semántica y los montajes). Un renombrado es la desaparición de una definición y la aparición de otra, más las reescrituras de quienes la referencian. Aplicar los cambios a las definiciones del padre da las de la revisión, sin el motor, e intercambiar antes y después los deshace: eso es lo que necesitan `jsonfile` (que solo recibe la revisión), `read()`, `revert`, `diff` y los conflictos de las sesiones.
+  - **Diferencia neta**: lo que una escritura hace y deshace dentro de la misma revisión no aparece, y **una escritura que no cambia nada no crea revisión** (el head no avanza).
+  - Se calcula en un único sitio al publicar, comparando el estado publicado con el de trabajo, no en cada método de escritura. Orden: tablas que aparecen o cambian, parámetros, tablas que desaparecen y ajustes.
+  - Cada revisión lleva además las **operaciones** pedidas (`Operation(kind, target, detail)`: `rename t.a → t.x`), **solo informativas** para el historial y la UI. Nada reconstruye, deshace ni compara a partir de ellas.
+  - Alternativas descartadas: un registro de operaciones (para reconstruir hay que repetirlas con el motor y con las reglas de resolución de su época, y `revert` necesita un inverso por operación), y la diferencia sin operaciones (el historial pierde la intención). Detalle del análisis previo en el historial.
 - Estados completos de **definiciones** cada N revisiones (p.ej. 50) para reconstruir rápido cualquier revisión.
 - Las sesiones descartadas no dejan rastro; solo el commit crea revisiones.
 - Las variantes tienen su propia cadena de revisiones sobre la base que siguen o a la que están ancladas (ADR-0007).
 
 ### Escrituras agrupadas
-- Una escritura directa suelta (sin sesión) es una revisión.
+- Una escritura directa suelta (sin sesión) que cambia algo es una revisión.
 - `store.update({...}, message=...)` y `with store.transaction(): …` agrupan varias escrituras en **una sola revisión** (scripts que fijan muchos parámetros).
 
 ### Lectura de revisiones antiguas
@@ -81,3 +86,4 @@ Escritura con compare-and-swap del head (ADR-0009).
 - 2026-11-02: changeset de definiciones + semántica por revisión; estados completos periódicos de definiciones; valores congelados en tags (ADR-0016).
 - 2026-11-02: lectura `at()`/`diff()`, escrituras agrupadas (`update`, `transaction`), `revert` no destructivo, tags inmutables.
 - 2026-11-03: ids de revisión `int` en Python y `r42` solo en CLI/REST; `str` = tag; prohibidos los tags `r<n>`.
+- 2026-11-17: el changeset pasa a ser la diferencia neta de estado por entidad (parámetro, tabla, ajuste), calculada al publicar, más operaciones informativas; sin cambios no hay revisión. Antes cada operación registraba a mano su `Change(kind, …)`: `rename` no guardaba antes ni después, `rename_table` no registraba sus miembros ni las referencias reescritas dentro de la tabla, y las tablas perdían la descripción. La forma serializada se decide con los backends de M2.

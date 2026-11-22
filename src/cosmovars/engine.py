@@ -16,6 +16,7 @@ import math
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from typing import Any
 
+from cosmovars._layered import Layered
 from cosmovars.errors import (
     CosmovarsError,
     CycleError,
@@ -27,6 +28,7 @@ from cosmovars.errors import (
 from cosmovars.expr import Expression, evaluate, parse
 from cosmovars.graph import DependencyGraph, Field, FieldRef
 from cosmovars.model import (
+    ErrorInfo,
     Notice,
     NoticeCode,
     Parameter,
@@ -41,10 +43,8 @@ from cosmovars.units.base import UnitSystem
 
 FIELDS: tuple[Field, ...] = ("tolerance", "uncertainty", "min", "max")
 _RELATIVE_STEP = 1e-6
-
-
-#: A snapshot is flattened when its chain of layers grows past this depth.
-_MAX_DEPTH = 32
+#: Relative distance to an integer still read as that integer (as ``==`` of quantities).
+_INTEGER_TOLERANCE = 1e-12
 
 
 class Snapshot(Mapping[str, ResolvedValue]):
@@ -54,11 +54,11 @@ class Snapshot(Mapping[str, ResolvedValue]):
     (REQ-NFR-008, REQ-CON-001). Keys are textual references (``"chasis.largo"``).
 
     A snapshot produced by an evaluation shares everything unchanged with the previous
-    one: it is a thin layer over it, flattened every few layers, so a write costs
-    proportionally to what it affects and not to the size of the store.
+    one (:class:`~cosmovars._layered.Layered`), so a write costs proportionally to what
+    it affects and not to the size of the store.
     """
 
-    __slots__ = ("_base", "_delta", "_depth", "_flat", "_gone", "_view", "revision", "touched")
+    __slots__ = ("_lookup", "_values", "_view", "revision", "touched")
 
     def __init__(
         self,
@@ -66,15 +66,15 @@ class Snapshot(Mapping[str, ResolvedValue]):
         revision: int | None = None,
         touched: frozenset[Ref] = frozenset(),
     ) -> None:
-        self._base: Snapshot | None = None
-        self._delta: Mapping[Ref, ResolvedValue] = dict(values)
-        self._gone: frozenset[Ref] = frozenset()
-        self._depth = 0
-        self._flat: Mapping[Ref, ResolvedValue] | None = self._delta
-        self._view = _RefView(self)
+        self._bind(Layered(values))
         self.revision = revision
         #: References assigned by the evaluation that produced this snapshot.
         self.touched = touched
+
+    def _bind(self, values: Layered[Ref, ResolvedValue]) -> None:
+        self._values = values
+        self._lookup: Callable[[Ref], ResolvedValue | None] = values.get
+        self._view = _RefView(self)
 
     @classmethod
     def _layer(
@@ -85,14 +85,9 @@ class Snapshot(Mapping[str, ResolvedValue]):
         touched: frozenset[Ref],
     ) -> Snapshot:
         layer = cls.__new__(cls)
-        layer._base, layer._delta, layer._gone = base, delta, gone
-        layer._depth = base._depth + 1
-        layer._flat = None
-        layer._view = _RefView(layer)
+        layer._bind(base._values.child(delta, gone))
         layer.revision = base.revision
         layer.touched = touched
-        if layer._depth > _MAX_DEPTH:
-            layer._flatten()
         return layer
 
     def with_revision(self, revision: int) -> Snapshot:
@@ -101,34 +96,8 @@ class Snapshot(Mapping[str, ResolvedValue]):
         same.revision = revision
         return same
 
-    def _lookup(self, ref: Ref) -> ResolvedValue | None:
-        layer: Snapshot | None = self
-        while layer is not None:
-            if layer._flat is not None:
-                return layer._flat.get(ref)
-            found = layer._delta.get(ref)
-            if found is not None:
-                return found
-            if ref in layer._gone:
-                return None
-            layer = layer._base
-        return None
-
     def _flatten(self) -> Mapping[Ref, ResolvedValue]:
-        if self._flat is None:
-            layers: list[Snapshot] = []
-            layer: Snapshot | None = self
-            while layer is not None and layer._flat is None:
-                layers.append(layer)
-                layer = layer._base
-            merged = dict(layer._flat) if layer is not None and layer._flat is not None else {}
-            for each in reversed(layers):
-                for ref in each._gone:
-                    merged.pop(ref, None)
-                merged.update(each._delta)
-            self._flat = merged
-            self._base, self._delta, self._gone, self._depth = None, {}, frozenset(), 0
-        return self._flat
+        return self._values.flat()
 
     def __getitem__(self, key: str) -> ResolvedValue:
         try:
@@ -309,7 +278,7 @@ class _Run:
             path = [str(node) for node in cycle]
             for node in cycle:
                 if isinstance(node, Ref) and node in self.parameters:
-                    error = CycleError([*path, path[0]])
+                    error = ErrorInfo.of(CycleError([*path, path[0]]))
                     self.values[node] = ResolvedValue(None, None, Status.ERROR, error)
         for ref in order:
             if isinstance(ref, Ref):
@@ -325,7 +294,8 @@ class _Run:
             raw = evaluate(expression, self._resolver(ref, depends), self.units)
             value, unit = self._finish(raw, param, param.unit)
         except _EVALUATION_ERRORS as error:
-            return ResolvedValue(None, None, Status.ERROR, _wrap(error), frozenset(depends))
+            info = ErrorInfo.of(error)
+            return ResolvedValue(None, None, Status.ERROR, info, frozenset(depends))
         return ResolvedValue(value, unit, Status.OK, None, frozenset(depends))
 
     def _resolver(
@@ -349,7 +319,7 @@ class _Run:
             if entry is None:
                 raise UnresolvedReferenceError(str(target))
             if entry.value is None:
-                raise UpstreamError(target)
+                raise UpstreamError(str(target))
             if entry.unit:
                 return self.units.quantity(entry.value, entry.unit)
             return entry.value
@@ -397,10 +367,15 @@ class _Run:
                 )
             if target is not None:
                 text = self.units.format_unit(self.units.parse_unit(target)) or None
+        if isinstance(magnitude, float) and not math.isfinite(magnitude):
+            # inf and nan are not values: 1e308 * 10, or the difference of two of them.
+            raise EvaluationError("the result is not finite")
         if param.type is ParamType.INT:
-            if int(magnitude) != magnitude:
+            whole = round(magnitude)
+            # A conversion may leave float noise (0.1[m] * 3 is 300.00000000000006 mm).
+            if not math.isclose(magnitude, whole, rel_tol=_INTEGER_TOLERANCE, abs_tol=0.0):
                 raise EvaluationError(f"{magnitude} is not an integer")
-            return int(magnitude), text
+            return whole, text
         return float(magnitude), text
 
     # --- pass 2: fields --------------------------------------------------------------
@@ -417,14 +392,12 @@ class _Run:
                     self.values[ref] = _clean(entry)
                 continue
             resolved: dict[str, Any] = {}
-            error: Exception | None = None
+            error: ErrorInfo | None = None
             for name in FIELDS:
                 try:
                     resolved[name] = self._field(ref, param, entry, name)
                 except _EVALUATION_ERRORS as caught:
-                    wrapped = _wrap(caught)
-                    wrapped.args = (f"{wrapped.args[0]} (in field '{name}')",)
-                    error = error or wrapped
+                    error = error or ErrorInfo.of(caught, field=name)
                     resolved[name] = None
             self.values[ref] = dataclasses.replace(
                 entry,
@@ -438,6 +411,9 @@ class _Run:
         def number(text: str) -> float:
             expression = parse(text)
             raw = evaluate(expression, self._resolver(ref), self.units)
+            if entry.unit is None and hasattr(raw, "magnitude") and hasattr(raw, "unit"):
+                # The nominal is a plain number: 50[percent] is 0.5, and 5[m] is an error.
+                raw = self.units.to(raw, "1").magnitude
             return float(self._finish(raw, _NUMBER, entry.unit)[0])
 
         if name == "tolerance":
@@ -454,10 +430,35 @@ class _Run:
             param = self.parameters.get(ref)
             if entry is None or param is None or entry.value is None or entry.error is not None:
                 continue
-            found = self._bounds_notices(entry)
-            found += self._induced_notices(ref, param, entry)
+            found, checked = self._consistency_notices(entry)
+            found += self._bounds_notices(checked)
+            found += self._induced_notices(ref, param, checked)
             if found or entry.notices:
                 self.values[ref] = dataclasses.replace(entry, notices=tuple(found))
+
+    @staticmethod
+    def _consistency_notices(entry: ResolvedValue) -> tuple[list[Notice], ResolvedValue]:
+        """Fields that contradict themselves, and ``entry`` without them.
+
+        The other checks run on what is left: a value cannot be compared with bounds
+        that cross, nor a tolerance range measured when its deviations are swapped.
+        """
+        found: list[Notice] = []
+        amount = functools.partial(_amount, unit=entry.unit)
+        if entry.tolerance is not None and entry.tolerance[0] < entry.tolerance[1]:
+            upper, lower = entry.tolerance
+            message = f"the upper deviation {amount(upper)} is below the lower one {amount(lower)}"
+            found.append(Notice(NoticeCode.INVERTED_TOLERANCE, message))
+            entry = dataclasses.replace(entry, tolerance=None)
+        if entry.min is not None and entry.max is not None and entry.min > entry.max:
+            message = f"the minimum {amount(entry.min)} is above the maximum {amount(entry.max)}"
+            found.append(Notice(NoticeCode.INCONSISTENT_BOUNDS, message))
+            entry = dataclasses.replace(entry, min=None, max=None)
+        if entry.uncertainty is not None and entry.uncertainty < 0:
+            message = f"the uncertainty {amount(entry.uncertainty)} is negative"
+            found.append(Notice(NoticeCode.NEGATIVE_UNCERTAINTY, message))
+            entry = dataclasses.replace(entry, uncertainty=None)
+        return found, entry
 
     @staticmethod
     def _bounds_notices(entry: ResolvedValue) -> list[Notice]:
@@ -580,13 +581,6 @@ class _Run:
 
 _EVALUATION_ERRORS = (CosmovarsError, ArithmeticError, TypeError, ValueError)
 _NUMBER = Parameter("_number", "0")
-
-
-def _wrap(error: Exception) -> Exception:
-    """Errors stored as values are cosmovars errors; foreign ones are wrapped."""
-    if isinstance(error, CosmovarsError):
-        return error
-    return EvaluationError(f"{type(error).__name__}: {error}")
 
 
 def _clean(entry: ResolvedValue) -> ResolvedValue:

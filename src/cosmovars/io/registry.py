@@ -36,13 +36,18 @@ class Format:
     round_trip: bool = False
 
 
+_SHEET: tuple[Mode, ...] = ("definitions",)
+
 FORMATS: dict[str, Format] = {
     "json": Format("json", (".json",), "cosmovars.io.json_io"),
     "csv": Format("csv", (".csv",), "cosmovars.io.csv_io"),
     "yaml": Format("yaml", (".yaml", ".yml"), "cosmovars.io.yaml_io", extra="yaml"),
     # Spreadsheets: values plus the expression as text, never native formulas.
-    "ods": Format("ods", (".ods",), "cosmovars.io.ods_io", round_trip=True),
-    "xlsx": Format("xlsx", (".xlsx",), "cosmovars.io.xlsx_io", extra="xlsx", round_trip=True),
+    # A sheet always carries both, so they only have the "definitions" mode.
+    "ods": Format("ods", (".ods",), "cosmovars.io.ods_io", modes=_SHEET, round_trip=True),
+    "xlsx": Format(
+        "xlsx", (".xlsx",), "cosmovars.io.xlsx_io", extra="xlsx", modes=_SHEET, round_trip=True
+    ),
 }
 
 
@@ -69,6 +74,8 @@ def export(
 ) -> None:
     """Export ``store`` (or some tables) to ``path``."""
     fmt = format_for(path, format)
+    if mode not in fmt.modes:
+        raise FormatNotSupportedError(f"format {fmt.name!r} has no {mode!r} mode")
     writer: Callable[..., None] = import_module(fmt.module).export
     writer(store, Path(path), mode=mode, tables=tables)
 
@@ -78,10 +85,11 @@ def import_(
     path: str | Path,
     *,
     format: str | None = None,
+    message: str = "",
     on_conflict: OnConflict = "fail",
     force: bool = False,
 ) -> Any:
-    """Import definitions from ``path`` into ``store``.
+    """Import definitions from ``path`` into ``store``; ``message`` names the revision.
 
     For round-trip spreadsheets (ODS/XLSX) the import is a session committed with
     ``on_conflict``; ``force`` accepts a sheet exported from another store. Returns the
@@ -92,5 +100,5 @@ def import_(
         raise FormatNotSupportedError(f"format {fmt.name!r} is export-only")
     reader: Callable[..., Any] = import_module(fmt.module).import_
     if fmt.round_trip:
-        return reader(store, Path(path), on_conflict=on_conflict, force=force)
-    return reader(store, Path(path))
+        return reader(store, Path(path), message=message, on_conflict=on_conflict, force=force)
+    return reader(store, Path(path), message=message)

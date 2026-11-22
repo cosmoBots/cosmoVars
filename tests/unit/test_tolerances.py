@@ -5,15 +5,16 @@ from __future__ import annotations
 import pytest
 
 from cosmovars import (
+    ErrorCode,
     ModelError,
     NoticeCode,
     Parameter,
     ParamType,
     Status,
     Store,
-    UnresolvedReferenceError,
 )
 from cosmovars.model import tolerance_pair
+from tests.support import error_code
 
 pytestmark = pytest.mark.milestone("M1")
 
@@ -88,8 +89,10 @@ def test_broken_field_puts_the_parameter_in_error(geom: Store) -> None:
     assert geom.snapshot()["geom.a"].status is Status.ERROR
     geom.set("geom.b", "10[mm]", unit="mm", max="req.missing")
     error = geom.snapshot()["geom.b"].error
-    assert isinstance(error, UnresolvedReferenceError)
+    assert error is not None
+    assert error.code is ErrorCode.UNRESOLVED_REFERENCE
     assert "max" in str(error)
+    assert error.field == "max"
 
 
 @pytest.mark.req("REQ-PAR-012", "REQ-DEP-011")
@@ -154,6 +157,20 @@ def test_uncertainty_lower_than_inputs(geom: Store, declared: str, warned: bool)
     assert (NoticeCode.UNCERTAINTY_LOWER_THAN_INPUTS in codes(geom, "geom.c")) is warned
 
 
+@pytest.mark.req("REQ-PAR-013", "REQ-DEP-005")
+def test_notices_follow_a_field_that_changes_through_a_reference(geom: Store) -> None:
+    """``q`` changes the uncertainty of ``p`` but not its value: ``r`` is not re-evaluated,
+    yet the notice that compares it with its inputs must follow."""
+    geom.set("geom.q", "0.1[mm]", unit="mm")
+    geom.set("geom.p", "10[mm]", unit="mm", uncertainty="q")
+    geom.set("geom.r", "p * 2", unit="mm", uncertainty="0.5[mm]")  # inputs induce 0.2
+    assert NoticeCode.UNCERTAINTY_LOWER_THAN_INPUTS not in codes(geom, "geom.r")
+    geom.set("geom.q", "1[mm]")  # now they induce 2
+    assert NoticeCode.UNCERTAINTY_LOWER_THAN_INPUTS in codes(geom, "geom.r")
+    geom.set("geom.q", "0.1[mm]")
+    assert NoticeCode.UNCERTAINTY_LOWER_THAN_INPUTS not in codes(geom, "geom.r")
+
+
 @pytest.mark.req("REQ-PAR-013")
 def test_notice_messages_are_readable(geom: Store) -> None:
     geom.set("geom.a", "15.52031432[mm]", unit="mm", max="8[mm]")
@@ -193,3 +210,71 @@ def test_rename_rewrites_field_expressions(geom: Store) -> None:
     param = geom.parameter("geom.width")
     assert param.max == "req.limite"
     assert param.tolerance == ("0.01 * width", "-(0.01 * width)")
+
+
+@pytest.mark.req("REQ-PAR-012")
+def test_field_units_on_a_nominal_without_unit(geom: Store) -> None:
+    """A plain nominal takes dimensionless fields by value and refuses any other unit."""
+    geom.set("geom.fill", "0.3", max="50[percent]", tolerance="5[percent]")
+    resolved = geom.snapshot()["geom.fill"]
+    assert resolved.status is Status.OK
+    assert resolved.max == pytest.approx(0.5)
+    assert resolved.tolerance == pytest.approx((0.05, -0.05))
+    assert not resolved.notices
+    geom.set("geom.ratio", "3", min="5[m]")
+    assert error_code(geom.snapshot()["geom.ratio"]) is ErrorCode.UNIT
+    assert geom.snapshot()["geom.ratio"].min is None
+
+
+@pytest.mark.req("REQ-PAR-009", "REQ-PAR-010", "REQ-PAR-011")
+def test_fields_can_be_removed(geom: Store) -> None:
+    geom.set(
+        "geom.ancho",
+        "10[mm]",
+        tolerance="0.1[mm]",
+        uncertainty="0.01[mm]",
+        min="5[mm]",
+        max="8[mm]",
+    )
+    assert codes(geom, "geom.ancho") == {NoticeCode.OUT_OF_BOUNDS}
+    geom.set("geom.ancho", "10[mm]")  # None keeps them
+    assert geom.parameter("geom.ancho").max == "8[mm]"
+    geom.set("geom.ancho", "10[mm]", tolerance="", uncertainty="", min="", max="")
+    param = geom.parameter("geom.ancho")
+    assert (param.tolerance, param.uncertainty, param.min, param.max) == (None, None, None, None)
+    resolved = geom.snapshot()["geom.ancho"]
+    assert (resolved.tolerance, resolved.uncertainty, resolved.min, resolved.max) == (
+        None,
+        None,
+        None,
+        None,
+    )
+    assert not resolved.notices
+
+
+@pytest.mark.req("REQ-PAR-013")
+def test_contradictory_fields_are_notices(geom: Store) -> None:
+    geom.set(
+        "geom.a",
+        "3[mm]",
+        tolerance=("-0.2[mm]", "+0.1[mm]"),
+        uncertainty="-1[mm]",
+        min="5[mm]",
+        max="1[mm]",
+    )
+    resolved = geom.snapshot()["geom.a"]
+    assert resolved.status is Status.OK
+    # Only the contradictions: the value is not compared with bounds that cross.
+    assert codes(geom, "geom.a") == {
+        NoticeCode.INVERTED_TOLERANCE,
+        NoticeCode.INCONSISTENT_BOUNDS,
+        NoticeCode.NEGATIVE_UNCERTAINTY,
+    }
+    messages = {n.code: n.message for n in resolved.notices}
+    assert messages[NoticeCode.INCONSISTENT_BOUNDS] == "the minimum 5 mm is above the maximum 1 mm"
+    geom.set(
+        "geom.a", "3[mm]", tolerance="0.1[mm]", uncertainty="0.01[mm]", min="1[mm]", max="5[mm]"
+    )
+    assert not geom.snapshot()["geom.a"].notices
+    geom.set("geom.b", "3[mm]", min="3[mm]", max="3[mm]", tolerance="0[mm]", uncertainty="0[mm]")
+    assert not geom.snapshot()["geom.b"].notices  # equal bounds and zero spreads are fine

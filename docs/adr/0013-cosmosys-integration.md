@@ -40,3 +40,11 @@ Patrón existente para servicios externos: kroki (`cosmoSys_deploy/compose.kroki
 - Sintaxis final de referencia en textos.
 - ¿Migrar `csDatum` existentes a una tabla cosmovars?
 - ¿Las baselines de cosmoSys deben registrar la revisión de cosmovars usada? (probablemente sí, para trazabilidad).
+
+## Historial de acuerdos
+- 2026-11-21 (M2, paso 2: corte vertical). Se fija solo lo necesario para una primera versión del plugin; el resto sigue *Proposed* hasta M6:
+  - Sintaxis `${cv:tabla.param}` y `${cv:ns.tabla.param}`: muestra `valor unidad` con 6 cifras significativas y el valor completo y la expresión en el tooltip; los formatos (`|fmt`) más adelante.
+  - Si el servicio no responde, la referencia no existe o el valor está en error, el texto `${cv:…}` se deja tal cual con el motivo en el tooltip; la página nunca falla.
+  - El plugin registra un resolvedor en `Cosmosys::PresentationTextRegistry` (como `:project_data`), sin parches al núcleo de cosmoSys, y hace una sola petición por store y petición de Redmine.
+  - Settings: URL global del servicio y, por proyecto, el nombre del store (por defecto, el identificador del proyecto raíz).
+  - Fuera de este paso: registrar la revisión de cosmovars en las baselines y migrar los `csDatum`.

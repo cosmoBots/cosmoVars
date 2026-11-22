@@ -40,6 +40,7 @@ from tests.performance.measure import (
     rss_bytes,
     time_calls,
     traced,
+    use_footprint,
 )
 from tests.performance.workloads import WORKLOADS, Workload
 from tests.support import CURRENT_MILESTONE, ROOT
@@ -184,6 +185,7 @@ def run(names: list[str], *, repeats: int, footprint: bool) -> dict[str, Any]:
     }
     if footprint:
         report["import"] = import_footprint()
+        report["use"] = use_footprint()
     for name in names:
         print(f"… {name}", file=sys.stderr, flush=True)
         report["workloads"][name] = run_workload(WORKLOADS[name](), repeats=repeats)
@@ -204,7 +206,7 @@ def flatten(report: dict[str, Any]) -> dict[str, float]:
         elif isinstance(value, int | float) and not isinstance(value, bool):
             out[prefix] = float(value)
 
-    for key in ("package", "import", "workloads"):
+    for key in ("package", "import", "use", "workloads"):
         if key in report:
             walk(key, report[key])
     return {k: v for k, v in out.items() if ".spec." not in k and not k.endswith("repeats")}

@@ -1,4 +1,6 @@
-# cosmovars service image (ADR-0011). Single process, SQLite on a volume (ADR-0009).
+# cosmovars service image (ADR-0011). Single process serving the <name>.cvstore stores of
+# the /data volume (ADR-0009). No authentication until M5: publish it on localhost or a
+# private network only.
 # Dependencies come from uv.lock, the same versions as development and CI.
 FROM python:3.12-slim
 
@@ -9,7 +11,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
-    COSMOVARS_DATA=/data \
+    COSMOVARS_STORES=/data \
     PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app

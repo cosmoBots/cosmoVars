@@ -45,7 +45,7 @@ def test_view_qualifies_relative_names(table: str) -> None:
     assert space.calls == [
         ("set", f"{table}.largo", "1200[mm]",
          {"type": None, "unit": "mm", "description": None, "tags": None, "locked": None,
-          "tolerance": None, "uncertainty": None, "min": None, "max": None}),
+          "tolerance": None, "uncertainty": None, "min": None, "max": None, "meta": None}),
         ("rename", f"{table}.largo", "longitud"),
         ("delete", f"{table}.longitud"),
     ]  # fmt: skip

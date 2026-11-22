@@ -13,9 +13,9 @@ import operator
 from collections.abc import Callable
 from typing import Any
 
-from cosmovars._names import MATH_CONSTANTS
+from cosmovars._names import FUNCTIONS, MATH_CONSTANTS
 from cosmovars.errors import EvaluationError, ExpressionTooComplexError, UnitError
-from cosmovars.expr.parser import MAX_EXPONENT, MAX_STRING_LENGTH, Expression
+from cosmovars.expr.parser import MAX_EXPONENT, MAX_INT_BITS, MAX_STRING_LENGTH, Expression
 from cosmovars.units.base import UnitSystem
 
 #: Callback used to read the value of a referenced parameter, as written in the expression.
@@ -75,6 +75,19 @@ def _is_number(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
 
+def _too_large() -> ExpressionTooComplexError:
+    return ExpressionTooComplexError(
+        f"expression is too complex: integer larger than {MAX_INT_BITS} bits"
+    )
+
+
+def _bounded(value: Any) -> Any:
+    """``value``, unless it is an integer over ``MAX_INT_BITS`` (REQ-EXP-007)."""
+    if isinstance(value, int) and value.bit_length() > MAX_INT_BITS:
+        raise _too_large()
+    return value
+
+
 class _Evaluator:
     def __init__(self, resolve: Resolver, units: UnitSystem) -> None:
         self.resolve = resolve
@@ -90,7 +103,7 @@ class _Evaluator:
         return result
 
     def _constant(self, node: ast.Constant) -> Any:
-        return node.value
+        return _bounded(node.value)
 
     def _name(self, node: ast.Name) -> Any:
         if node.id in _MATH:
@@ -122,12 +135,12 @@ class _Evaluator:
         return -operand if isinstance(node.op, ast.USub) else operand
 
     def _bool_op(self, node: ast.BoolOp) -> Any:
+        """``and``/``or`` evaluate every operand, without short-circuit (ADR-0003): an
+        operand in error makes the result an error, whatever its position."""
         is_and = isinstance(node.op, ast.And)
-        for value in node.values:
-            result = self._boolean(self.visit(value), "and" if is_and else "or")
-            if result != is_and:  # False short-circuits `and`, True short-circuits `or`
-                return result
-        return is_and
+        op = "and" if is_and else "or"
+        values = [self._boolean(self.visit(value), op) for value in node.values]
+        return all(values) if is_and else any(values)
 
     def _binary(self, node: ast.BinOp) -> Any:
         left, right = self.visit(node.left), self.visit(node.right)
@@ -146,7 +159,7 @@ class _Evaluator:
                 )
         function = _BINARY[type(node.op)]
         try:
-            return function(left, right)
+            return _bounded(function(left, right))
         except TypeError as error:
             raise EvaluationError(
                 f"'{_symbol(node.op)}' is not defined for {_kind(left)} and {_kind(right)}"
@@ -161,6 +174,12 @@ class _Evaluator:
             raise ExpressionTooComplexError(
                 f"expression is too complex: exponent {exponent} exceeds {MAX_EXPONENT}"
             )
+        if (
+            isinstance(base, int)
+            and isinstance(exponent, int)
+            and base.bit_length() * exponent > MAX_INT_BITS
+        ):  # checked before computing it: the result itself may not fit in memory
+            raise _too_large()
         result = base**exponent
         if isinstance(result, complex):
             raise EvaluationError("the result is not a real number")
@@ -204,18 +223,24 @@ class _Evaluator:
 
 
 class _Functions:
-    """The built-in function whitelist (``cosmovars._names.ALLOWED_FUNCTIONS``)."""
+    """The built-in functions: the method ``f_<name>`` implements ``<name>``.
+
+    Each one adds to its ``math`` counterpart the rule for units: what it accepts (an
+    angle, a plain number, compatible quantities) and what unit the result has. The
+    table of names and argument counts is ``cosmovars._names.FUNCTIONS``; ``_HANDLERS``
+    below pairs it with these methods when the module is imported.
+    """
 
     def __init__(self, units: UnitSystem) -> None:
         self.units = units
 
     def call(self, name: str, args: list[Any]) -> Any:
-        handler: Callable[..., Any] = getattr(self, "f_" + name)
+        fewest, most = FUNCTIONS[name]
+        if len(args) < fewest or (most is not None and len(args) > most):
+            raise EvaluationError(f"{name}() takes {_arity(fewest, most)}, got {len(args)}")
         try:
-            return handler(*args)
+            return _HANDLERS[name](self, *args)
         except TypeError as error:
-            if "positional argument" in str(error) or "required" in str(error):
-                raise EvaluationError(f"{name}() called with {len(args)} argument(s)") from error
             raise EvaluationError(f"{name}() is not defined for these arguments") from error
         except ValueError as error:
             raise EvaluationError(f"{name}(): {error}") from error
@@ -309,8 +334,6 @@ class _Functions:
         return math.log10(self._scalar(x))
 
     def f_hypot(self, *args: Any) -> Any:
-        if not args:
-            raise TypeError("required positional argument")
         values = self._same_unit(*args)
         magnitude = math.hypot(*values)
         first = args[0]
@@ -340,8 +363,6 @@ class _Functions:
         return self._extreme(args, max)
 
     def _extreme(self, args: tuple[Any, ...], pick: Callable[..., Any]) -> Any:
-        if not args:
-            raise TypeError("required positional argument")
         self._same_unit(*args)  # checks the kinds and the dimensions
         try:
             return pick(args)
@@ -367,6 +388,25 @@ class _Functions:
         if _is_quantity(value):
             return value
         raise UnitError(f"cannot mix a plain number with {self.units.format_unit(like.unit)}")
+
+
+def _arity(fewest: int, most: int | None) -> str:
+    """``(1, 2)`` as ``"1 or 2 arguments"``, for messages."""
+    if most is None:
+        return f"at least {fewest} argument{'s' if fewest != 1 else ''}"
+    if fewest == most:
+        return f"{fewest} argument{'s' if fewest != 1 else ''}"
+    return f"{fewest} to {most} arguments" if most - fewest > 1 else f"{fewest} or {most} arguments"
+
+
+#: The implementation of each function of the table. Importing the module fails if a
+#: function has no ``f_<name>`` method, or a method has no entry in the table.
+_HANDLERS: dict[str, Callable[..., Any]] = {
+    name: getattr(_Functions, "f_" + name) for name in FUNCTIONS
+}
+_UNLISTED = {name[2:] for name in vars(_Functions) if name.startswith("f_")} - set(FUNCTIONS)
+if _UNLISTED:
+    raise ImportError(f"functions missing from cosmovars._names.FUNCTIONS: {sorted(_UNLISTED)}")
 
 
 def _symbol(op: ast.AST) -> str:

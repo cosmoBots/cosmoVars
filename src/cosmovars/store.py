@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import builtins
 import dataclasses
+import functools
 import re
 import threading
 import warnings
@@ -12,10 +13,20 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Concatenate
 
+from cosmovars._layered import Layered
 from cosmovars._planned import planned
-from cosmovars.backends.base import Backend, Change, ChangeKind, Revision, Tag
+from cosmovars.backends.base import (
+    Backend,
+    Change,
+    Entity,
+    Operation,
+    OperationKind,
+    Revision,
+    TableKey,
+    Tag,
+)
 from cosmovars.backends.jsonfile import JsonFileBackend
 from cosmovars.backends.memory import MemoryBackend
 from cosmovars.backends.sqlite import SQLiteBackend
@@ -35,11 +46,11 @@ from cosmovars.expr.literals import LiteralSlot, insert_units, literal_slots
 from cosmovars.expr.parser import ReferenceSpan, rewrite_references
 from cosmovars.graph import DependencyGraph, Field, FieldRef, Node
 from cosmovars.model import (
+    ErrorCode,
     Parameter,
     ParamType,
     Ref,
     ToleranceSpec,
-    Track,
     is_constant,
     resolve_reference,
     tolerance_pair,
@@ -54,13 +65,13 @@ from cosmovars.overlay import (
     Session,
     Strict,
     TableView,
+    Track,
     Variant,
 )
 from cosmovars.semantics import ENGINE_SEMANTICS, Semantics, StoreHeader
 from cosmovars.units import get_unit_system, to_astropy
 from cosmovars.units.base import UnitSystem
 
-TableKey = tuple[str | None, str]
 Edges = dict[Node, frozenset[Ref] | None]
 
 #: A bare number: completed with the declared unit when saved (REQ-PAR-008).
@@ -74,10 +85,42 @@ _PROBE_ERRORS = (CosmovarsError, ArithmeticError, TypeError, ValueError)
 class _Work:
     """One unit of work: every effect is undoable until it is published as a revision."""
 
-    changes: list[Change] = field(default_factory=list)
+    #: What was asked for, for the history; the changes are computed when publishing.
+    operations: list[Operation] = field(default_factory=list)
     undo: list[Callable[[], None]] = field(default_factory=list)
     changed: dict[Ref, None] = field(default_factory=dict)
+    #: Parameters whose definition was installed or removed (to publish them).
+    defined: dict[Ref, None] = field(default_factory=dict)
+    tables_changed: bool = False
     retargeted: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class _Published:
+    """What readers see: the state of one revision, replaced in a single assignment.
+
+    Definitions and values of the same revision travel together (ADR-0006), so no reader
+    ever sees a write half done, from this thread or from another.
+    """
+
+    params: Layered[Ref, Parameter]
+    tables: Mapping[TableKey, str]
+    snapshot: Snapshot
+    default_units: tuple[str, ...]
+    head: int | None
+
+
+def _locked[**P, R](
+    method: Callable[Concatenate[Store, P], R],
+) -> Callable[Concatenate[Store, P], R]:
+    """Run a writing method under the store lock: it reads the working state."""
+
+    @functools.wraps(method)
+    def wrapper(self: Store, /, *args: P.args, **kwargs: P.kwargs) -> R:
+        with self._lock:
+            return method(self, *args, **kwargs)
+
+    return wrapper
 
 
 def _split_table(name: str) -> TableKey:
@@ -87,8 +130,26 @@ def _split_table(name: str) -> TableKey:
     return (parts[0], parts[1]) if len(parts) == 2 else (None, parts[0])
 
 
+def _table_order(key: TableKey) -> tuple[bool, str, str]:
+    """Root tables first, then by namespace and name (as :class:`Ref` sorts)."""
+    return (key[0] is not None, key[0] or "", key[1])
+
+
+def _fold(text: str) -> str:
+    """``text`` without case or accents, for searching: ``"Presión"`` → ``"presion"``."""
+    import unicodedata  # only when searching
+
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
+
+
 def _qualified(key: TableKey) -> str:
     return f"{key[0]}.{key[1]}" if key[0] else key[1]
+
+
+def _trimmed[T](text: T) -> T:
+    """``text`` without surrounding whitespace; anything that is not text, as it is."""
+    return text.strip() if isinstance(text, str) else text  # type: ignore[return-value]
 
 
 def _field_texts(param: Parameter, name: Field) -> list[str]:
@@ -120,6 +181,12 @@ class Store(ParameterSpace):
     use :meth:`update`/:meth:`transaction` to group them, or a :meth:`session` to isolate
     them.
 
+    Readers never take the lock: they read the published state, which a write replaces
+    as a whole when its revision is appended. Inside :meth:`transaction` reads still
+    return that last published state, definitions and values alike; the writes of the
+    block are seen all at once when it ends (use a :meth:`session` to read your own
+    uncommitted changes).
+
     ``strict`` is the store's consistency policy (ADR-0005): it applies to direct writes
     and is the default of every commit. With ``"cycles"`` a direct write that creates a
     cycle raises :class:`~cosmovars.errors.StrictCommitError`; other new errors (e.g. a
@@ -139,6 +206,8 @@ class Store(ParameterSpace):
         self.strict: Strict = strict
         self._units = units
         self._lock = threading.RLock()
+        # Working state: only the writer touches it, under the lock, and it may be ahead
+        # of the published one while a write is in progress.
         self._tables: dict[TableKey, str] = {}
         self._params: dict[Ref, Parameter] = {}
         self._graph = DependencyGraph()
@@ -146,10 +215,18 @@ class Store(ParameterSpace):
         self._work: _Work | None = None
         self._semantics: Semantics | None = None
         state = self.backend.load()
+        self._header = state.header
         self._head: int | None = state.head
         self._snapshot = Snapshot({}, state.head)
         self._default_units: tuple[str, ...] = tuple(state.default_units)
         self._load(state.tables)
+        self._published = _Published(
+            Layered(self._params),
+            dict(self._tables),
+            self._snapshot,
+            self._default_units,
+            self._head,
+        )
         initial = tuple(default_units)
         if initial:
             if self._head is not None:
@@ -167,7 +244,11 @@ class Store(ParameterSpace):
             self._tables[key] = table.description
         for key, table in tables.items():
             for name, param in table.parameters.items():
-                self._put(work, Ref(key[0], key[1], name), param)
+                ref = Ref(key[0], key[1], name)
+                try:
+                    self._put(work, ref, param)
+                except CosmovarsError as exc:  # e.g. a hand-edited expression
+                    raise ModelError(f"{ref}: {exc}") from exc
         self._snapshot = evaluate_incremental(
             self._snapshot,
             self._params,
@@ -205,19 +286,20 @@ class Store(ParameterSpace):
     # --- metadata -----------------------------------------------------------------------
     @property
     def header(self) -> StoreHeader:
-        """Format and semantics header (ADR-0016)."""
-        planned("M2", "Store.header")
+        """Format and semantics header (ADR-0016), as the backend loaded it."""
+        return self._header
 
     @property
     def head(self) -> int | None:
         """Current revision id of the main line (``None`` while the store is empty)."""
-        return self._head
+        return self._published.head
 
     # --- default units (ADR-0018) -------------------------------------------------------
     def default_units(self) -> tuple[str, ...]:
         """Units that complete bare literals when expressions are saved (ADR-0018)."""
-        return self._default_units
+        return self._published.default_units
 
+    @_locked
     def set_default_units(self, units: Iterable[str]) -> None:
         """Replace the default units: one per dimension, no temperatures, no plain numbers.
 
@@ -234,9 +316,7 @@ class Store(ParameterSpace):
         def action(work: _Work) -> None:
             self._default_units = new
             work.undo.append(lambda: setattr(self, "_default_units", before))
-            work.changes.append(
-                Change(ChangeKind.DEFAULT_UNITS, detail={"before": before, "after": new})
-            )
+            work.operations.append(Operation(OperationKind.DEFAULT_UNITS, " ".join(new)))
 
         self._write(action)
 
@@ -320,7 +400,8 @@ class Store(ParameterSpace):
 
     # --- grouped writes (REQ-VER-005) ----------------------------------------------------
     def update(self, changes: Mapping[str, str], *, message: str = "") -> int:
-        """Set several parameters in a single revision; returns its id."""
+        """Set several parameters in a single revision; returns the head after it (the
+        same as before if nothing changed)."""
         if not changes:
             raise ModelError("nothing to update")
         with self.transaction(message):
@@ -369,8 +450,12 @@ class Store(ParameterSpace):
         work.undo.clear()
 
     def _publish(self, work: _Work, message: str) -> None:
-        """Evaluate, apply the ``strict`` policy and append the revision."""
-        if not work.changes:
+        """Evaluate, apply the ``strict`` policy and append the revision.
+
+        A write that leaves the definitions as they were publishes nothing: no revision.
+        """
+        changes = self._changes(work)
+        if not changes:
             return
         previous = self._snapshot
         snapshot = previous
@@ -392,19 +477,68 @@ class Store(ParameterSpace):
             timestamp=datetime.now(UTC),
             message=message,
             semantics=self._current_semantics(),
-            changes=tuple(work.changes),
+            changes=changes,
+            operations=tuple(work.operations),
         )
         self.backend.append_revision(self._head, revision)
         if snapshot is previous:
             snapshot = previous.with_revision(revision_id)
         snapshot.revision = revision_id
         self._head, self._snapshot = revision_id, snapshot
+        before = self._published
+        params = before.params
+        if work.defined:
+            params = params.child(
+                {ref: self._params[ref] for ref in work.defined if ref in self._params},
+                frozenset(ref for ref in work.defined if ref not in self._params),
+            )
+        self._published = _Published(
+            params,
+            dict(self._tables) if work.tables_changed else before.tables,
+            snapshot,
+            self._default_units,
+            revision_id,
+        )
         if work.retargeted:
             warnings.warn(
                 "relative references now resolve to another table: " + "; ".join(work.retargeted),
                 ReferenceRetargetedWarning,
-                stacklevel=4,
+                stacklevel=5,  # the caller of the public method (behind `_locked`)
             )
+
+    def _changes(self, work: _Work) -> tuple[Change, ...]:
+        """The net difference between the published definitions and the working ones.
+
+        Computed here, from the state, instead of by each writing method: whatever a write
+        did, the revision records all of it, and nothing it undid itself (ADR-0008).
+        Order: tables that appear or change, parameters, tables that go, settings; so that
+        applying them in order never leaves a parameter without its table.
+        """
+        published = self._published
+        params = [
+            Change(Entity.PARAMETER, ref, published.params.get(ref), self._params.get(ref))
+            for ref in sorted(work.defined)
+            if published.params.get(ref) != self._params.get(ref)
+        ]
+        tables: list[Change] = []
+        if work.tables_changed:
+            for key in sorted({*published.tables, *self._tables}, key=_table_order):
+                before, after = published.tables.get(key), self._tables.get(key)
+                if before != after:
+                    tables.append(Change(Entity.TABLE, key, before, after))
+        settings = []
+        if published.default_units != self._default_units:
+            settings.append(
+                Change(
+                    Entity.SETTING, "default_units", published.default_units, self._default_units
+                )
+            )
+        return (
+            *(change for change in tables if change.after is not None),
+            *params,
+            *(change for change in tables if change.after is None),
+            *settings,
+        )
 
     def _check_strict(self, before: Snapshot, after: Snapshot) -> None:
         """Reject the errors the ``strict`` policy forbids (ADR-0005)."""
@@ -418,8 +552,8 @@ class Store(ParameterSpace):
                 continue
             was = old.get(ref)
             if self.strict == "cycles":
-                if isinstance(entry.error, CycleError) and not (
-                    was is not None and isinstance(was.error, CycleError)
+                if entry.error.code is ErrorCode.CYCLE and not (
+                    was is not None and was.error is not None and was.error.code is ErrorCode.CYCLE
                 ):
                     rejected.append(f"{ref}: {entry.error}")
             elif was is None or was.error is None:
@@ -467,6 +601,7 @@ class Store(ParameterSpace):
             (self._qualified_refs.add if was_qualified else self._qualified_refs.discard)(ref)
 
         work.undo.append(restore)
+        work.defined[ref] = None
         if param is None:
             self._params.pop(ref, None)
             for node in old_edges:
@@ -528,22 +663,25 @@ class Store(ParameterSpace):
     # --- reading -------------------------------------------------------------------------
     def snapshot(self) -> Snapshot:
         """Current immutable snapshot of resolved values."""
-        return self._snapshot
+        return self._published.snapshot
 
     def value(self, ref: str) -> Any:
-        """Resolved value of ``ref``; raises the stored error if it is in error."""
-        entry = self._snapshot.by_ref().get(Ref.parse(ref))
+        """Resolved value of ``ref``; raises the exception of its error if it is in error."""
+        entry = self._published.snapshot.by_ref().get(Ref.parse(ref))
         if entry is None:
             raise ModelError(f"no parameter {ref!r}")
         if entry.error is not None:
-            raise entry.error
+            raise entry.error.exception()
         return entry.value
 
     def unit(self, ref: str) -> str:
-        """Unit the value of ``ref`` is expressed in (``""`` if it has none)."""
-        entry = self._snapshot.by_ref().get(Ref.parse(ref))
+        """Unit the value of ``ref`` is expressed in (``""`` if it has none); raises the
+        exception of its error if it is in error, like :meth:`value`."""
+        entry = self._published.snapshot.by_ref().get(Ref.parse(ref))
         if entry is None:
             raise ModelError(f"no parameter {ref!r}")
+        if entry.error is not None:
+            raise entry.error.exception()
         return entry.unit or ""
 
     def quantity(self, ref: str) -> Any:
@@ -558,16 +696,47 @@ class Store(ParameterSpace):
 
     def parameter(self, ref: str) -> Parameter:
         """Definition of a parameter."""
-        try:
-            return self._params[Ref.parse(ref)]
-        except KeyError:
-            raise ModelError(f"no parameter {ref!r}") from None
+        found = self._published.params.get(Ref.parse(ref))
+        if found is None:
+            raise ModelError(f"no parameter {ref!r}")
+        return found
 
     def tables(self) -> list[str]:
         """Qualified names of all tables (REQ-TAB-004)."""
-        return sorted(_qualified(key) for key in self._tables)
+        return sorted(_qualified(key) for key in self._published.tables)
+
+    def table_description(self, name: str) -> str:
+        """Description of the table ``name`` (``table`` or ``ns.table``)."""
+        found = self._published.tables.get(_split_table(name))
+        if found is None:
+            raise ModelError(f"no table {name!r}")
+        return found
+
+    def find(self, text: str | None = None, *, tags: Iterable[str] = ()) -> list[str]:
+        """Qualified references of the parameters that match every criterion (REQ-TAB-004).
+
+        ``text`` is split into words, and each word must appear in the qualified reference
+        or in the description, ignoring case and accents (``"presion"`` finds
+        ``"presión"``). Every tag of ``tags`` must be one of the parameter's, exactly.
+        Without criteria, every parameter. Sorted like references (root namespace first).
+        """
+        if isinstance(tags, str):
+            raise TypeError(f"tags must be a collection of tags, not the text {tags!r}")
+        wanted = frozenset(tags)
+        words = _fold(text).split() if text else []
+        found = []
+        for ref, param in self._published.params.flat().items():
+            if not wanted <= param.tags:
+                continue
+            if words:
+                haystack = _fold(f"{ref} {param.description}")
+                if not all(word in haystack for word in words):
+                    continue
+            found.append(ref)
+        return [str(ref) for ref in sorted(found)]
 
     # --- tables --------------------------------------------------------------------------
+    @_locked
     def create_table(self, name: str, *, description: str = "") -> TableView:
         """Create the table ``name`` (``table`` or ``ns.table``) and return its view."""
         key = _split_table(name)
@@ -577,13 +746,15 @@ class Store(ParameterSpace):
 
         def action(work: _Work) -> None:
             self._tables[key] = description
+            work.tables_changed = True
             work.undo.append(lambda: self._tables.__delitem__(key))
-            work.changes.append(Change(ChangeKind.CREATE_TABLE, detail={"table": name}))
+            work.operations.append(Operation(OperationKind.CREATE_TABLE, name))
             self._retarget(work)
 
         self._write(action)
         return TableView(self, name)
 
+    @_locked
     def delete_table(self, name: str) -> None:
         """Delete a table with its parameters; their dependents end up in error (REQ-TAB-002)."""
         key = _split_table(name)
@@ -596,15 +767,16 @@ class Store(ParameterSpace):
 
         def action(work: _Work) -> None:
             for ref in members:
-                work.changes.append(Change(ChangeKind.DELETE, ref, self._params[ref], None))
                 self._put(work, ref, None)
             description = self._tables.pop(key)
+            work.tables_changed = True
             work.undo.append(lambda: self._tables.__setitem__(key, description))
-            work.changes.append(Change(ChangeKind.DELETE_TABLE, detail={"table": name}))
+            work.operations.append(Operation(OperationKind.DELETE_TABLE, name))
             self._retarget(work)
 
         self._write(action)
 
+    @_locked
     def rename_table(self, name: str, new_name: str) -> None:
         """Rename a table within its namespace, rewriting every reference (REQ-TAB-002)."""
         key = _split_table(name)
@@ -630,6 +802,7 @@ class Store(ParameterSpace):
             rewritten = self._rewrites(self._referrers(members) | set(members), retarget)
             description = self._tables.pop(key)
             self._tables[new_key] = description
+            work.tables_changed = True
 
             def undo_table() -> None:
                 self._tables.pop(new_key, None)
@@ -640,19 +813,35 @@ class Store(ParameterSpace):
                 self._put(work, ref, None)
             for ref, param in rewritten.items():
                 if ref not in originals:
-                    work.changes.append(Change(ChangeKind.SET, ref, self._params[ref], param))
                     self._put(work, ref, param)
             for ref in members:
                 moved = Ref(key[0], new_name, ref.name)
                 self._put(work, moved, rewritten.get(ref, originals[ref]))
-            work.changes.append(
-                Change(ChangeKind.RENAME_TABLE, detail={"from": name, "to": _qualified(new_key)})
+            work.operations.append(
+                Operation(OperationKind.RENAME_TABLE, name, {"to": _qualified(new_key)})
             )
             self._retarget(work)
 
         self._write(action)
 
+    @_locked
+    def set_table_description(self, name: str, description: str) -> None:
+        """Replace the description of the table ``name``."""
+        key = _split_table(name)
+        if key not in self._tables:
+            raise ModelError(f"no table {name!r}")
+
+        def action(work: _Work) -> None:
+            previous = self._tables[key]
+            self._tables[key] = description
+            work.tables_changed = True
+            work.undo.append(lambda: self._tables.__setitem__(key, previous))
+            work.operations.append(Operation(OperationKind.SET_TABLE_DESCRIPTION, name))
+
+        self._write(action)
+
     # --- parameters ----------------------------------------------------------------------
+    @_locked
     def set(
         self,
         ref: str,
@@ -667,10 +856,12 @@ class Store(ParameterSpace):
         uncertainty: str | None = None,
         min: str | None = None,
         max: str | None = None,
+        meta: Mapping[str, Any] | None = None,
     ) -> None:
         """Create or update the parameter ``ref`` (``table.name`` / ``ns.table.name``).
 
-        ``None`` keeps the current value of a field (``unit=""`` clears the unit).
+        ``None`` keeps the current value of a field; ``""`` clears ``unit``, ``tolerance``,
+        ``uncertainty``, ``min`` and ``max``. ``meta`` replaces the free-form metadata.
         ``tolerance`` is one expression (symmetric) or signed ``(upper, lower)`` deviations
         (ADR-0017). A bare number takes the declared unit (``"120"`` with ``unit="mm"`` is
         stored as ``120[mm]``, REQ-PAR-008). Raises
@@ -680,6 +871,13 @@ class Store(ParameterSpace):
         target = Ref.parse(ref)
         if (target.namespace, target.table) not in self._tables:
             raise ModelError(f"no table {_qualified((target.namespace, target.table))!r}")
+        # Texts are stored without the spaces around them (a cell pasted from a sheet).
+        expression = _trimmed(expression)
+        uncertainty, min, max = _trimmed(uncertainty), _trimmed(min), _trimmed(max)
+        if isinstance(tolerance, tuple):
+            tolerance = (_trimmed(tolerance[0]), _trimmed(tolerance[1]))
+        else:
+            tolerance = _trimmed(tolerance)
         existing = self._params.get(target)
         if existing is not None and existing.locked:
             raise LockedParameterError(f"{ref} is locked: unlock it before editing")
@@ -697,21 +895,21 @@ class Store(ParameterSpace):
             if tags is not None
             else (existing.tags if existing else frozenset()),
             locked=locked if locked is not None else (existing.locked if existing else False),
-            tolerance=tolerance_pair(tolerance)
+            tolerance=(tolerance_pair(tolerance) if tolerance else None)
             if tolerance is not None
             else (existing.tolerance if existing else None),
-            uncertainty=uncertainty
+            uncertainty=(uncertainty or None)
             if uncertainty is not None
             else (existing.uncertainty if existing else None),
-            min=min if min is not None else (existing.min if existing else None),
-            max=max if max is not None else (existing.max if existing else None),
-            meta=existing.meta if existing else {},
+            min=(min or None) if min is not None else (existing.min if existing else None),
+            max=(max or None) if max is not None else (existing.max if existing else None),
+            meta=meta if meta is not None else (existing.meta if existing else {}),
         )
         self._validate_syntax(param)
         param = self._completed(param, target, tolerance, uncertainty, min, max)
 
         def action(work: _Work) -> None:
-            work.changes.append(Change(ChangeKind.SET, target, existing, param))
+            work.operations.append(Operation(OperationKind.SET, str(target)))
             self._put(work, target, param)
 
         self._write(action)
@@ -738,7 +936,7 @@ class Store(ParameterSpace):
             expression=done(param.expression),
             # Completed as written, before a symmetric tolerance becomes ``(t, -(t))``.
             tolerance=param.tolerance
-            if tolerance is None
+            if not tolerance
             else tolerance_pair(
                 done(tolerance)
                 if isinstance(tolerance, str)
@@ -761,6 +959,7 @@ class Store(ParameterSpace):
         for name in dict.fromkeys(names):
             units.parse_unit(name)
 
+    @_locked
     def delete(self, ref: str) -> None:
         """Delete a parameter; its dependents end up in error (ADR-0005)."""
         target = Ref.parse(ref)
@@ -771,7 +970,7 @@ class Store(ParameterSpace):
             raise LockedParameterError(f"{ref} is locked: unlock it before deleting")
 
         def action(work: _Work) -> None:
-            work.changes.append(Change(ChangeKind.DELETE, target, existing, None))
+            work.operations.append(Operation(OperationKind.DELETE, str(target)))
             self._put(work, target, None)
 
         self._write(action)
@@ -784,6 +983,7 @@ class Store(ParameterSpace):
         """Allow editing a locked parameter again; recorded as its own change."""
         self._set_locked(ref, False)
 
+    @_locked
     def _set_locked(self, ref: str, locked: bool) -> None:
         target = Ref.parse(ref)
         existing = self._params.get(target)
@@ -794,13 +994,13 @@ class Store(ParameterSpace):
         updated = dataclasses.replace(existing, locked=locked)
 
         def action(work: _Work) -> None:
-            work.changes.append(
-                Change(ChangeKind.LOCK, target, existing, updated, {"locked": locked})
-            )
+            kind = OperationKind.LOCK if locked else OperationKind.UNLOCK
+            work.operations.append(Operation(kind, str(target)))
             self._put(work, target, updated, evaluate=False)
 
         self._write(action)
 
+    @_locked
     def rename(self, ref: str, new_name: str) -> None:
         """Rename a parameter, rewriting every reference in the store (ADR-0005)."""
         target = Ref.parse(ref)
@@ -823,11 +1023,12 @@ class Store(ParameterSpace):
 
         def action(work: _Work) -> None:
             rewritten = self._rewrites(self._referrers([target]) | {target}, retarget)
-            work.changes.append(Change(ChangeKind.RENAME, target, detail={"to": str(renamed)}))
+            work.operations.append(
+                Operation(OperationKind.RENAME, str(target), {"to": str(renamed)})
+            )
             self._put(work, target, None)
             for other, param in rewritten.items():
                 if other != target:
-                    work.changes.append(Change(ChangeKind.SET, other, self._params[other], param))
                     self._put(work, other, param)
             self._put(
                 work, renamed, dataclasses.replace(rewritten.get(target, existing), name=new_name)

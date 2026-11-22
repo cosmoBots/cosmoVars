@@ -1,6 +1,6 @@
 # Compromisos asumidos
 
-> Estado: **borrador**. Lo que cosmovars decide **no** hacer (o hacer de forma limitada) para mantenerse simple. Revisar si cambian los casos de uso.
+> Estado: **vigente**. Lo que cosmovars decide **no** hacer (o hacer de forma limitada) para mantenerse simple. Revisar si cambian los casos de uso.
 
 ## Escala
 | Supuesto | Valor de diseño | Si se supera… |
@@ -35,6 +35,7 @@ Firmes desde el cierre de M1 (2026-11-09). La columna "M1" da lo medido en Linux
 | `import cosmovars` (sin extras), en frío, **en Linux** | < 100 ms | 79 / 65 / 77 ms | — |
 | `import cosmovars`: coste del código propio, con sus dependencias de la stdlib ya cargadas (cualquier plataforma) | < 100 ms | 40 / 38 / 43 ms (Windows: ~80 ms) | — |
 | Módulos de la stdlib que arrastra `import cosmovars` | ≤ 40 | 30 / 33 / 36 | — |
+| Módulos de la stdlib de un uso típico: `import cosmovars`, abrir y usar un store de cada backend, evaluar y buscar | ≤ 55 | 46 / 49 / 50 (M2) | — |
 | Memoria del servicio en reposo | < 100 MB | (M5) | — |
 
 ### Store denso (`dense-design`)
@@ -51,7 +52,7 @@ Escenario en el límite de diseño: 20 tablas de 150 parámetros en 4 namespaces
 
 Los dos ajustados son construir el store y cambiar el literal con más dependientes (88 % del objetivo). En ambos domina la aritmética de unidades, que es lo primero que habría que optimizar; aun así, el motor propio es 4–7 veces más rápido que astropy en esas operaciones (2026-11-09, aritmética aislada: 52 µs frente a 211 µs por parámetro con unidades mezcladas).
 
-El import en frío lo dominan los módulos de la stdlib (`dataclasses`, `typing`, `pathlib`…), cuyo coste depende mucho de la máquina: solo `import dataclasses` cuesta ~37 ms en Linux y ~160 ms en un Windows lento. Por eso el presupuesto en frío se mide solo en Linux (plataforma de referencia: Docker) y en todas se presupuestan el código propio y el número de módulos de la stdlib. Los módulos crecen con cada versión de Python (en 3.14 entran `warnings` y `math`, que 3.12 ya tiene cargados al arrancar). La máquina de desarrollo es algo antigua: en un equipo actual las cifras deberían ser mejores.
+El import en frío lo dominan los módulos de la stdlib (`dataclasses`, `typing`, `pathlib`…), cuyo coste depende mucho de la máquina: solo `import dataclasses` cuesta ~37 ms en Linux y ~160 ms en un Windows lento. Por eso el presupuesto en frío se mide solo en Linux (plataforma de referencia: Docker) y en todas se presupuestan el código propio y el número de módulos de la stdlib. Los módulos crecen con cada versión de Python (en 3.14 entran `warnings` y `math`, que 3.12 ya tiene cargados al arrancar). Los dos presupuestos de módulos van juntos: lo que solo se usa con un store (`json`, `hashlib`, `sqlite3`, `decimal`…) se importa al usarlo, para que `import cosmovars` siga ligero, y el uso típico lo cuenta, para que diferir un import no esconda su coste. Así se vio que `Path.as_uri()` importa en 3.14 `urllib.request` (http, email, ssl…: más de 50 módulos) solo para abrir un store SQLite. La máquina de desarrollo es algo antigua: en un equipo actual las cifras deberían ser mejores.
 
 Se verifican en `tests/performance` (marcador `perf`, no se ejecuta por defecto; en CI solo los deterministas, módulos y memoria, porque los tiempos dependen del runner; los de tiempo llevan el marcador `timing` y se comprueban en Docker). El seguimiento detallado (tiempos, memoria `tracemalloc`, RSS, huella de `import cosmovars`, perfil `cProfile`) y su evolución entre hitos se hace con el informe de profiling descrito en [testing](testing.md#rendimiento-y-profiling).
 

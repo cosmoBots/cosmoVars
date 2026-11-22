@@ -5,20 +5,22 @@ Manager of named parameters with a type, a unit and a mathematical expression, i
 ```python
 import cosmovars as cvars
 
-store = cvars.Store()  # or cvars.Store.open("projA.cvstore") (M2)
+store = cvars.Store.open("projA.cvstore")  # one JSON file per table; or cvars.Store()
 chassis = store.create_table("chassis")  # view: names relative to the table
 chassis.set("length", "1200[mm]", unit="mm")
 chassis.set("margin", "15[mm]", unit="mm")
 chassis.set("total_length", "length + 2 * margin", unit="mm")
 store.value("chassis.total_length")  # 1230.0; outside the table, the qualified name
+store.find("length")  # ['chassis.length', 'chassis.total_length']
+```
 
-with store.session() as s:  # isolated editing (M3)
-    s.table("chassis").set("margin", "20[mm]", unit="mm")
-    s.commit("larger margin")
+```bash
+cosmovars eval projA.cvstore chassis.total_length   # chassis.total_length = 1230 mm
+cosmovars export projA.cvstore chassis.ods          # for LibreOffice; also .csv, .json, .xlsx, .yaml
 ```
 
 ## Status
-**M1 — in-memory core.** Tables, parameters with units and expressions, dependency graph, incremental evaluation and immutable snapshots, in an in-memory `Store`. See the [examples](examples/README.md): Jupyter notebooks on getting started, mechanics and structures, mechatronics, and optical systems. Next comes persistence, import/export and the CLI (M2). Tests of future milestones are `xfail(strict=True)` and turn on as they are implemented.
+**M2 — persistence, exchange and command line.** On top of the core of M1 (tables, parameters with units and expressions, dependency graph, incremental evaluation and immutable snapshots): stores saved as a directory of JSON files, meant for git, or as a SQLite file; import and export in CSV, JSON and ODS, plus XLSX and YAML as extras; search; and the `cosmovars` command (`check`, `eval`, `find`, `set`, `export`, `import`, `serve`). See the [examples](examples/README.md): Jupyter notebooks on getting started, mechanics and structures, mechatronics, optical systems, and files, exchange and the command line. Next come sessions and concurrency (M3). Tests of future milestones are `xfail(strict=True)` and turn on as they are implemented.
 
 The design documentation is in Spanish:
 

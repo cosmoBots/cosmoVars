@@ -1,6 +1,6 @@
 # Estrategia de tests
 
-> Estado: **vigente** desde M0. Con `current-milestone = "M0"`: tests de arquitectura, `/health` y registro de formatos pasan; el resto está en `xfail` estricto.
+> Estado: **vigente** desde M0. El hito actual es `current-milestone` en `pyproject.toml` (hoy `M2`): sus tests y los de hitos anteriores pasan; los de hitos posteriores están en `xfail` estricto.
 
 ## Objetivos
 1. **Validar requisitos**: cada requisito verificable de [`requirements.md`](requirements.md) tiene al menos un test marcado con su ID.
@@ -16,6 +16,7 @@ def test_self_reference_is_reported_as_cycle(): ...
 - `req(*ids)`: trazabilidad. Un test puede cubrir varios requisitos.
 - `milestone("Mx")`: obligatorio (directo o vía `pytestmark`). `conftest.py` lee `current-milestone` de `[tool.cosmovars]` en `pyproject.toml`; los tests de hitos posteriores se marcan `xfail(strict=True, raises=NotImplementedError)`: deben fallar **porque la funcionalidad está planificada** (los stubs llaman a `planned("Mx", …)`), no por un error del propio test. Si uno pasa antes de tiempo, falla (avisa de que hay que actualizar el marcador).
   - Muchos tests de hitos futuros fallan con `NotImplementedError` en cuanto llaman a la API del hito, así que el resto de su cuerpo no se ejecuta hasta entonces. Por eso mypy revisa también `tests/` (`[tool.mypy] files`), para que errores de tipos o de API en esos cuerpos no esperen al hito.
+- `milestone("Mx", step=n)`: para hitos que se hacen por pasos (M2, roadmap). Los tests del hito siguiente al actual con `n` ≤ `current-step` (`[tool.cosmovars]`) se ejecutan normalmente; los demás siguen en `xfail`. En un test parametrizado, el paso se pone en el caso concreto: `pytest.param("jsonfile", marks=pytest.mark.milestone("M2", step=1))`. Al cerrar el hito se sube `current-milestone` y `current-step` vuelve a 0.
 - `milestone("Mx", any_failure=True)`: para tests que no pueden fallar con `NotImplementedError` (p.ej. endpoints HTTP que aún no existen, M5).
 - Al cerrar un hito se sube `current-milestone`; sus tests dejan de ser `xfail` y deben pasar.
 - Constantes compartidas (`ROOT`, `PYPROJECT`, `MILESTONES`) en `tests/support.py`.
@@ -28,12 +29,13 @@ def test_self_reference_is_reported_as_cycle(): ...
 |---|---|---|
 | `tests/architecture/` | Dependencias del núcleo (allowlist), capas, `import cosmovars` sin extras, `FeatureNotInstalledError`, API pública documentada, packaging, **trazabilidad REQ→tests** | M0 |
 | `tests/unit/` | Modelo, unidades (motor propio, con astropy como oráculo), parser y evaluador de expresiones, seguridad de expresiones, grafo, engine, formatos, backends | M1–M2 |
-| `tests/property/` | Hypothesis: round-trip de unidades y serialización; *incremental ≡ completa* sobre grafos aleatorios; el parser nunca ejecuta código ni lanza excepciones no controladas (fuzzing) | M1–M2 |
+| `tests/property/` | Hypothesis: round-trip de unidades y serialización; *incremental ≡ completa* sobre grafos aleatorios y sobre secuencias aleatorias de escrituras (tablas y namespaces, referencias que cambian de destino, ciclos, renombrados, borrados, unidades, campos, transacciones fallidas), comparando todo lo que ve un lector; el parser nunca ejecuta código ni lanza excepciones no controladas (fuzzing) | M1–M2 |
 | `tests/concurrency/` | Lectores concurrentes con escritor nunca ven snapshots parciales; aislamiento de sesiones; conflictos de commit | M3 |
 | `tests/versioning/` | Historial, lectura por revisión, tags, variantes | M4 |
 | `tests/service/` | API con cliente de test; contrato OpenAPI; auth y ACL | M5 |
 | `tests/golden/` | Valores de referencia por versión de semántica: stores de ejemplo con valores esperados; cualquier cambio no intencionado falla (ADR-0016). Incluye tests de migración desde ficheros de formatos anteriores | M1–M2 |
 | `tests/examples/` | Los notebooks de [`examples/`](../examples/README.md) se ejecutan sin errores (sin Jupyter; `python -m tests.examples.notebooks` regenera sus salidas) | M1 |
+| `tests/pyodide/` | Arnés que ejecuta en pyodide (Docker, Node) `unit`, `golden`, `property`, `versioning` y `examples`; quedan fuera hilos (`concurrency`), subprocesos (`architecture`), el servicio y el rendimiento, y los extras se saltan. `run_tests.py` dice qué corre (REQ-NFR-005) | M2 |
 | `tests/performance/` | Presupuestos de [tradeoffs](tradeoffs.md) (cadena de 200 y store denso), huella de `import`; validación de los generadores sintéticos (suite por defecto) | M0–M1 (`perf`) |
 
 ## Casos clave por área (resumen)
@@ -49,8 +51,8 @@ def test_self_reference_is_reported_as_cycle(): ...
 ## Rendimiento y profiling
 Dos piezas en `tests/performance/`, solo con stdlib:
 
-- **Presupuestos** (`-m perf`): fallan si se supera un objetivo de [tradeoffs](tradeoffs.md). `test_budgets.py` (cadena de 200, REQ-NFR-006/007/008), `test_dense.py` (store denso: tiempos por parámetro y memoria) y `test_footprint.py` (huella de `import cosmovars` en un intérprete limpio: coste propio y módulos de la stdlib en todas las plataformas, en frío solo en Linux). `tests/architecture/test_packaging.py` comprueba además, en la suite por defecto, que el import no carga `importlib.metadata`.
-- **Informe** (`python -m tests.performance.report`): mide sin juzgar, para seguir la evolución mientras se implementan features. Por escenario: construir y evaluar, cambio del literal con más dependientes y de una hoja, lecturas, memoria retenida (`tracemalloc`) y por snapshot extra, RSS; además la huella de `import cosmovars` (tiempo, módulos que añade, memoria) y el tamaño del paquete. Las operaciones aún no implementadas salen como `planned`.
+- **Presupuestos** (`-m perf`): fallan si se supera un objetivo de [tradeoffs](tradeoffs.md). `test_budgets.py` (cadena de 200, REQ-NFR-006/007/008), `test_dense.py` (store denso: tiempos por parámetro y memoria) y `test_footprint.py` (huella de `import cosmovars` en un intérprete limpio: coste propio y módulos de la stdlib en todas las plataformas, en frío solo en Linux; y módulos de un uso típico, con lo que se importa de forma diferida). `tests/architecture/test_packaging.py` comprueba además, en la suite por defecto, que el import no carga `importlib.metadata`.
+- **Informe** (`python -m tests.performance.report`): mide sin juzgar, para seguir la evolución mientras se implementan features. Por escenario: construir y evaluar, cambio del literal con más dependientes y de una hoja, lecturas, memoria retenida (`tracemalloc`) y por snapshot extra, RSS; además la huella de `import cosmovars` (tiempo, módulos que añade, memoria), los módulos de un uso típico y el tamaño del paquete. Las operaciones aún no implementadas salen como `planned`.
 
 Escenarios deterministas (`workloads.py`, semilla fija; `test_workloads.py` comprueba que son válidos, acíclicos y densos):
 
@@ -77,7 +79,7 @@ docker compose run --rm perf pytest -m perf                                   # 
 ```
 Para que el informe registre la revisión (el contenedor no tiene `.git`): `COSMOVARS_GIT_REV=$(git describe --always --dirty) docker compose run …`.
 
-Los presupuestos se aplican a todas las versiones soportadas: la mínima (3.12) es la que más importa cumplir. Comparar versiones sirve para ver la tendencia, no para ajustar límites. En CI, el job `perf` recorre 3.12, 3.13 y 3.14 en Ubuntu y **bloquea** el merge, pero solo con los presupuestos deterministas (`-m "perf and not timing"`: módulos de la stdlib que arrastra el import y memoria medida con `tracemalloc`). Los de tiempo (`timing`) no se ejecutan allí: los runners de GitHub cambian de hardware y comparten máquina, así que un fallo no diría nada fiable (acordado el 2026-11-09). Los tiempos se miden en Docker en la máquina de desarrollo, que es la referencia, y se guardan en `.perf/`.
+Los presupuestos se aplican a todas las versiones soportadas: la mínima (3.12) es la que más importa cumplir. Comparar versiones sirve para ver la tendencia, no para ajustar límites. En CI, el job `perf` recorre 3.12, 3.13 y 3.14 en Ubuntu y **bloquea** el merge, pero solo con los presupuestos deterministas (`-m "perf and not timing"`: módulos de la stdlib que arrastran el import y un uso típico, y memoria medida con `tracemalloc`). Los de tiempo (`timing`) no se ejecutan allí: los runners de GitHub cambian de hardware y comparten máquina, así que un fallo no diría nada fiable (acordado el 2026-11-09). Los tiempos se miden en Docker en la máquina de desarrollo, que es la referencia, y se guardan en `.perf/`.
 
 Los resultados van a `.perf/<plataforma>-py<X.Y>/` (`win32-py3.12`, `linux-py3.14`…; ignorado por git), porque los tiempos y la memoria de plataformas o versiones distintas no son comparables: `latest.json`, `<nombre>.json` con `--save`, una línea por ejecución en `history.jsonl` y `<escenario>.prof` con `--cprofile` (abrible con `pstats` o snakeviz). Al comparar se marca con `!` un empeoramiento de más del 20 % en tiempo, del 10 % en memoria o cualquier aumento en contadores (p. ej. módulos importados). Los tiempos dependen de la máquina: compara ejecuciones del mismo equipo; la memoria de `tracemalloc` es estable entre máquinas con la misma versión de Python.
 

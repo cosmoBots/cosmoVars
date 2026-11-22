@@ -1,6 +1,8 @@
 """Names the expression language gives a meaning to (ADR-0003).
 
-Single source for the parser, which resolves them, and the model, which reserves them.
+Single source for the parser, which resolves them, the evaluator, which implements
+them, and the model, which reserves them. It sits at the bottom of the layering so
+that the model can read it without importing the expression language.
 Adding a function is a format change: stores may hold a parameter with that name.
 """
 
@@ -8,15 +10,21 @@ from __future__ import annotations
 
 import keyword
 
-#: Built-in functions. This whitelist is the complete set: no user functions (REQ-EXP-011).
-ALLOWED_FUNCTIONS: frozenset[str] = frozenset(
-    {
-        "sin", "cos", "tan", "asin", "acos", "atan", "atan2",
-        "sqrt", "exp", "log", "log10", "hypot",
-        "abs", "min", "max", "round", "floor", "ceil",
-        "radians", "degrees",
-    }
-)  # fmt: skip
+#: Built-in functions: name -> (fewest, most) arguments, ``None`` for no upper limit.
+#: The single list of what exists; the evaluator implements each one as ``f_<name>`` and
+#: refuses to load if the two differ. No user functions (REQ-EXP-011).
+FUNCTIONS: dict[str, tuple[int, int | None]] = {
+    "sin": (1, 1), "cos": (1, 1), "tan": (1, 1),
+    "asin": (1, 1), "acos": (1, 1), "atan": (1, 1), "atan2": (2, 2),
+    "radians": (1, 1), "degrees": (1, 1),
+    "sqrt": (1, 1), "exp": (1, 1), "log": (1, 1), "log10": (1, 1),
+    "hypot": (1, None),
+    "abs": (1, 1), "round": (1, 2), "floor": (1, 1), "ceil": (1, 1),
+    "min": (1, None), "max": (1, None),
+}  # fmt: skip
+
+#: The names alone, for the parser (allowed calls) and the model (reserved names).
+ALLOWED_FUNCTIONS: frozenset[str] = frozenset(FUNCTIONS)
 
 MATH_CONSTANTS: frozenset[str] = frozenset({"pi", "e", "tau"})
 

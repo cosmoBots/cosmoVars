@@ -16,12 +16,14 @@ from cosmovars._planned import planned
 from cosmovars.backends.base import Revision
 from cosmovars.engine import Snapshot
 from cosmovars.errors import ModelError
-from cosmovars.model import Parameter, ParamType, ToleranceSpec, Track
+from cosmovars.model import ErrorInfo, Parameter, ParamType, ToleranceSpec
 
 #: Conflict policy of a commit, promote or mount update (REQ-OVL-008).
 OnConflict = Literal["fail", "ours", "theirs"]
 #: Consistency policy of a commit (REQ-DEP-009): reject new cycles by default.
 Strict = Literal["cycles"] | bool
+#: What a variant or mount follows: the source head, or a pinned revision id / tag name.
+Track = Literal["head"] | int | str
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,7 +56,7 @@ class CommitReport:
     changed_values: Mapping[str, tuple[Any, Any]] = field(default_factory=dict)
     #: Errors not present in the head before the commit, accepted by the ``strict``
     #: policy (ADR-0005): ref -> error. Rejected ones raise ``StrictCommitError``.
-    new_errors: Mapping[str, Exception] = field(default_factory=dict)
+    new_errors: Mapping[str, ErrorInfo] = field(default_factory=dict)
 
 
 class ParameterSpace:
@@ -81,6 +83,14 @@ class ParameterSpace:
         """Qualified names of all tables (REQ-TAB-004)."""
         planned("M3", "tables")
 
+    def table_description(self, name: str) -> str:
+        """Description of the table ``name`` (``table`` or ``ns.table``)."""
+        planned("M3", "table_description")
+
+    def set_table_description(self, name: str, description: str) -> None:
+        """Replace the description of the table ``name``."""
+        planned("M3", "set_table_description")
+
     def table(self, name: str) -> TableView:
         """Live view of an existing table, with names relative to it."""
         if name not in self.tables():
@@ -101,10 +111,13 @@ class ParameterSpace:
         uncertainty: str | None = None,
         min: str | None = None,
         max: str | None = None,
+        meta: Mapping[str, Any] | None = None,
     ) -> None:
         """Create or update the parameter ``ref`` (``table.name`` / ``ns.table.name``).
 
-        ``None`` keeps the current value of a field. ``tolerance`` is one expression
+        ``None`` keeps the current value of a field; ``""`` clears ``unit``, ``tolerance``,
+        ``uncertainty``, ``min`` and ``max``. ``meta`` replaces the free-form metadata.
+        ``tolerance`` is one expression
         (symmetric) or signed ``(upper, lower)`` deviations (ADR-0017). Raises
         :class:`~cosmovars.errors.ExpressionError` for invalid syntax and
         :class:`~cosmovars.errors.UnitError` for unknown units (ADR-0002).
@@ -132,8 +145,10 @@ class ParameterSpace:
         planned("M3", "parameter")
 
     def find(self, text: str | None = None, *, tags: Iterable[str] = ()) -> list[str]:
-        """Search parameters by name, description and tags (REQ-TAB-004)."""
-        planned("M2", "find")
+        """Qualified references of the parameters whose reference or description holds
+        every word of ``text`` (ignoring case and accents) and that have every tag of
+        ``tags`` (REQ-TAB-004). Without criteria, every parameter."""
+        planned("M3", "find")
 
     def snapshot(self) -> Snapshot:
         """Current immutable snapshot of resolved values."""
@@ -144,7 +159,8 @@ class ParameterSpace:
         planned("M3", "value")
 
     def unit(self, ref: str) -> str:
-        """Unit the value of ``ref`` is expressed in (``""`` if it has none, REQ-PAR-007)."""
+        """Unit the value of ``ref`` is expressed in (``""`` if it has none, REQ-PAR-007);
+        raises the stored error if it is in error, like :meth:`value`."""
         planned("M3", "unit")
 
     def quantity(self, ref: str) -> Any:
@@ -200,6 +216,7 @@ class TableView:
         uncertainty: str | None = None,
         min: str | None = None,
         max: str | None = None,
+        meta: Mapping[str, Any] | None = None,
     ) -> None:
         """Create or update a parameter; see :meth:`ParameterSpace.set`."""
         self.space.set(
@@ -214,6 +231,7 @@ class TableView:
             uncertainty=uncertainty,
             min=min,
             max=max,
+            meta=meta,
         )
 
     def delete(self, name: str) -> None:

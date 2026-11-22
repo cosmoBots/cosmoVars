@@ -57,7 +57,10 @@ packages = ["src/cosmovars"]
 [tool.cosmovars]
 # Milestone currently being worked on. Tests marked with a later milestone are
 # expected to fail (strict xfail) until their milestone is reached. See docs/testing.md.
-current-milestone = "M1"
+current-milestone = "M2"
+# Step of the next milestone already done (docs/roadmap.md splits M2 in steps): tests
+# marked milestone(<next>, step=n) with n <= current-step run normally. 0 = none.
+current-step = 0
 # Third-party packages the core may import at module level (ADR-0001). Adding one
 # requires an ADR. Empty on purpose.
 core-allowed-deps = []
@@ -79,7 +82,7 @@ addopts = ["-ra", "--strict-markers", "-m", "not perf"]
 xfail_strict = true
 markers = [
     "req(*ids): requirement IDs from docs/requirements.md covered by the test",
-    "milestone(name): roadmap milestone (M0..M6) that makes the test pass",
+    "milestone(name, step=None): roadmap milestone (M0..M6), and step within it, that makes the test pass",
     "perf: performance budget tests (run with -m perf)",
     "timing: perf budget measured in wall-clock time; machine-dependent, not run in CI",
 ]

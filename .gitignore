@@ -38,3 +38,6 @@ Thumbs.db
 /docs/status.md
 /docs/analysis/
 /CLAUDE.local.md
+
+# Output of the example notebooks
+/examples/output/

@@ -3,17 +3,33 @@
 All notable changes to this project are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [SemVer](https://semver.org/) (0.x until the API stabilises).
 
-Changes that can alter resolved values go under a separate **Semantics changes** heading and require a bump of the evaluation semantics version (ADR-0016).
+Changes that can alter resolved values go under a separate **Semantics changes** heading and require a bump of the evaluation semantics version (ADR-0016), from the first public release on.
 
 ## [Unreleased]
 
 ### Added
-- Example notebooks in `examples/`: getting started, mechanics and structures, mechatronics, and optical systems, each with several related tables; `tests/examples` runs them in the default suite without Jupyter and refreshes their stored outputs.
+- Service: `cosmovars serve <directory>` serves every `<name>.cvstore` and `<name>.sqlite3` store of a directory (extra `service`; no authentication yet, it listens on `127.0.0.1` by default). `GET /v1/stores/{store}/snapshot?refs=a.b,ns.c.d` returns the resolved values of several references in one read-only request; references that do not exist are listed under `missing`. Stores open on first use and reopen when their files change.
+- `jsonfile` backend: `Store.open("project.cvstore")` saves a store as a directory with `store.json` and one JSON file per table, written in a canonical, diff-friendly form. Hand edits load as long as they are valid JSON; unknown fields raise `UnknownFieldWarning`. Writes are compare-and-swap against the head and a fingerprint of the files (`HeadMovedError`).
+- `Store.header`.
+- `sqlite` backend: `Store.open("project.sqlite3")` keeps the definitions and the full history in one SQLite file (WAL mode; keep it on a local volume, never on NFS/SMB). Writes are compare-and-swap against the head (`HeadMovedError`) and roll back as a whole. The service also serves `<name>.sqlite3` stores, and the CLI opens them.
+- Search: `Store.find(text, tags=…)` returns the parameters whose reference or description holds every word of `text`, ignoring case and accents, and that have every given tag. `cosmovars find <store> [text] [--tag T]` prints the matches like `eval`.
+- CLI: `cosmovars check <store>` lists parameters in error and notices, and `cosmovars eval <store> [ref]` prints `ref = value unit`. Exit code 0 if everything resolves, 1 if some parameter is in error, 2 if the command cannot run.
+- CLI: `cosmovars set <store> <ref> <expression> [--unit U] [--type T] [-m message]` writes one parameter as a revision and prints it; it never creates tables. `cosmovars export <store> <file> [--mode definitions|values] [--table T]` writes a file in the format of its suffix. Both exit with 1 if a written or exported value is in error.
+- CLI: `cosmovars import <store> <file> [--format F] [-m message]` imports definitions in one revision; it exits with 1 if a value of the store is in error afterwards.
+- `Store.table_description()` and `Store.set_table_description()`.
+- Readable computed units when a parameter declares none: related dimensions merge (`1000[kg/m**3] * 2[L]` gives `2 kg`), units that cancel out leave none (`50[Hz] * 2[s]` gives `100`), and `rpm` expands when that cancels a term (`1000[rpm] * 2[min]` gives `2000 rev`). SI derived units are never introduced or expanded (`kW*h` stays).
+- Import and export of tables (`cosmovars.io.export`, `cosmovars.io.import_`; the format comes from the file suffix). `definitions` mode carries what you write and can be imported back; `values` mode carries the evaluated snapshot and is export-only. An import is one revision: it creates missing tables, keeps the parameters the file does not mention and skips rows equal to the current definition.
+- CSV: one file holds several tables, with the qualified table name in the first column, `table`.
+- JSON: `{"mode", "tables"}` with each table in the form of a `jsonfile` table file. YAML (extra `yaml`) is the same document, read with YAML 1.2 rules (`no` stays text).
+- ODS spreadsheets with the standard library, and XLSX (extra `xlsx`) with the same layout: one sheet per table with the expression as text and the evaluated `value` and `value_unit` next to it, never native formulas; a `cosmovars` manifest sheet and a hidden `cosmovars_base` sheet. Importing a sheet applies it when the store has not changed since the export (or is empty).
+- Notices for fields that contradict themselves: `inverted_tolerance` (upper deviation below the lower one), `inconsistent_bounds` (`min` above `max`) and `negative_uncertainty`. They were accepted silently.
+- pyodide check: `tests/pyodide` runs the core test suite inside pyodide 314 (Node, Docker: `docker compose --profile pyodide run --build --rm pyodide`), and a CI `pyodide` job gates the merge (REQ-NFR-005, now in M2).
+- Example notebooks in `examples/`: getting started, mechanics and structures, mechatronics, optical systems, and files, exchange and the command line, each with several related tables; `tests/examples` runs them in the default suite without Jupyter and refreshes their stored outputs.
 - `README.md` in English, like the rest of the user-facing documentation (the design documentation stays in Spanish).
-- Design documentation: spec analysis, requirements catalogue, glossary, architecture, ADRs 0001–0017, roadmap, trade-offs, testing strategy, and development workflow.
+- Design documentation: spec analysis, requirements catalogue, glossary, architecture, ADRs 0001–0019, roadmap, trade-offs, testing strategy, and development workflow.
 - Project skeleton: packaging (`uv`, hatchling), lint/format (ruff), type checking (mypy), tests (pytest + hypothesis), pre-commit hooks, GitHub Actions CI, Docker service stub.
 - Public API outline of the core (model, units port, expressions, graph, engine, overlays, store, backends, io, CLI, service) with milestone-gated tests traceable to requirement IDs.
-- ODS as reference spreadsheet format (stdlib), XLSX with the same layout, three-way sheet import (`cosmovars.io.sheets`).
+- Spreadsheet layout shared by ODS and XLSX (`cosmovars.io.sheets`).
 - `TableView`: table-relative parameter names (`store.table("chasis").set("largo", …)`).
 - Parameter fields `tolerance` (signed deviations), `uncertainty` (1σ) and `min`/`max`, with non-blocking `ValueWarning`s.
 - Store-level `strict` policy, explicit `lock()`/`unlock()`, structured `Origin` for mounted values, `CommitError` base class.
@@ -29,11 +45,17 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Native unit engine (stdlib only, ADR-0004): SI base dimensions plus angle as an eighth one, CODATA 2022 constants, offset temperatures with `delta_degC`, `u` as the micro prefix, and minimal simplification of results.
 - Angle rule (ADR-0004, REQ-UNI-009): angles are checked only where the rest of the dimension is a pure power of time, so `1[rpm] + 1[Hz]` or `1[rad] + 1` raise `UnitError` with a hint (`* 1[rev]`, `* 1[rad]`, `/ 1[rev]`), while `omega * r` gives a speed.
 - `astropy` extra: `to_astropy()` converts a value and its unit to an `astropy` quantity at the edge.
-- Expression parser and evaluator (ADR-0003): arithmetic, comparisons, conditionals, built-in functions and constants over `Quantity` values, with the named evaluation limits.
+- Expression parser and evaluator (ADR-0003): arithmetic, comparisons, `and`/`or`/`not`, built-in functions and constants over `Quantity` values, with the named evaluation limits.
 - Model, dependency graph, engine and in-memory `Store`: direct writes, `update()` and `transaction()`, tables and `TableView`s, `rename()`/`rename_table()`, locks and the `strict` policy, and the `value()`, `unit()` and `quantity()` accessors.
 - Default units per store (ADR-0018, REQ-UNI-010): `Store(default_units=…)`, `default_units()`/`set_default_units()` (versioned), presets `SI_DEFAULTS` and `ENGINEERING_DEFAULTS`; on save, bare literals added to, subtracted from or compared with a quantity take the default unit of its dimension, and literal arguments of `sin`/`cos`/`tan` the default angle unit.
 
 ### Changed
+- `Store.unit()` and `TableView.unit()` raise the error of a value in error, like `value()`, instead of returning `""`.
+- `and` and `or` evaluate every operand, without short-circuit: an operand in error makes the result an error whatever its position (`True or bad` was `True`, `bad or True` an error), and `depends_on` lists every reference.
+- A revision records the net difference of definitions (`Change(entity, key, before, after)` for each parameter, table and setting it touches) and, for the history only, the operations asked for (`Revision.operations`). Renames now record the definitions before and after, `rename_table` the parameters it moves and the references it rewrites inside the table, and tables their description. `ChangeKind` is replaced by `Entity` and `OperationKind`.
+- A write that changes nothing (the same definition again, or a transaction that undoes itself) creates no revision.
+- `ResolvedValue.error` is an immutable `ErrorInfo` (`code`, `message`, and `ref`, `path`, `field`, `position` where they apply) instead of the exception instance: resolved values compare by value and errors can be serialised. `value()` raises a new exception built from it each time (`ErrorInfo.exception()`), of the same classes as before. `CommitReport.new_errors` holds `ErrorInfo` too. Check the kind with `error.code is ErrorCode.UNIT` instead of `isinstance`.
+- Built-in functions have a single table, `cosmovars._names.FUNCTIONS`, with the number of arguments each one takes; a wrong count says so (`round() takes 1 or 2 arguments, got 3`).
 - The package version lives only in `src/cosmovars/_version.py` (read by hatch at build time) instead of being read from the distribution metadata at import: `import cosmovars` no longer loads `importlib.metadata` (~60 % faster import, less than half the modules).
 - Exceptions renamed with an `Error` suffix and warnings with `Warning` (`UnresolvedReferenceError`, `HeadMovedError`, `FeatureNotInstalledError`, `ReferenceRetargetedWarning`…).
 - Table operations take qualified names (`"ligero.chasis"`) instead of a `namespace=` argument.
@@ -42,7 +64,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Relative references resolve by table existence; creating or deleting the table emits `ReferenceRetargetedWarning`.
 - `CommitReport.warnings` replaced by `CommitReport.new_errors` (ref -> error).
 - `Variant.promote(message, *, on_conflict, strict, author)` mirrors `Session.commit`; `Store.update_mount` and `Store.adopt_semantics` return a `CommitReport`; `Store.open` accepts `units=`.
-- `UpstreamError.cause` holds the `Ref` of the parameter in error.
+- `UpstreamError.cause` holds the qualified name of the parameter in error (`"table.name"`).
 - mypy checks `tests/` too; CI syncs with `--locked`; the Docker image installs from `uv.lock` with uv.
 - The `pint` backend, its extra and `BACKENDS` are gone: the native engine is the only unit system.
 - Custom units are out of v1: `define()` left the `UnitSystem` port (REQ-UNI-008 moved to future work).
@@ -54,6 +76,18 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Performance budgets are firm; the dense store build budget is 1 ms per parameter. Time budgets carry a `timing` marker and are checked with Docker; the CI `perf` job runs only the deterministic ones (stdlib modules, `tracemalloc` memory) and gates the merge.
 
 ### Fixed
+- A result that is not finite (`inf`, `nan`) is an error of the parameter instead of a value in state `ok`.
+- `2^3` is refused with a message that points to `**` instead of naming the Python node (`BitXor`).
+- `set()` stores expressions and fields without the spaces around them: a leading space was a syntax error ("unexpected indent").
+- Readers no longer see a write in progress: definitions, tables, values, default units and head are published together when the revision is appended. Before, `parameter()` and `tables()` showed uncommitted changes of an open transaction, to other threads too, next to the old values. Inside `transaction()` every read now returns the last published state.
+- Writing methods read the working state under the store lock.
+- Integers are limited to `MAX_INT_BITS` (1024 bits): nested powers and products chained through references no longer grow until they exhaust memory (REQ-EXP-007).
+- A temperature difference (`delta_degC`, `delta_degF`) no longer converts to a point of a scale: `30[degC] - 20[degC]` with `unit="degC"` is a `UnitError` instead of −263.15.
+- Fields of a parameter without unit: a dimensionless field is read by value (`max="50[percent]"` is 0.5) and a field with any other unit is a `UnitError` instead of losing its unit.
+- Integer parameters accept the float noise of a unit conversion (`0.1[m] * 3` in `mm` is 300).
+- `set()` clears `tolerance`, `uncertainty`, `min` and `max` with `""`, as it already did with `unit`, and takes `meta`; `Parameter.meta` is read-only.
+- A snapshot read while another thread flattens its layers no longer misses existing values.
+- Errors stored as values no longer retain the evaluation and the previous snapshot through a traceback.
 - Sorting `Ref`s with and without namespace no longer raises `TypeError` (root first).
 - `==` and `!=` between incompatible units raise `UnitError`, as `<` does, instead of returning `False` (REQ-UNI-002); text and booleans still compare unequal.
 - Unit error messages name the dimensionless unit as `1` instead of leaving it empty.

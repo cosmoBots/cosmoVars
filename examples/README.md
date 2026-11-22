@@ -9,9 +9,13 @@ several tables, as a real project would, and shows what happens when something c
 | [02 · Mechanics and structures](02-mechanics-and-structures.ipynb) | Support beam: material, section, loads and analysis with bounds (deflection, safety factor); changing the material and the section; tolerance stack-up in an assembly |
 | [03 · Mechatronics](03-mechatronics.ipynb) | Linear axis with motor, gearbox, ball screw and encoder: rpm, mm/rev and the automatic 2π; required against rated torque; angle mistakes; several axes with namespaces |
 | [04 · Optical systems](04-optical-systems.ipynb) | Inspection camera: magnification, field and resolution against requirements; choosing the sensor; diffraction and depth of field; exposure; tolerance and uncertainty |
+| [05 · Files, exchange and the command line](05-files-and-exchange.ipynb) | Water tank saved as files (`.cvstore`) and in SQLite (`.sqlite3`); hand edits and two writers; finding parameters; CSV, ODS and JSON export and import; the `cosmovars` command |
 
 `show.py` is a display helper for the notebooks (a readable table of parameters), not
 part of cosmovars.
+
+Notebook 05 writes its files to `examples/output/05/`, which git ignores; it is
+emptied at the start of every run.
 
 ## Opening them
 

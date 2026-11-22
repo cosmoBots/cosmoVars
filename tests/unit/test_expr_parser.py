@@ -69,3 +69,9 @@ def test_rename_preserves_formatting() -> None:
     assert rename_reference(expr, "largo", "longitud") == (
         "longitud  *  2 + otra.largo + (longitud)"
     )
+
+
+@pytest.mark.req("REQ-EXP-008")
+def test_caret_points_to_the_power_operator() -> None:
+    with pytest.raises(ExpressionNotAllowedError, match=r"'\^' \(a power is written \*\*"):
+        parse("2^3")

@@ -6,7 +6,10 @@ import math
 
 import pytest
 
-from cosmovars import ModelError, ParamType, Store
+from cosmovars import ErrorCode, ModelError, ParamType, Ref, Store
+from cosmovars._names import ALLOWED_FUNCTIONS, FUNCTIONS
+from cosmovars.expr import evaluator
+from tests.support import error_code
 
 pytestmark = pytest.mark.milestone("M1")
 
@@ -15,6 +18,10 @@ pytestmark = pytest.mark.milestone("M1")
 def test_arithmetic(store: Store) -> None:
     store.set("t.p", "(2 + 3) * -4 // 3 % 5 + 2 ** 3 / 4")
     assert store.value("t.p") == pytest.approx((2 + 3) * -4 // 3 % 5 + 2**3 / 4)
+    # Floor division and remainder are for plain numbers only.
+    for expression in ("10[mm] // 3[mm]", "10[mm] % 3[mm]", "10[mm] // 3"):
+        store.set("t.q", expression)
+        assert error_code(store.snapshot()["t.q"]) is ErrorCode.EVALUATION
 
 
 @pytest.mark.req("REQ-EXP-002")
@@ -43,6 +50,30 @@ def test_comparisons_and_logic(store: Store) -> None:
     store.set("t.a", "5")
     store.set("t.ok", "a > 2 and a < 10 and not a == 7", type=ParamType.BOOL)
     assert store.value("t.ok") is True
+
+
+@pytest.mark.req("REQ-EXP-005", "REQ-DEP-006")
+@pytest.mark.parametrize("expression", ["True or bad", "bad or True", "False and bad"])
+def test_logic_does_not_hide_an_operand_in_error(store: Store, expression: str) -> None:
+    """No short-circuit: the order of the operands does not decide whether an error shows."""
+    store.strict = False
+    store.set("t.bad", "1[m] + 1")
+    store.set("t.p", expression, type=ParamType.BOOL)
+    resolved = store.snapshot()["t.p"]
+    assert error_code(resolved) is ErrorCode.UPSTREAM
+    assert Ref(None, "t", "bad") in resolved.depends_on
+
+
+@pytest.mark.req("REQ-EXP-005")
+def test_logic_evaluates_every_operand(store: Store) -> None:
+    store.set("t.y", "0")
+    store.set("t.p", "y == 0 or 1 / y > 1", type=ParamType.BOOL)
+    assert error_code(store.snapshot()["t.p"]) is ErrorCode.EVALUATION  # division by zero
+    store.set("t.y", "4")
+    assert store.value("t.p") is False
+    for expression, expected in [("True and False", False), ("False or True", True)]:
+        store.set("t.q", expression, type=ParamType.BOOL)
+        assert store.value("t.q") is expected
 
 
 @pytest.mark.req("REQ-EXP-005", "REQ-UNI-001")
@@ -76,3 +107,23 @@ def test_const_is_a_reserved_table_name(store: Store) -> None:
 def test_trigonometry_accepts_angles(store: Store, text: str) -> None:
     store.set("t.p", text)
     assert store.value("t.p") == pytest.approx(1)
+
+
+@pytest.mark.req("REQ-EXP-002", "REQ-EXP-011")
+def test_every_listed_function_is_implemented_and_checks_its_arguments(store: Store) -> None:
+    """One list of functions: the evaluator implements exactly the names of the table."""
+    assert set(evaluator._HANDLERS) == set(FUNCTIONS) == ALLOWED_FUNCTIONS
+    implemented = {name[2:] for name in vars(evaluator._Functions) if name.startswith("f_")}
+    assert implemented == ALLOWED_FUNCTIONS
+    for name, (fewest, most) in FUNCTIONS.items():
+        store.set("t.ok", f"{name}({', '.join(['0.5'] * fewest)})")
+        assert store.snapshot()["t.ok"].error is None, name
+        wrong = [fewest - 1] if most is None else [fewest - 1, most + 1]
+        for count in wrong:
+            store.set("t.bad", f"{name}({', '.join(['0.5'] * count)})")
+            error = store.snapshot()["t.bad"].error
+            assert error is not None, (name, count)
+            assert error.code is ErrorCode.EVALUATION, (name, count)
+            assert f"{name}() takes" in str(error), (name, count)
+    store.set("t.bad", "round(1.234, 2, 3)")
+    assert str(store.snapshot()["t.bad"].error) == "round() takes 1 or 2 arguments, got 3"

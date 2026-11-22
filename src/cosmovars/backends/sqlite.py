@@ -1,30 +1,151 @@
-"""SQLite backend with full history (default for the service, ADR-0009).
+"""SQLite backend: the current definitions plus the full history in one file (ADR-0009).
 
-WAL mode; compare-and-swap via ``BEGIN IMMEDIATE`` → read head → compare → insert →
-update head → ``COMMIT``. Tables: ``meta``, ``revisions``, ``changes``, ``checkpoints``,
-``tags``. Keep the file on a local volume, never on NFS/SMB.
+Default backend of the service, and of library users who want history without git.
+
+Tables:
+
+- ``meta(key, value)``: the header (ADR-0016), ``head`` and ``default_units``, each value
+  as JSON, with the same fields as the ``store.json`` of a jsonfile store.
+- ``tables(namespace, name, description)`` and ``parameters(namespace, tbl, name,
+  definition)``: the definitions at the head, so loading never replays the history. The
+  root namespace is ``''``; ``definition`` is the canonical JSON of a jsonfile parameter.
+- ``revisions`` and ``changes``: every revision and its changes (``before``/``after`` as
+  JSON), written from the first commit and read from M4 (``revisions()``, ``read()``).
+
+One connection per operation, closed at its end, so no file stays open between writes.
+WAL mode. Compare-and-swap (ADR-0009): ``BEGIN IMMEDIATE`` → read head → compare →
+insert → update head → ``COMMIT``; anything that fails rolls the whole revision back.
+
+Keep the file on a local volume, never on NFS/SMB: SQLite's locks are not reliable there.
+``sqlite3`` and ``json`` are imported when a store is used, not with ``cosmovars``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from cosmovars._planned import planned
-from cosmovars.backends.base import Revision, StoreState, Tag
+from cosmovars._version import __version__
+from cosmovars.backends.base import Change, Entity, Revision, StoreState, TableKey, Tag
+from cosmovars.backends.jsonfile import (
+    header_from_json,
+    header_to_json,
+    loads,
+    parameter_from_json,
+    parameter_to_json,
+)
+from cosmovars.errors import HeadMovedError, ModelError
+from cosmovars.model import Parameter, Ref, Table
+from cosmovars.semantics import StoreHeader
+
+if TYPE_CHECKING:
+    import sqlite3
+
+#: ``PRAGMA application_id`` of cosmovars stores ("cvar" in ASCII).
+APPLICATION_ID = 0x63766172
+
+#: Seconds a connection waits for another writer before giving up.
+BUSY_TIMEOUT = 5.0
+
+_SCHEMA = """
+CREATE TABLE meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE tables (
+    namespace TEXT NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL,
+    PRIMARY KEY (namespace, name)
+);
+CREATE TABLE parameters (
+    namespace TEXT NOT NULL,
+    tbl TEXT NOT NULL,
+    name TEXT NOT NULL,
+    definition TEXT NOT NULL,
+    PRIMARY KEY (namespace, tbl, name)
+);
+CREATE TABLE revisions (
+    id INTEGER PRIMARY KEY,
+    parent INTEGER,
+    author TEXT NOT NULL,
+    timestamp TEXT NOT NULL,
+    message TEXT NOT NULL,
+    semantics TEXT NOT NULL,
+    operations TEXT NOT NULL
+);
+CREATE TABLE changes (
+    revision INTEGER NOT NULL REFERENCES revisions (id),
+    seq INTEGER NOT NULL,
+    entity TEXT NOT NULL,
+    key TEXT NOT NULL,
+    before TEXT,
+    after TEXT,
+    PRIMARY KEY (revision, seq)
+);
+"""
 
 
 class SQLiteBackend:
-    """SQLite-based backend."""
+    """A store in one SQLite file.
+
+    Opening a path that does not exist creates the store (header, empty head); its parent
+    directory must exist. A file that is not a cosmovars store is refused.
+    """
 
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
+        self._seen: tuple[str, int | None] | None = None  # (store_id, head) last loaded/written
 
+    # --- reading ----------------------------------------------------------------------
     def load(self) -> StoreState:
-        planned("M2", "SQLiteBackend.load")
+        """Read the header and the definitions at the head, creating the store if needed."""
+        if not self.path.exists():
+            self._create()
+        with self._connect() as db:
+            db.execute("BEGIN")  # one consistent read
+            header, head, default_units = self._header(db)
+            descriptions = {
+                _key(ns, name): description
+                for ns, name, description in db.execute(
+                    "SELECT namespace, name, description FROM tables"
+                )
+            }
+            params: dict[TableKey, dict[str, Parameter]] = {key: {} for key in descriptions}
+            for ns, tbl, name, definition in db.execute(
+                "SELECT namespace, tbl, name, definition FROM parameters "
+                "ORDER BY namespace, tbl, name"
+            ):
+                key = _key(ns, tbl)
+                where = f"{self.path.name}: parameter {Ref(key[0], key[1], name)}"
+                if key not in params:
+                    raise ModelError(f"{where}: its table does not exist")
+                params[key][name] = parameter_from_json(name, loads(definition, where), where)
+            db.execute("COMMIT")
+        tables = {
+            key: Table(key[1], key[0], descriptions[key], params[key])
+            for key in sorted(descriptions, key=_sort_key)
+        }
+        self._seen = (header.store_id, head)
+        return StoreState(header=header, head=head, tables=tables, default_units=default_units)
 
-    def append_revision(self, expected_head: int | None, revision: Revision) -> None:
-        planned("M2", "SQLiteBackend.append_revision")
+    def changed_on_disk(self) -> bool:
+        """Whether another writer committed since this backend last loaded or wrote.
+
+        Every write goes through :meth:`append_revision`, which moves the head, so comparing
+        the head (and the store id, in case the file was replaced) is enough.
+        """
+        if self._seen is None or not self.path.is_file():
+            return True
+        try:
+            with self._connect() as db:
+                header, head, _ = self._header(db)
+        except (ModelError, OSError):
+            return True
+        return (header.store_id, head) != self._seen
 
     def revisions(self, since: int | None = None) -> Sequence[Revision]:
         planned("M4", "SQLiteBackend.revisions")
@@ -32,8 +153,207 @@ class SQLiteBackend:
     def read(self, revision: int) -> StoreState:
         planned("M4", "SQLiteBackend.read")
 
+    # --- writing ----------------------------------------------------------------------
+    def append_revision(self, expected_head: int | None, revision: Revision) -> None:
+        """Compare-and-swap: write ``revision`` and move the head, or write nothing."""
+        # Serialise everything first: a value JSON cannot hold fails before the database
+        # is touched.
+        rows = [_change_row(change) for change in revision.changes]
+        sem = revision.semantics
+        semantics = _dumps({"engine": sem.engine, "constants": sem.constants, "units": sem.units})
+        operations = _dumps(
+            [
+                {"kind": op.kind.value, "target": op.target, "detail": dict(op.detail)}
+                for op in revision.operations
+            ]
+        )
+        if not self.path.exists():
+            self._create()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                header, current, default_units = self._header(db)
+                if current != expected_head:
+                    raise HeadMovedError(expected_head, current)
+                db.execute(
+                    "INSERT INTO revisions VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        revision.id,
+                        revision.parent,
+                        revision.author,
+                        revision.timestamp.isoformat(),
+                        revision.message,
+                        semantics,
+                        operations,
+                    ),
+                )
+                for seq, (change, (key, before, after)) in enumerate(
+                    zip(revision.changes, rows, strict=True)
+                ):
+                    db.execute(
+                        "INSERT INTO changes VALUES (?, ?, ?, ?, ?, ?)",
+                        (revision.id, seq, change.entity.value, key, before, after),
+                    )
+                    default_units = _apply(db, change, default_units)
+                header = StoreHeader(
+                    format_version=header.format_version,
+                    semantics=header.semantics,
+                    store_id=header.store_id,
+                    written_by=f"cosmovars {__version__}",
+                )
+                _write_meta(db, header, revision.id, default_units)
+                db.execute("COMMIT")
+            except BaseException:
+                if db.in_transaction:
+                    db.execute("ROLLBACK")
+                raise
+        self._seen = (header.store_id, revision.id)
+
+    # --- tags (M4) --------------------------------------------------------------------
     def save_tag(self, tag: Tag) -> None:
         planned("M4", "SQLiteBackend.save_tag")
 
     def tags(self) -> Mapping[str, Tag]:
         planned("M4", "SQLiteBackend.tags")
+
+    # --- the file ---------------------------------------------------------------------
+    def _create(self) -> None:
+        if not self.path.parent.is_dir():
+            raise ModelError(f"cannot create the store {self.path}: its parent does not exist")
+        with self._connect(create=True) as db:
+            db.execute("PRAGMA journal_mode = WAL")  # persistent: stored in the file
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'meta'").fetchone():
+                db.execute("ROLLBACK")  # another process created it meanwhile
+                return
+            db.execute(f"PRAGMA application_id = {APPLICATION_ID}")
+            for statement in _SCHEMA.split(";"):
+                if statement.strip():
+                    db.execute(statement)
+            _write_meta(db, StoreHeader(), None, ())
+            db.execute("COMMIT")
+
+    @contextmanager
+    def _connect(self, *, create: bool = False) -> Iterator[sqlite3.Connection]:
+        """A connection in autocommit mode (transactions are explicit), always closed."""
+        import sqlite3
+
+        uri = f"{_file_uri(self.path)}?mode={'rwc' if create else 'rw'}"
+        try:
+            db = sqlite3.connect(uri, uri=True, timeout=BUSY_TIMEOUT, isolation_level=None)
+        except sqlite3.Error as exc:
+            raise ModelError(f"cannot open the store {self.path}: {exc}") from None
+        try:
+            yield db
+        except sqlite3.DatabaseError as exc:  # not a database, corrupt, locked too long
+            raise ModelError(f"{self.path}: {exc}") from None
+        finally:
+            db.close()
+
+    def _header(self, db: sqlite3.Connection) -> tuple[StoreHeader, int | None, tuple[str, ...]]:
+        import sqlite3
+
+        where = f"{self.path.name}: meta"
+        try:
+            rows = db.execute("SELECT key, value FROM meta").fetchall()
+        except sqlite3.OperationalError:  # no meta table
+            raise ModelError(f"{self.path} is not a cosmovars store") from None
+        return header_from_json({key: loads(value, where) for key, value in rows}, where)
+
+
+# --- applying a revision --------------------------------------------------------------
+def _change_row(change: Change) -> tuple[str, str | None, str | None]:
+    """``key``, ``before`` and ``after`` of a change as stored in ``changes``."""
+    if change.entity is Entity.PARAMETER:
+        key = str(change.key)
+        values: list[Any] = [
+            None if p is None else parameter_to_json(p) for p in (change.before, change.after)
+        ]
+    elif change.entity is Entity.TABLE:
+        assert isinstance(change.key, tuple)
+        key = _qualified(change.key)
+        values = [change.before, change.after]
+    elif change.entity is Entity.SETTING and change.key == "default_units":
+        key = change.key
+        values = [None if v is None else list(v) for v in (change.before, change.after)]
+    else:
+        raise ModelError(f"the sqlite backend cannot store {change.entity} {change.key!r}")
+    before, after = (None if v is None else _dumps(v) for v in values)
+    return key, before, after
+
+
+def _apply(
+    db: sqlite3.Connection, change: Change, default_units: tuple[str, ...]
+) -> tuple[str, ...]:
+    """Bring the head tables up to ``change``; returns the default units after it."""
+    if change.entity is Entity.PARAMETER:
+        ref = change.key
+        assert isinstance(ref, Ref)
+        where = (ref.namespace or "", ref.table, ref.name)
+        if change.after is None:
+            db.execute("DELETE FROM parameters WHERE namespace = ? AND tbl = ? AND name = ?", where)
+        else:
+            db.execute(
+                "INSERT OR REPLACE INTO parameters VALUES (?, ?, ?, ?)",
+                (*where, _dumps(parameter_to_json(change.after))),
+            )
+    elif change.entity is Entity.TABLE:
+        assert isinstance(change.key, tuple)
+        namespace, name = change.key[0] or "", change.key[1]
+        if change.after is None:
+            db.execute("DELETE FROM parameters WHERE namespace = ? AND tbl = ?", (namespace, name))
+            db.execute("DELETE FROM tables WHERE namespace = ? AND name = ?", (namespace, name))
+        else:
+            db.execute(
+                "INSERT OR REPLACE INTO tables VALUES (?, ?, ?)", (namespace, name, change.after)
+            )
+    else:  # default_units; _change_row already refused anything else
+        default_units = tuple(change.after)
+    return default_units
+
+
+def _write_meta(
+    db: sqlite3.Connection, header: StoreHeader, head: int | None, default_units: Sequence[str]
+) -> None:
+    data = header_to_json(header, head, default_units)
+    db.executemany(
+        "INSERT OR REPLACE INTO meta VALUES (?, ?)",
+        [(key, _dumps(value)) for key, value in data.items()],
+    )
+    if "default_units" not in data:
+        db.execute("DELETE FROM meta WHERE key = 'default_units'")
+
+
+def _dumps(data: Any) -> str:
+    """Compact JSON with sorted keys: the same text for the same value."""
+    import json  # only when writing, not with ``import cosmovars``
+
+    try:
+        return json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    except TypeError as exc:
+        raise ModelError(f"cannot store as JSON: {exc}") from None
+
+
+def _file_uri(path: Path) -> str:
+    """The ``file:`` URI of ``path`` for :func:`sqlite3.connect`.
+
+    Not :meth:`Path.as_uri`: since Python 3.14 it imports ``urllib.request`` (http,
+    email, ssl…), some 50 modules to open a file. SQLite decodes ``%HH`` and ends the
+    path at ``?`` or ``#``, so only those three characters need escaping.
+    """
+    text = path.resolve().as_posix()
+    for char, escaped in (("%", "%25"), ("?", "%3F"), ("#", "%23")):
+        text = text.replace(char, escaped)
+    return f"file:{text}" if text.startswith("/") else f"file:/{text}"  # Windows: C:/…
+
+
+def _key(namespace: str, name: str) -> TableKey:
+    return (namespace or None, name)
+
+
+def _qualified(key: TableKey) -> str:
+    return key[1] if key[0] is None else f"{key[0]}.{key[1]}"
+
+
+def _sort_key(key: TableKey) -> tuple[str, str]:
+    return (key[0] or "", key[1])

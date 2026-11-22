@@ -1,6 +1,6 @@
 # Catálogo de requisitos
 
-> Fuente de verdad para la trazabilidad requisito → test. Estado: **borrador** (se itera junto con los ADRs).
+> Fuente de verdad para la trazabilidad requisito → test. Estado: **vigente**; se amplía y se corrige junto con los ADRs.
 >
 > - **Prioridad**: `MUST` (imprescindible), `SHOULD` (importante), `COULD` (deseable).
 > - **Hito**: ver [roadmap](roadmap.md).
@@ -25,17 +25,17 @@
 | REQ-PAR-010 | Un parámetro numérico puede declarar una incertidumbre típica (1σ). | SHOULD | M1 | test | ADR-0017 |
 | REQ-PAR-011 | Un parámetro numérico puede declarar límites `min`/`max`. | SHOULD | M1 | test | ADR-0017 |
 | REQ-PAR-012 | Tolerancia, incertidumbre y límites son expresiones con unidad compatible, pueden referenciar otros parámetros y el nominal del propio parámetro, y no se propagan a los dependientes (ni sus valores ni sus errores). | SHOULD | M1 | test | ADR-0017 |
-| REQ-PAR-013 | Un nominal o rango de tolerancia fuera de límites, o una tolerancia/incertidumbre más estrecha que la inducida por sus entradas directas, produce un aviso en el valor resuelto sin marcarlo como error. | SHOULD | M1 | test | ADR-0017 |
+| REQ-PAR-013 | Un nominal o rango de tolerancia fuera de límites, o una tolerancia/incertidumbre más estrecha que la inducida por sus entradas directas, o unos campos que se contradicen (tolerancia invertida, `min` mayor que `max`, incertidumbre negativa), produce un aviso en el valor resuelto sin marcarlo como error. | SHOULD | M1 | test | ADR-0017 |
 
 ## Expresiones (EXP)
 
 | ID | Requisito | Prioridad | Hito | Verificación | Origen |
 |---|---|---|---|---|---|
-| REQ-EXP-001 | Las expresiones admiten aritmética (`+ - * / // % **`), paréntesis y signo. | MUST | M1 | test | Features |
+| REQ-EXP-001 | Las expresiones admiten aritmética (`+ - * / **` con números y cantidades; `//` y `%` solo entre números sin unidad), paréntesis y signo. | MUST | M1 | test | Features |
 | REQ-EXP-002 | Las expresiones admiten funciones matemáticas (trigonométricas, `sqrt`, `exp`, `log`, `abs`, `min`, `max`, `round`, `floor`, `ceil`…) de una lista blanca. | MUST | M1 | test | Features |
 | REQ-EXP-003 | Las expresiones referencian parámetros de la misma tabla por nombre y de otras tablas como `tabla.param`. | MUST | M1 | test | Features |
 | REQ-EXP-004 | Las expresiones admiten literales con unidad, con una única sintaxis. | MUST | M1 | test | Features, ADR-0003 |
-| REQ-EXP-005 | Las expresiones admiten comparaciones y operadores lógicos (resultado `bool`). El condicional `a if c else b` no se admite en v1. | SHOULD | M1 | test | Análisis 3.2, ADR-0003 |
+| REQ-EXP-005 | Las expresiones admiten comparaciones y operadores lógicos (resultado `bool`); `and`/`or` evalúan todos sus operandos (sin cortocircuito). El condicional `a if c else b` no se admite en v1. | SHOULD | M1 | test | Análisis 3.2, ADR-0003 |
 | REQ-EXP-006 | La evaluación de expresiones es segura: no permite acceso a atributos, imports, llamadas fuera de la lista blanca, lambdas, comprehensions ni ejecución de código arbitrario. | MUST | M1 | test | Análisis 5 |
 | REQ-EXP-007 | Se limitan expresiones costosas o abusivas (longitud máxima, profundidad del AST, exponentes enormes). | MUST | M1 | test | Features |
 | REQ-EXP-008 | Los errores de sintaxis se reportan con posición y mensaje comprensible. | SHOULD | M1 | test | Análisis 3.2 |
@@ -57,6 +57,7 @@
 | REQ-UNI-006 | Las unidades con offset (°C, °F) no participan en aritmética ambigua; solo conversión absoluta o error explícito. | SHOULD | M1 | test | Análisis 3.3 |
 | REQ-UNI-009 | Ángulos con la regla H: dos unidades que solo difieren en el ángulo son compatibles (`omega*r` → `m/s`), salvo cuando el resto de la dimensión es solo una potencia del tiempo (frecuencia, aceleración angular, adimensional); ahí convertir, sumar, restar o comparar un valor con ángulo y otro sin él (`rpm` → `Hz`, `1[rpm] == 1[1/min]`, `90[deg] + k`, un valor sin unidad en un parámetro en `deg`) es un error que sugiere `* 1[rev]` o `* 1[rad]`. | SHOULD | M1 | test | ADR-0004 |
 | REQ-UNI-010 | Cada store tiene unidades por defecto (vacías, una lista o un preset `SI_DEFAULTS`/`ENGINEERING_DEFAULTS` al crearlo; `set_default_units()` después), versionadas como contenido del store. Al guardar, un literal numérico que es operando de `+`, `-` o una comparación con una cantidad se completa con la unidad por defecto de la dimensión de esa cantidad (`largo + 5` → `largo + 5[mm]`), y un argumento literal de `sin`/`cos`/`tan` con la del ángulo (`sin(30)` → `sin(30[deg])`), en todos los caminos de escritura. | SHOULD | M1 | test | ADR-0018 |
+| REQ-UNI-011 | Sin unidad declarada, la unidad de un producto o cociente se simplifica de forma legible: los términos cuya dimensión es potencia entera de la de otro se funden (`kg*L/m**3` → `kg`), si las dimensiones se cancelan no queda unidad (`Hz*s`), y una unidad compuesta no prefijable se expande solo si eso cancela un término (`rpm*min` → `rev`). Nunca se introducen nombres derivados (`kW*h`, `N*mm` se quedan), el ángulo sigue a la vista (`rad*m/s`) y las unidades escritas o declaradas no se tocan. | SHOULD | M2 | test | ADR-0004 |
 | REQ-UNI-007 | El motor de unidades está aislado tras una interfaz (`UnitSystem`) intercambiable. | MUST | M0 | test | ADR-0004 |
 | REQ-UNI-008 | Es posible registrar unidades personalizadas, versionadas como contenido del store. Fuera de v1: una constante con unidad es un parámetro (`medidas.furlong = 201.168[m]`). | COULD | Futuro | test | Análisis 3.3, ADR-0004 |
 
@@ -161,7 +162,7 @@
 | REQ-IO-008 | Los formatos de import/export se registran de forma enchufable. | SHOULD | M2 | test | ADR-0014 |
 | REQ-IO-009 | Los backends implementan escritura compare-and-swap del head (`append_revision(expected_head, …)`), de modo que un backend SQL servidor (PostgreSQL) se pueda añadir sin cambiar el core. | SHOULD | M2 | test | ADR-0009 |
 | REQ-IO-010 | Backend PostgreSQL opcional (extra `postgres`). | COULD | Futuro | test | ADR-0009 |
-| REQ-IO-011 | Se exporta/importa ODS (LibreOffice) sin dependencias externas, en modos *definiciones* y *valores*, con la expresión como texto y nunca fórmulas nativas; se leen correctamente ficheros guardados por LibreOffice. | MUST | M2 | test | Integración cosmoSys, ADR-0009 |
+| REQ-IO-011 | Se exporta/importa ODS (LibreOffice) sin dependencias externas, en modo *definiciones* con el valor evaluado como columna informativa, la expresión como texto y nunca fórmulas nativas; se leen correctamente ficheros guardados por LibreOffice. | MUST | M2 | test | Integración cosmoSys, ADR-0009 |
 | REQ-IO-012 | Las hojas exportadas (ODS/XLSX) incluyen un manifiesto (formato, `store_id`, head base, semántica, id de export) y la definición base de cada fila. | SHOULD | M2 | test | ADR-0009 |
 | REQ-IO-013 | Importar una hoja con manifiesto aplica solo las filas cambiadas respecto a la base, como una sesión con detección de conflictos a tres bandas (base/actual/propuesto) y política `on_conflict`; se rechaza si el `store_id` no coincide. | SHOULD | M3 | test | ADR-0007, ADR-0009 |
 | REQ-IO-014 | Los formatos de import/export incluyen tolerancia, incertidumbre, límites y avisos. | SHOULD | M2 | test | ADR-0017 |
@@ -176,6 +177,7 @@
 | REQ-SVC-004 | El servicio expone un endpoint de salud. | MUST | M0 | test | Análisis |
 | REQ-SVC-005 | El servicio puede notificar cambios a los clientes. | COULD | Futuro | test | Análisis |
 | REQ-SVC-006 | Se puede desplegar como servicio opcional de cosmoSys_deploy. | SHOULD | M6 | manual | Integración |
+| REQ-SVC-007 | Una instancia del servicio sirve varios stores de un directorio y da, en una sola petición de solo lectura, los valores resueltos de una lista de referencias de un store. | MUST | M2 | test | Integración |
 
 ## Control de acceso (ACL)
 
@@ -200,7 +202,7 @@
 
 | ID | Requisito | Prioridad | Hito | Verificación | Origen |
 |---|---|---|---|---|---|
-| REQ-INT-001 | Los textos de cosmoSys pueden referenciar parámetros de cosmovars con una sintaxis que no colisione con `${KEY}`/`${KEY.value}`. | SHOULD | M6 | manual | Integración |
+| REQ-INT-001 | Los textos de cosmoSys pueden referenciar parámetros de cosmovars con una sintaxis que no colisione con `${KEY}`/`${KEY.value}`. | SHOULD | M2 | manual | Integración |
 | REQ-INT-002 | Existe una UI para ver, buscar, filtrar, editar y crear tablas. | SHOULD | M6 | manual | Integración |
 
 ## No funcionales (NFR)
@@ -211,9 +213,9 @@
 | REQ-NFR-002 | `import cosmovars` funciona sin ninguna dependencia opcional instalada. | MUST | M0 | test | ADR-0014 |
 | REQ-NFR-003 | Usar una feature opcional no instalada produce un error claro indicando el extra a instalar. | MUST | M0 | test | ADR-0014 |
 | REQ-NFR-004 | Compatible con CPython 3.12 y posteriores. | MUST | M0 | test | Design drivers |
-| REQ-NFR-005 | El núcleo es ejecutable en pyodide. | COULD | Futuro | test | Design drivers |
+| REQ-NFR-005 | El núcleo es ejecutable en pyodide. | SHOULD | M2 | test | Design drivers |
 | REQ-NFR-006 | Evaluación completa de una tabla de 200 parámetros en < 50 ms en hardware de desarrollo. | SHOULD | M1 | test | Design drivers |
 | REQ-NFR-007 | Reevaluación tras cambiar un parámetro en < 5 ms (tabla de 200). | SHOULD | M1 | test | Design drivers |
-| REQ-NFR-008 | Lectura de un valor evaluado en O(1) sin evaluar. | MUST | M1 | test | Features |
+| REQ-NFR-008 | Lectura de un valor evaluado en O(1) sin evaluar: el coste no depende del número de parámetros (el snapshot recorre como mucho 32 capas, ADR-0006). | MUST | M1 | test | Features |
 | REQ-NFR-009 | Las capas del núcleo respetan las reglas de dependencia de la arquitectura. | MUST | M0 | test | Arquitectura |
 | REQ-NFR-010 | La API pública está tipada (`py.typed`) y documentada. | SHOULD | M0 | test | Mantenibilidad |

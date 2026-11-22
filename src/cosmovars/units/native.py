@@ -178,12 +178,33 @@ def _power(base: Fraction, exponent: Fraction) -> Fraction:
     return Fraction(float(base) ** float(exponent))
 
 
+def _power_of(dims: Dims, base: Dims) -> Fraction | None:
+    """``k`` if ``dims == k * base`` for a non-zero integer ``k`` (``Hz`` is ``s**-1``)."""
+    k: Fraction | None = None
+    for d, b in zip(dims, base, strict=True):
+        if b == 0:
+            if d != 0:
+                return None
+            continue
+        if k is None:
+            k = d / b
+        elif d / b != k:
+            return None
+    if k is None or k == 0 or k.denominator != 1:
+        return None
+    return k
+
+
 @dataclass(frozen=True, slots=True)
 class _UnitDef:
     factor: Fraction  # SI factor of one unit
     dims: Dims
     offset: Fraction = _ZERO  # absolute SI value = (value + offset) * factor (points only)
     prefixable: bool = False
+    #: Terms of a compound unit that may be expanded when simplifying (``rpm`` -> ``rev/min``)
+    #: and the number in its definition. Only non-prefixable units with several terms.
+    expansion: tuple[tuple[str, Fraction], ...] | None = None
+    number: Fraction = _ONE
 
 
 @dataclass(frozen=True, slots=True)
@@ -397,7 +418,11 @@ class NativeUnitSystem:
         else:
             name, rest = (p.strip() for p in body.split("=", 1))
             factor, unit = self._parse_rhs(rest)
-            self._add(name, _UnitDef(factor * unit.factor, unit.dims, _ZERO, prefixable), line)
+            expansion = unit.terms if not prefixable and len(unit.terms) > 1 else None
+            definition = _UnitDef(
+                factor * unit.factor, unit.dims, _ZERO, prefixable, expansion, factor
+            )
+            self._add(name, definition, line)
 
     def is_angle(self, unit: Any) -> bool:
         """True for units that carry an angle (``rad``, ``deg``, ``rpm``, ``rad/s``…)."""
@@ -462,37 +487,22 @@ class NativeUnitSystem:
     ) -> tuple[NativeUnit, Fraction]:
         """Unit from raw terms and the factor the magnitude must be scaled by.
 
-        With ``simplify``, terms of the same dimension merge into the first that appears;
-        the scale keeps the quantity's value unchanged.
+        With ``simplify`` (products and quotients) the terms are reduced by
+        :meth:`_simplify`; the scale keeps the quantity's value unchanged.
         """
         merged: dict[str, Fraction] = {}
         for name, exp in raw:
             merged[name] = merged.get(name, _ZERO) + exp
-        found: dict[str, tuple[Fraction, _UnitDef]] = {}
         for name in merged:
-            entry = self._lookup(name)
-            if entry is None:
+            if self._lookup(name) is None:
                 raise UnitError(self._unknown_unit(name, text))
-            found[name] = entry
         scale = _ONE
         if simplify:
-            first_of: dict[Dims, str] = {}
-            folded: dict[str, Fraction] = {}
-            for name, exp in merged.items():
-                prefix, definition = found[name]
-                if definition.offset or definition.dims == self._zero:
-                    folded[name] = exp
-                    continue
-                first = first_of.setdefault(definition.dims, name)
-                if first != name:
-                    p0, d0 = found[first]
-                    scale *= _power(prefix * definition.factor / (p0 * d0.factor), exp)
-                folded[first] = folded.get(first, _ZERO) + exp
-            merged = folded
+            merged, scale = self._simplify(merged)
         terms = tuple((n, e) for n, e in merged.items() if e != 0)
         factor, dims, offset = _ONE, list(self._zero), _ZERO
         for name, exp in terms:
-            prefix, definition = found[name]
+            prefix, definition = self._found(name)
             if definition.offset:
                 if len(terms) != 1 or exp != 1:
                     raise UnitError(f"offset unit {name!r} must be used alone; use K instead")
@@ -500,6 +510,89 @@ class NativeUnitSystem:
             factor *= _power(prefix * definition.factor, exp)
             dims = [d + exp * u for d, u in zip(dims, definition.dims, strict=True)]
         return NativeUnit(terms, factor, tuple(dims), offset), scale
+
+    def _found(self, name: str) -> tuple[Fraction, _UnitDef]:
+        """Prefix and definition of a name already known to exist."""
+        entry = self._lookup(name)
+        assert entry is not None
+        return entry
+
+    def _simplify(self, merged: dict[str, Fraction]) -> tuple[dict[str, Fraction], Fraction]:
+        """Readable terms for a computed unit (ADR-0004) and the scale of the magnitude.
+
+        :meth:`_fold` merges related dimensions; then a compound non-prefixable unit
+        (``rpm``) is expanded into its definition (``rev/min``) only if that leaves fewer
+        terms: ``rpm*min`` gives ``rev``, ``rpm*N*m`` stays. SI derived units are
+        prefixable and never expanded, so ``kW*h`` stays.
+        """
+        best, scale = self._fold(merged)
+        improved = True
+        while improved:
+            improved = False
+            for name, exp in best.items():
+                definition = self._found(name)[1]
+                if definition.expansion is None:
+                    continue
+                trial = {n: e for n, e in best.items() if n != name}
+                for part, part_exp in definition.expansion:
+                    trial[part] = trial.get(part, _ZERO) + part_exp * exp
+                folded, trial_scale = self._fold(trial)
+                if len(folded) < len(best):
+                    scale *= _power(definition.number, exp) * trial_scale
+                    best, improved = folded, True
+                    break
+        return best, scale
+
+    def _fold(self, merged: dict[str, Fraction]) -> tuple[dict[str, Fraction], Fraction]:
+        """Merge terms whose dimension is an integer power of another's into the lower
+        power (``L`` into ``m``, as ``m**3``; equal dimensions into the first that
+        appears). If the dimensions cancel out, no unit is left (``Hz*s``, ``N*m/J``).
+
+        Offset units and dimensionless named units (``percent``) are kept as they are.
+        """
+        scale = _ONE
+        kept: dict[str, Fraction] = {}
+        for name, exp in merged.items():
+            prefix, definition = self._found(name)
+            if definition.offset or definition.dims == self._zero:
+                kept[name] = kept.get(name, _ZERO) + exp
+                continue
+            for other in kept:
+                p0, d0 = self._found(other)
+                if d0.offset or d0.dims == self._zero:
+                    continue
+                if (k := _power_of(definition.dims, d0.dims)) is not None:
+                    # name = ratio * other**k: fold it into the existing term.
+                    ratio = prefix * definition.factor / _power(p0 * d0.factor, k)
+                    scale *= _power(ratio, exp)
+                    kept[other] += exp * k
+                    break
+                if (k := _power_of(d0.dims, definition.dims)) is not None:
+                    # other = ratio * name**k: the new term takes its place.
+                    ratio = p0 * d0.factor / _power(prefix * definition.factor, k)
+                    scale *= _power(ratio, kept[other])
+                    kept = {
+                        (name if n == other else n): (exp + e * k if n == other else e)
+                        for n, e in kept.items()
+                    }
+                    break
+            else:
+                kept[name] = kept.get(name, _ZERO) + exp
+        kept = {n: e for n, e in kept.items() if e != 0}
+        dims = list(self._zero)
+        dimensional = False
+        for name, exp in kept.items():
+            definition = self._found(name)[1]
+            if definition.offset:
+                return kept, scale
+            dimensional = dimensional or definition.dims != self._zero
+            dims = [d + exp * u for d, u in zip(dims, definition.dims, strict=True)]
+        if dimensional and all(d == 0 for d in dims):
+            for name, exp in kept.items():
+                prefix, definition = self._found(name)
+                scale *= _power(prefix * definition.factor, exp)
+            kept = {}
+        return kept, scale
 
     @staticmethod
     def _unknown_unit(name: str, text: str) -> str:
@@ -542,6 +635,8 @@ class NativeUnitSystem:
             )
         if source.is_point and target.is_difference:
             raise UnitError(f"cannot convert the temperature {source} to the difference {target}")
+        if source.is_difference and target.is_point:
+            raise UnitError(f"cannot convert the difference {source} to the temperature {target}")
         if not source.is_point and not target.is_point:
             if source == target:
                 return quantity

@@ -29,7 +29,7 @@ Este fichero sigue la convención `AGENTS.md`, que leen varios asistentes de IA.
 | Workflow y entornos | `docs/development.md`, `CONTRIBUTING.md` |
 
 ## Convenciones del código (`src/cosmovars/`)
-- **Capas**: un módulo solo importa capas estrictamente inferiores o su propio paquete. Tabla en `docs/architecture.md` §2 y en `tests/architecture/test_layering.py` (`LAYERS`): mantener ambas sincronizadas al añadir módulos.
+- **Dependencias entre módulos** (ADR-0019, `docs/architecture.md` §2): grupos base → núcleo → formatos → entradas, cada uno importa del suyo o de uno inferior; sin ciclos dentro del núcleo; `units` y `model` solo importan base, y `expr` solo base y `units.base`. Un paquete nuevo del núcleo no se declara en ninguna tabla; uno de base, formatos o entradas va en `GROUPS` de `tests/architecture/test_layering.py`.
 - **Funcionalidad pendiente**: los stubs llaman a `planned("Mx", "qué")` (lanza `NotImplementedError`). No dejes `pass` ni `...` en API pública.
 - **Dependencias opcionales**: nunca se importan estáticamente; se cargan con `cosmovars._features.require(módulo, extra=…)`, que lanza `FeatureNotInstalledError`. `import cosmovars` no debe cargar ninguna.
 - **Alias de importación** en documentación y ejemplos: `import cosmovars as cvars` (no `cv`, que se usa para OpenCV). Acordado el 2026-11-09.

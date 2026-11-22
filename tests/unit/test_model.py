@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from cosmovars import (
+    ErrorCode,
     LockedParameterError,
     ModelError,
     Parameter,
@@ -12,11 +13,11 @@ from cosmovars import (
     Ref,
     Status,
     Store,
-    UnitError,
 )
 from cosmovars._names import ALLOWED_FUNCTIONS, MATH_CONSTANTS, RESERVED_NAMES
-from cosmovars.backends import ChangeKind
+from cosmovars.backends import OperationKind
 from cosmovars.expr import parse
+from tests.support import error_code
 
 pytestmark = pytest.mark.milestone("M1")
 
@@ -111,8 +112,8 @@ def test_lock_changes_are_recorded(store: Store) -> None:
     store.set("t.g", "1")
     store.lock("t.g")
     store.unlock("t.g")
-    kinds = [c.kind for rev in store.log()[:2] for c in rev.changes]
-    assert kinds == [ChangeKind.LOCK, ChangeKind.LOCK]
+    kinds = [op.kind for rev in store.log()[:2] for op in rev.operations]
+    assert kinds == [OperationKind.UNLOCK, OperationKind.LOCK]
 
 
 @pytest.mark.req("REQ-PAR-007")
@@ -154,7 +155,7 @@ def test_dimensionless_expression_with_declared_unit_is_an_error(store: Store) -
     assert store.parameter("t.l").expression == "2 * 60"
     result = store.snapshot()["t.l"]
     assert result.status is Status.ERROR
-    assert isinstance(result.error, UnitError)
+    assert error_code(result) is ErrorCode.UNIT
 
 
 @pytest.mark.req("REQ-PAR-008")
@@ -162,7 +163,7 @@ def test_incompatible_declared_unit_is_an_error(store: Store) -> None:
     store.set("t.l", "1[s]", unit="mm")
     result = store.snapshot()["t.l"]
     assert result.status is Status.ERROR
-    assert isinstance(result.error, UnitError)
+    assert error_code(result) is ErrorCode.UNIT
 
 
 @pytest.mark.req("REQ-TAB-005")
@@ -180,3 +181,29 @@ def test_ref_parse_and_str_round_trip(text: str, ref: Ref) -> None:
 def test_mixed_refs_sort_root_first() -> None:
     refs = [Ref("ns", "a", "x"), Ref(None, "b", "y"), Ref(None, "a", "z")]
     assert sorted(refs) == [Ref(None, "a", "z"), Ref(None, "b", "y"), Ref("ns", "a", "x")]
+
+
+@pytest.mark.req("REQ-PAR-005")
+def test_meta_is_written_through_set_and_read_only(store: Store) -> None:
+    store.set("t.p", "1", meta={"source": "ICD-12"})
+    assert dict(store.parameter("t.p").meta) == {"source": "ICD-12"}
+    store.set("t.p", "2")  # None keeps it
+    assert dict(store.parameter("t.p").meta) == {"source": "ICD-12"}
+    with pytest.raises(TypeError):
+        store.parameter("t.p").meta["source"] = "other"  # type: ignore[index]
+    store.set("t.p", "2", meta={})
+    assert dict(store.parameter("t.p").meta) == {}
+    assert Parameter("p", "1", meta={"a": 1}) == Parameter("p", "1", meta={"a": 1})
+
+
+@pytest.mark.req("REQ-PAR-004")
+def test_texts_are_stored_without_surrounding_spaces(store: Store) -> None:
+    """A cell pasted from a sheet often starts with a space, which Python reads as an indent."""
+    store.set("t.p", "  5[mm] ", min=" 1[mm]", tolerance=(" 0.1[mm]", "-0.2[mm] "))
+    param = store.parameter("t.p")
+    assert param.expression == "5[mm]"
+    assert param.min == "1[mm]"
+    assert param.tolerance == ("0.1[mm]", "-0.2[mm]")
+    assert store.value("t.p") == 5
+    store.set("t.p", "5[mm]", min="  ")  # only spaces: cleared, like ""
+    assert store.parameter("t.p").min is None

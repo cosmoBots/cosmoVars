@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from cosmovars.model import Parameter, Table, Track
+from cosmovars.model import Parameter, Table
+from cosmovars.overlay import Track
 
 
 @dataclass(frozen=True, slots=True)

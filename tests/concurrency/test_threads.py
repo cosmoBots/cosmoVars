@@ -7,7 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from cosmovars import ConflictError, Store
+from cosmovars import ConflictError, ModelError, Store
+from tests.support import published
 
 # Direct writes (M1) already publish snapshots atomically under one write lock, so the
 # requirements that do not involve sessions hold from M1; the session ones stay in M3.
@@ -40,6 +41,41 @@ def test_readers_never_see_partial_states(store: Store) -> None:
     for r in readers:
         r.join(TIMEOUT)
     assert not torn
+
+
+@pytest.mark.req("REQ-CON-001", "REQ-VER-005")
+@pytest.mark.milestone("M1")
+def test_readers_see_nothing_of_an_open_transaction(store: Store) -> None:
+    """Definitions and values are published together, when the revision is appended."""
+    store.set("t.a", "1")
+    before = published(store)
+    seen: dict[str, object] = {}
+
+    def reader() -> None:
+        seen.update(published(store))
+
+    with store.transaction():
+        store.set("t.a", "2")
+        store.set("t.b", "a + 1")
+        store.create_table("u")
+        store.set_default_units(["mm"])
+        thread = threading.Thread(target=reader)  # lock-free: it does not wait for us
+        thread.start()
+        thread.join(TIMEOUT)
+        assert seen == before
+        # The writer reads the same published state, never a mix of old and new.
+        assert published(store) == before
+        with pytest.raises(ModelError):
+            store.parameter("t.b")
+    assert published(store) == {
+        "expression": "2",
+        "value": 2,
+        "tables": ["t", "u"],
+        "names": ["a", "b"],
+        "head": before["head"] + 1,  # type: ignore[operator]
+        "default_units": ("mm",),
+    }
+    assert store.value("t.b") == 3
 
 
 @pytest.mark.req("REQ-CON-002")

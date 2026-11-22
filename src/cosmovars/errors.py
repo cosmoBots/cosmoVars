@@ -65,11 +65,12 @@ class UnresolvedReferenceError(EvaluationError):
 class UpstreamError(EvaluationError):
     """A parameter this one depends on is in error.
 
-    ``cause`` is the :class:`~cosmovars.model.Ref` of that parameter (typed ``object``
-    because this module is below ``model`` in the layering).
+    ``cause`` is the qualified name of that parameter (``"table.name"``), as text like
+    :attr:`UnresolvedReferenceError.ref`: ``model`` imports this module, so this one
+    cannot use :class:`~cosmovars.model.Ref`.
     """
 
-    def __init__(self, cause: object) -> None:
+    def __init__(self, cause: str) -> None:
         super().__init__(f"depends on a parameter in error: {cause}")
         self.cause = cause
 
@@ -138,6 +139,13 @@ class ReferenceRetargetedWarning(CosmovarsWarning):
 
 class SemanticsUnavailableWarning(CosmovarsWarning):
     """The store's pinned semantics is not available; values use the current one (ADR-0016)."""
+
+
+class UnknownFieldWarning(CosmovarsWarning):
+    """A stored file has a field cosmovars does not know (e.g. a typo in a hand edit).
+
+    The field is ignored, and dropped the next time that file is written (ADR-0009).
+    """
 
 
 # --- optional features (ADR-0014) -------------------------------------------------------

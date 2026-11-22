@@ -46,6 +46,9 @@ MAX_NODES = 500
 #: string a concatenation may produce.
 MAX_EXPONENT = 64
 MAX_STRING_LENGTH = 256
+#: Largest integer an operation may produce, in bits (about the range of a float). Without
+#: it, powers and products chained through references grow without bound.
+MAX_INT_BITS = 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,6 +212,8 @@ def _validate(tree: ast.Expression, text: str) -> tuple[tuple[ReferenceSpan, ...
             references.append(_span(node, dotted, lines))
             children = []
         elif isinstance(node, ast.BinOp):
+            if isinstance(node.op, ast.BitXor):
+                raise _not_allowed("'^' (a power is written **, as in 2**3)")
             if not isinstance(node.op, _BINARY_OPS):
                 raise _not_allowed(f"operator {type(node.op).__name__}")
             children = [node.left, node.right]

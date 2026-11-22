@@ -7,8 +7,9 @@ from typing import Any
 
 import pytest
 
-from cosmovars import ParamType, Status, Store, UnitError
+from cosmovars import ErrorCode, ParamType, Status, Store, UnitError, UnresolvedReferenceError
 from cosmovars.units import UnitSystem, get_unit_system
+from tests.support import error_code
 
 ENGINEERING_UNITS = ["mm", "km", "g", "kg", "s", "min", "h", "N", "Pa", "J", "W", "V", "A",
                      "deg", "rad", "m/s**2", "kg*m**2"]  # fmt: skip
@@ -57,7 +58,7 @@ def test_incompatible_operations_are_errors(store: Store, text: str) -> None:
     store.set("t.p", text, type=ParamType.FLOAT if "+" in text else ParamType.BOOL)
     result = store.snapshot()["t.p"]
     assert result.status is Status.ERROR
-    assert isinstance(result.error, UnitError)
+    assert error_code(result) is ErrorCode.UNIT
 
 
 @pytest.mark.milestone("M1")
@@ -100,7 +101,7 @@ def test_unit_text_round_trip(units: Any, text: str) -> None:
 @pytest.mark.req("REQ-UNI-006")
 def test_offset_units_reject_ambiguous_arithmetic(store: Store) -> None:
     store.set("t.sum", "20[degC] + 10[degC]")
-    assert isinstance(store.snapshot()["t.sum"].error, UnitError)
+    assert error_code(store.snapshot()["t.sum"]) is ErrorCode.UNIT
     store.set("t.absolute", "20[degC]", unit="K")
     assert store.value("t.absolute") == pytest.approx(293.15)
 
@@ -132,3 +133,65 @@ def test_fingerprint_is_deterministic() -> None:
     """
     first, second = get_unit_system(), get_unit_system()
     assert first.fingerprint() == second.fingerprint() != ""
+
+
+@pytest.mark.milestone("M1")
+@pytest.mark.req("REQ-UNI-006")
+def test_a_temperature_difference_is_not_a_temperature(store: Store) -> None:
+    """10 degrees of difference are not -263.15 degC."""
+    store.set("t.rise", "30[degC] - 20[degC]")
+    assert (store.value("t.rise"), store.unit("t.rise")) == (10, "delta_degC")
+    for expression in ("30[degC] - 20[degC]", "10[delta_degC]", "18[delta_degF]"):
+        store.set("t.point", expression, unit="degC")
+        assert error_code(store.snapshot()["t.point"]) is ErrorCode.UNIT
+    store.set("t.point", "20[degC] + 10[delta_degC]", unit="degC")
+    assert store.value("t.point") == pytest.approx(30)
+
+
+@pytest.mark.milestone("M2", step=3)
+@pytest.mark.req("REQ-UNI-011")
+@pytest.mark.parametrize(
+    ("text", "value", "unit"),
+    [
+        ("2[m] * 3[mm]", 0.006, "m**2"),  # same dimension: into the first
+        ("100[km/h] * 30[min]", 50, "km"),
+        ("1000[kg/m**3] * 2[L]", 2, "kg"),  # L is m**3: folds into the lower power
+        ("2[L] * 1000[kg/m**3]", 2, "kg"),  # whatever the order
+        ("6[L] / 2[m**2]", 0.003, "m"),
+        ("50[Hz] * 2[s]", 100, ""),  # dimensions cancel out: no unit
+        ("10[N*m] / 2[J]", 5, ""),
+        ("1000[rpm] * 2[min]", 2000, "rev"),  # rpm expands to rev/min when it cancels
+        ("1000[rpm] * 3[s]", 50, "rev"),
+        ("1000[rpm] / 50[Hz]", 1 / 3, "rev"),
+        ("1500[rpm] * 20[N*m]", 30000, "rpm*N*m"),  # expanding would not cancel anything
+        ("2[kW] * 3[h]", 6, "kW*h"),  # SI derived units are never expanded
+        ("20[N] * 30[mm]", 600, "N*mm"),
+        ("10[rad/s] * 0.5[m]", 5, "rad*m/s"),  # the angle stays visible (ADR-0004)
+        ("10[percent] * 2[m]", 20, "percent*m"),  # dimensionless named units stay
+    ],
+)
+def test_computed_units_are_readable(store: Store, text: str, value: float, unit: str) -> None:
+    store.set("t.x", text)
+    assert store.value("t.x") == pytest.approx(value)
+    assert store.unit("t.x") == unit
+
+
+@pytest.mark.milestone("M2", step=3)
+@pytest.mark.req("REQ-UNI-011")
+def test_written_and_declared_units_are_kept(store: Store) -> None:
+    """A ratio such as a spirit level's ``mm/m`` is never simplified away."""
+    store.set("t.level", "0.02[mm/m]")
+    store.set("t.ratio", "3[mm] / 2[m]", unit="mm/m")
+    store.set("t.drop", "level * 1500[mm]")
+    assert (store.value("t.level"), store.unit("t.level")) == (0.02, "mm/m")
+    assert (store.value("t.ratio"), store.unit("t.ratio")) == (pytest.approx(1.5), "mm/m")
+    assert (store.value("t.drop"), store.unit("t.drop")) == (pytest.approx(0.03), "mm")
+
+
+@pytest.mark.milestone("M1")
+def test_unit_of_a_value_in_error_raises_like_value(store: Store) -> None:
+    """A parameter declared in ``mm`` and in error must not look unitless."""
+    store.set("t.a", "missing * 2", unit="mm")
+    for read in (store.value, store.unit, lambda ref: store.table("t").unit("a")):
+        with pytest.raises(UnresolvedReferenceError, match="missing"):
+            read("t.a")

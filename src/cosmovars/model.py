@@ -7,10 +7,22 @@ import functools
 import re
 from collections.abc import Container, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from types import MappingProxyType
+from typing import Any
 
 from cosmovars._names import CONSTANTS_TABLE, RESERVED_NAMES
-from cosmovars.errors import ModelError
+from cosmovars.errors import (
+    CosmovarsError,
+    CycleError,
+    EvaluationError,
+    ExpressionNotAllowedError,
+    ExpressionSyntaxError,
+    ExpressionTooComplexError,
+    ModelError,
+    UnitError,
+    UnresolvedReferenceError,
+    UpstreamError,
+)
 
 #: Identifier syntax for parameters, tables and namespaces (REQ-PAR-001). Names in
 #: :data:`cosmovars._names.RESERVED_NAMES` are refused as well (ADR-0003).
@@ -40,13 +52,13 @@ class NoticeCode(enum.StrEnum):
     TOLERANCE_OUT_OF_BOUNDS = "tolerance_out_of_bounds"
     TOLERANCE_TIGHTER_THAN_INPUTS = "tolerance_tighter_than_inputs"
     UNCERTAINTY_LOWER_THAN_INPUTS = "uncertainty_lower_than_inputs"
+    INVERTED_TOLERANCE = "inverted_tolerance"
+    INCONSISTENT_BOUNDS = "inconsistent_bounds"
+    NEGATIVE_UNCERTAINTY = "negative_uncertainty"
 
 
 #: Tolerance as written by users: one expression (symmetric) or ``(upper, lower)``.
 ToleranceSpec = str | tuple[str, str]
-
-#: What a variant or mount follows: the source head, or a pinned revision id / tag name.
-Track = Literal["head"] | int | str
 
 
 def tolerance_pair(spec: ToleranceSpec) -> tuple[str, str]:
@@ -156,6 +168,109 @@ class Parameter:
 
     def __post_init__(self) -> None:
         validate_parameter(self)
+        # Definitions are immutable: a read-only copy, so nobody edits the stored one.
+        object.__setattr__(self, "meta", MappingProxyType(dict(self.meta)))
+
+
+class ErrorCode(enum.StrEnum):
+    """Kinds of errors a resolved value can hold (ADR-0005)."""
+
+    UNIT = "unit"
+    CYCLE = "cycle"
+    UNRESOLVED_REFERENCE = "unresolved_reference"
+    UPSTREAM = "upstream"
+    SYNTAX = "syntax"
+    NOT_ALLOWED = "not_allowed"
+    TOO_COMPLEX = "too_complex"
+    EVALUATION = "evaluation"  # any other failure of the evaluation
+
+
+#: Code -> exception that :meth:`ErrorInfo.exception` raises. A stored exception takes the
+#: code of the first of its classes listed here, so a subclass falls back to its parent.
+_EXCEPTIONS: dict[ErrorCode, type[CosmovarsError]] = {
+    ErrorCode.UNIT: UnitError,
+    ErrorCode.CYCLE: CycleError,
+    ErrorCode.UNRESOLVED_REFERENCE: UnresolvedReferenceError,
+    ErrorCode.UPSTREAM: UpstreamError,
+    ErrorCode.SYNTAX: ExpressionSyntaxError,
+    ErrorCode.NOT_ALLOWED: ExpressionNotAllowedError,
+    ErrorCode.TOO_COMPLEX: ExpressionTooComplexError,
+    ErrorCode.EVALUATION: EvaluationError,
+}
+_CODES = {exception: code for code, exception in _EXCEPTIONS.items()}
+
+
+@dataclass(frozen=True, slots=True)
+class ErrorInfo:
+    """Why a parameter could not be resolved: data of the value, like a :class:`Notice`.
+
+    Immutable and comparable, so it can be shared and serialised. ``message`` is the text
+    of the exception. ``ref`` names the other parameter involved: the missing one
+    (``unresolved_reference``) or the one in error (``upstream``). ``path`` is the cycle,
+    ``field`` the field that failed (``tolerance``, ``min``…) and ``position`` the
+    ``(line, column)`` of a syntax error. :meth:`exception` gives the exception to raise.
+    """
+
+    code: ErrorCode
+    message: str
+    ref: str | None = None
+    path: tuple[str, ...] = ()
+    field: str | None = None
+    position: tuple[int, int] | None = None
+
+    def __str__(self) -> str:
+        return self.message
+
+    @classmethod
+    def of(cls, error: Exception, *, field: str | None = None) -> ErrorInfo:
+        """The data of a cosmovars exception; any other is an ``evaluation`` error."""
+        code = next(
+            (_CODES[kind] for kind in type(error).__mro__ if kind in _CODES),
+            ErrorCode.EVALUATION,
+        )
+        message = str(error) if isinstance(error, CosmovarsError) else _foreign(error)
+        if field is not None:
+            message = f"{message} (in field '{field}')"
+        ref: str | None = None
+        if isinstance(error, UnresolvedReferenceError):
+            ref = error.ref
+        elif isinstance(error, UpstreamError):
+            ref = error.cause
+        return cls(
+            code,
+            message,
+            ref=ref,
+            path=error.path if isinstance(error, CycleError) else (),
+            field=field,
+            position=(
+                (error.lineno, error.col) if isinstance(error, ExpressionSyntaxError) else None
+            ),
+        )
+
+    def exception(self) -> CosmovarsError:
+        """A new exception of the class of ``code``, with this message and data.
+
+        A new one on each call: raising it does not change what other readers see. An
+        ``ExpressionSyntaxError`` rebuilt this way has an empty ``text``.
+        """
+        kind = _EXCEPTIONS[self.code]
+        error = kind.__new__(kind)
+        Exception.__init__(error, self.message)
+        if isinstance(error, UnresolvedReferenceError):
+            error.ref = self.ref or ""
+        elif isinstance(error, UpstreamError):
+            error.cause = self.ref or ""
+        elif isinstance(error, CycleError):
+            error.path = self.path
+        elif isinstance(error, ExpressionSyntaxError):
+            error.text = ""
+            error.lineno, error.col = self.position or (1, 1)
+        return error
+
+
+def _foreign(error: Exception) -> str:
+    """The message of an exception that is not a cosmovars one, with its type."""
+    return f"{type(error).__name__}: {error}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,7 +285,7 @@ class ResolvedValue:
     value: Any
     unit: str | None
     status: Status
-    error: Exception | None = None
+    error: ErrorInfo | None = None
     depends_on: frozenset[Ref] = frozenset()
     origin: Origin | None = None  # provenance of mounted values (REQ-STO-007)
     tolerance: tuple[Any, Any] | None = None  # resolved (upper, lower) deviations
@@ -196,7 +311,8 @@ class Origin:
 class Notice:
     """A non-blocking finding about a resolved value; the value stays usable.
 
-    Data of the value, like ``ResolvedValue.error``, not a Python warning (ADR-0002).
+    Data of the value, like ``ResolvedValue.error`` (:class:`ErrorInfo`), not a Python
+    warning (ADR-0002).
     """
 
     code: NoticeCode

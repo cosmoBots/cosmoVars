@@ -9,7 +9,7 @@ from importlib.metadata import entry_points, version
 import pytest
 
 import cosmovars
-from cosmovars.cli import COMMANDS, main
+from cosmovars.cli import _HANDLERS, COMMANDS, main
 from tests.support import PYPROJECT
 
 pytestmark = pytest.mark.milestone("M0")
@@ -26,6 +26,14 @@ def test_version_matches_metadata() -> None:
 def test_import_does_not_read_distribution_metadata() -> None:
     """``importlib.metadata`` alone costs ~0.5 s on Windows (see test_footprint.py)."""
     code = "import sys, cosmovars; print('importlib.metadata' in sys.modules)"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "False"
+
+
+@pytest.mark.milestone("M2", step=3)
+def test_import_does_not_load_sqlite3() -> None:
+    """``sqlite3`` is imported when a SQLite store is opened, not with the package."""
+    code = "import sys, cosmovars, cosmovars.cli; print('sqlite3' in sys.modules)"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "False"
 
@@ -58,7 +66,7 @@ def test_cli_version(capsys: pytest.CaptureFixture[str]) -> None:
     assert capsys.readouterr().out.strip() == f"cosmovars {cosmovars.__version__}"
 
 
-@pytest.mark.parametrize("command", sorted(COMMANDS))
+@pytest.mark.parametrize("command", sorted(set(COMMANDS) - set(_HANDLERS)))
 def test_planned_cli_commands_exit_cleanly(
     command: str, capsys: pytest.CaptureFixture[str]
 ) -> None:

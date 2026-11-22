@@ -28,7 +28,7 @@ def test_revision_metadata(history: tuple[Store, list[int]]) -> None:
     latest = store.log()[0]
     assert latest.author
     assert latest.timestamp is not None
-    assert [str(c.ref) for c in latest.changes] == ["t.b"]
+    assert [str(c.key) for c in latest.changes] == ["t.b"]
 
 
 @pytest.mark.req("REQ-VER-002")

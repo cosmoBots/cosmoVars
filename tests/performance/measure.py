@@ -21,6 +21,7 @@ import mmap
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 import tracemalloc
 from collections.abc import Callable, Iterator
@@ -201,6 +202,27 @@ print(json.dumps({{
 }}))
 """
 
+# Runs in a fresh interpreter: prints the modules a typical use adds, `import cosmovars`
+# included. Lazy imports stay out of `import cosmovars` but are counted here: a store of
+# each backend in the folder given as argument, units, an expression and a search. Same
+# modules loaded first as in `_IMPORT_PROBE`, so both counts are comparable.
+_USE_PROBE = """
+import gc, importlib, mmap, sys, time, tracemalloc
+before = set(sys.modules)
+import cosmovars as cvars
+for name in ("a.cvstore", "a.sqlite3"):
+    store = cvars.Store.open(sys.argv[1] + "/" + name)
+    table = store.create_table("chassis")
+    table.set("length", "1200[mm]", unit="mm")
+    table.set("total", "length + 2 * 15[mm]", unit="m")
+    store.value("chassis.total")
+    store.find("length")
+    cvars.Store.open(sys.argv[1] + "/" + name).value("chassis.total")
+added = [m for m in sys.modules if m not in before]
+import json
+print(json.dumps(added))
+"""
+
 
 def _is_own(module: str) -> bool:
     return module.split(".")[0] == "cosmovars"
@@ -257,3 +279,19 @@ def import_footprint(*, repeats: int = 5) -> dict[str, Any]:
     report["own_time_median_s"] = statistics.median(own)
     del report["preload_s"]
     return report
+
+
+def use_footprint() -> dict[str, Any]:
+    """Modules a typical use pulls in (``import cosmovars``, open and use a store of each
+    backend, search): what :func:`import_footprint` misses when imports are lazy.
+    """
+    _compile_package()
+    with tempfile.TemporaryDirectory() as folder:
+        out = subprocess.run(
+            [sys.executable, "-c", _USE_PROBE, folder], capture_output=True, text=True
+        )
+    if out.returncode != 0:
+        raise RuntimeError(f"use probe failed:\n{out.stderr}")
+    modules: list[str] = json.loads(out.stdout.strip().splitlines()[-1])
+    stdlib = sorted(m for m in modules if not _is_own(m))
+    return {"stdlib_modules": len(stdlib), "modules": stdlib}

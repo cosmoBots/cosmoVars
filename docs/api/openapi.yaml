@@ -1,5 +1,6 @@
 # Borrador del contrato REST de cosmovars (ADR-0011 y ADR-0012, aún Proposed).
-# Solo /health está implementado (M0). El resto se revisará al cerrar los ADRs (M5).
+# Implementados: /health (M0) y /v1/stores/{store}/snapshot (M2, paso 2; sin autenticación
+# hasta M5). El resto se revisará al cerrar los ADRs (M5), con el prefijo /v1 y el store.
 # tests/service/test_api.py compara las rutas de este fichero con las servidas.
 openapi: 3.1.0
 info:
@@ -106,6 +107,22 @@ paths:
               schema:
                 type: object
                 additionalProperties: {$ref: "#/components/schemas/ResolvedValue"}
+  /v1/stores/{store}/snapshot:
+    parameters:
+      - {name: store, in: path, required: true, schema: {type: string, pattern: "^[A-Za-z0-9_-]+$"}, description: "Nombre del store: <directorio servido>/<store>.cvstore"}
+      - {name: refs, in: query, required: true, schema: {type: string}, description: "Referencias separadas por comas (como mucho 1000): tabla.param,ns.tabla.param"}
+    get:
+      summary: Valores resueltos de una lista de referencias de un store (REQ-SVC-007)
+      security: []
+      responses:
+        "200":
+          description: Valores; las referencias que no existen van a missing
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SnapshotRead"}
+        "400": {description: Falta refs o hay demasiadas, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "404": {description: No existe el store, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "500": {description: Los ficheros del store no se pueden leer, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
   /sessions:
     post:
       summary: Abre una sesión sobre el head actual
@@ -200,7 +217,10 @@ components:
         value: {}
         unit: {type: [string, "null"]}
         status: {type: string, enum: [ok, error]}
-        error: {type: [string, "null"]}
+        error:
+          oneOf:
+            - {$ref: "#/components/schemas/ErrorInfo"}
+            - {type: "null"}
         tolerance:
           description: Desviaciones resueltas [superior, inferior]
           oneOf:
@@ -214,13 +234,52 @@ components:
           oneOf:
             - {$ref: "#/components/schemas/Origin"}
             - {type: "null"}
+    SnapshotRead:
+      type: object
+      required: [revision, values, missing]
+      properties:
+        revision: {type: [integer, "null"], description: Head del store}
+        values:
+          type: object
+          additionalProperties:
+            type: object
+            required: [value, unit, status, expression]
+            properties:
+              value: {description: "null si status es error"}
+              unit: {type: [string, "null"]}
+              status: {type: string, enum: [ok, error]}
+              expression: {type: string}
+              error: {$ref: "#/components/schemas/ErrorInfo"}
+        missing: {type: array, items: {type: string}, description: Referencias inexistentes o mal escritas}
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+    ErrorInfo:
+      description: Por qué un parámetro no se pudo resolver (ADR-0005)
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [unit, cycle, unresolved_reference, upstream, syntax, not_allowed, too_complex, evaluation]
+        message: {type: string}
+        ref: {type: [string, "null"], description: Parámetro que falta o está en error}
+        path: {type: array, items: {type: string}, description: Ciclo}
+        field: {type: [string, "null"], description: Campo que falló}
+        position:
+          description: "[línea, columna] de un error de sintaxis"
+          oneOf:
+            - {type: array, items: {type: integer}, minItems: 2, maxItems: 2}
+            - {type: "null"}
     Notice:
       type: object
       required: [code, message]
       properties:
         code:
           type: string
-          enum: [out_of_bounds, tolerance_out_of_bounds, tolerance_tighter_than_inputs, uncertainty_lower_than_inputs]
+          enum: [out_of_bounds, tolerance_out_of_bounds, tolerance_tighter_than_inputs, uncertainty_lower_than_inputs, inverted_tolerance, inconsistent_bounds, negative_uncertainty]
         message: {type: string}
     Origin:
       description: Procedencia de un valor montado (ADR-0015)
