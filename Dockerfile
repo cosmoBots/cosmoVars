@@ -15,9 +15,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app
-COPY pyproject.toml uv.lock README.md LICENSE ./
+# Dependencies first, in their own layer: rebuilt only when uv.lock or pyproject.toml
+# change, not on every code change.
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev --no-editable --extra service --no-install-project
+COPY README.md LICENSE ./
 COPY src ./src
-RUN uv sync --locked --no-dev --no-editable --extra service \
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev --no-editable --extra service \
     && useradd --system --home /app cosmovars \
     && mkdir -p /data && chown cosmovars /data
 
