@@ -82,6 +82,7 @@ Se hace en tres pasos (acordado el 2026-11-21): primero lo mínimo para guardar 
 ## Futuro / backlog
 - Job informativo de CI con Python free-threaded (arquitectura ya preparada, ADR-0006).
 - Notificaciones de cambio (SSE / webhooks).
+- **Servidor MCP** para agentes de IA (idea del autor del 2026-11-22; candidato tras M4/M5). Una entrada más, como `cli` y `service` (ADR-0019), con su extra (ADR-0014). Primero local y de solo lectura sobre la librería: buscar, evaluar, explicar errores y dependencias. Escritura solo a través de sesiones (M3) y con el ACL del servicio (M5).
 - Tipo `complex` si aparecen casos eléctricos (ADR-0002).
 - `strict` con `"bounds"` para bloquear commits fuera de límites (ADR-0017).
 - Librería de presupuestos (error, masa, óptico) sobre cosmovars, que use tolerancias e incertidumbres (ADR-0017).
