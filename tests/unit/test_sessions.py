@@ -410,3 +410,30 @@ def test_the_report_shows_what_theirs_dropped(base: Store) -> None:
     base.set("t.a", "3")
     report = s.commit(on_conflict="theirs")
     assert report.changed_values == {"t.a": (2, 3), "t.b": (20, 30)}
+
+
+# --- step 5: a session evaluates lazily ----------------------------------------------------
+step5 = pytest.mark.milestone("M3", step=5)
+
+
+@step5
+def test_session_writes_are_evaluated_together_on_the_next_read(base: Store) -> None:
+    s = base.session()
+    s.set("t.a", "2")
+    s.set("t.c", "6")
+    pending = s._fork()._overlay.pending  # type: ignore[attr-defined]
+    assert set(map(str, pending)) == {"t.a", "t.c"}
+    assert s.value("t.b") == 20  # what is read is always up to date
+    assert not pending
+
+
+@step5
+def test_completing_literals_sees_definitions_not_evaluated_yet() -> None:
+    store = Store(default_units=["mm"])
+    store.create_table("t")
+    store.set("t.a", "1[mm]")
+    with store.session() as s:
+        s.set("t.a", "2[m]")
+        s.set("t.b", "a + 3")  # probes t.a, written but not evaluated
+        assert s.parameter("t.b").expression == "a + 3[mm]"
+        assert (s.value("t.b"), s.unit("t.b")) == (2.003, "m")

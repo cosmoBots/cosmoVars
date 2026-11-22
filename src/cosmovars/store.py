@@ -132,6 +132,11 @@ class _OverlayLog:
     #: Conflicts resolved as "ours": (entity, ref) -> the head's version seen then. If the
     #: head changes that version again, the conflict is back.
     resolved: dict[tuple[Entity, str], Any] = field(default_factory=dict)
+    #: Parameters written but not evaluated yet: the session evaluates on its next read.
+    pending: dict[Ref, None] = field(default_factory=dict)
+    #: Parameters evaluated since the fork, for the ``strict`` check of a commit that
+    #: reuses the session's values.
+    evaluated: builtins.set[Ref] = field(default_factory=builtins.set)
     #: Set under the private store's lock when the session commits or is discarded: a
     #: write arriving later raises instead of being lost.
     closed: bool = False
@@ -412,7 +417,9 @@ class Store(ParameterSpace):
             param = self._params.get(target)
             if param is None:
                 raise UnresolvedReferenceError(str(target))
-            pending = self._work is not None and target in self._work.changed
+            pending = (self._work is not None and target in self._work.changed) or (
+                self._overlay is not None and target in self._overlay.pending
+            )
             entry = None if pending else self._snapshot.get(str(target))
             if entry is not None and entry.value is not None:
                 return system.quantity(entry.value, entry.unit) if entry.unit else entry.value
@@ -480,10 +487,20 @@ class Store(ParameterSpace):
         work.undo.clear()
 
     def _publish(
-        self, work: _Work, message: str, *, strict: Strict | None = None, author: str = ""
+        self,
+        work: _Work,
+        message: str,
+        *,
+        strict: Strict | None = None,
+        author: str = "",
+        evaluated: tuple[Snapshot, Iterable[Ref]] | None = None,
     ) -> dict[str, ErrorInfo]:
         """Evaluate, apply the ``strict`` policy (the store's if ``None``) and append the
-        revision. In a session's private store, record the write instead.
+        revision. In a session's private store, record the write instead, and leave the
+        evaluation for its next read (:meth:`_settle`).
+
+        ``evaluated`` gives the values already evaluated for this exact state, with the
+        parameters that evaluation touched (a session committed over its own base).
 
         Returns the new errors the policy accepted. A write that leaves the definitions as
         they were publishes nothing: no revision.
@@ -494,25 +511,27 @@ class Store(ParameterSpace):
         new_errors: dict[str, ErrorInfo] = {}
         previous = self._snapshot
         snapshot = previous
-        if work.changed:
-            snapshot = evaluate_incremental(
-                previous,
-                self._params,
-                self._graph,
-                work.changed,
-                self._unit_system(),
-                tables=self._tables.keys(),
-            )
-            new_errors = self._check_strict(
-                previous, snapshot, self.strict if strict is None else strict
-            )
         if self._overlay is not None:
-            # The values of a session belong to no revision of the store.
             self._overlay.defined.update(work.defined)
             self._overlay.operations.extend(work.operations)
-            if snapshot is not previous:
-                snapshot.revision = None
+            self._overlay.pending.update(work.changed)
         else:
+            if work.changed:
+                if evaluated is not None:
+                    snapshot, touched = evaluated
+                else:
+                    snapshot = evaluate_incremental(
+                        previous,
+                        self._params,
+                        self._graph,
+                        work.changed,
+                        self._unit_system(),
+                        tables=self._tables.keys(),
+                    )
+                    touched = snapshot.touched
+                new_errors = self._check_strict(
+                    previous, snapshot, self.strict if strict is None else strict, touched
+                )
             revision_id = 1 if self._head is None else self._head + 1
             revision = Revision(
                 id=revision_id,
@@ -525,8 +544,8 @@ class Store(ParameterSpace):
                 operations=tuple(work.operations),
             )
             self.backend.append_revision(self._head, revision)
-            if snapshot is previous:
-                snapshot = previous.with_revision(revision_id)
+            if snapshot is previous or evaluated is not None:  # never relabel a shared one
+                snapshot = snapshot.with_revision(revision_id)
             snapshot.revision = revision_id
             self._head = revision_id
         self._snapshot = snapshot
@@ -551,6 +570,27 @@ class Store(ParameterSpace):
                 stacklevel=5,  # the caller of the public method (behind `_locked`)
             )
         return new_errors
+
+    def _settle(self) -> None:
+        """In a session's private store: evaluate the writes not evaluated yet, all at
+        once (ADR-0007). Its values belong to no revision of the store."""
+        with self._lock:
+            log = self._overlay
+            if log is None or not log.pending:
+                return
+            snapshot = evaluate_incremental(
+                self._snapshot,
+                self._params,
+                self._graph,
+                log.pending,
+                self._unit_system(),
+                tables=self._tables.keys(),
+            )
+            snapshot.revision = None
+            log.evaluated.update(snapshot.touched)
+            log.pending.clear()
+            self._snapshot = snapshot
+            self._published = dataclasses.replace(self._published, snapshot=snapshot)
 
     def _changes(self, work: _Work) -> tuple[Change, ...]:
         """The net difference between the published definitions and the working ones.
@@ -587,13 +627,16 @@ class Store(ParameterSpace):
         )
 
     @staticmethod
-    def _check_strict(before: Snapshot, after: Snapshot, strict: Strict) -> dict[str, ErrorInfo]:
-        """Reject the errors the ``strict`` policy forbids (ADR-0005); return the new ones
-        it accepts (errors of parameters that had none before)."""
+    def _check_strict(
+        before: Snapshot, after: Snapshot, strict: Strict, touched: Iterable[Ref]
+    ) -> dict[str, ErrorInfo]:
+        """Reject the errors the ``strict`` policy forbids (ADR-0005) among the ``touched``
+        parameters; return the new ones it accepts (errors of parameters that had none
+        before)."""
         old, new = before.by_ref(), after.by_ref()
         rejected: list[str] = []
         accepted: dict[str, ErrorInfo] = {}
-        for ref in sorted(after.touched):
+        for ref in sorted(touched):
             entry = new.get(ref)
             if entry is None or entry.error is None:
                 continue
@@ -1165,7 +1208,22 @@ class Store(ParameterSpace):
         """Apply a session's changes as one revision, rebased on the head, and close the
         session (ADR-0007). Locks: the session's first, then the store's."""
         fork, log = self._overlay_of(overlay)
-        with fork._lock, self._lock:
+        with fork._lock:
+            return self._commit_locked(fork, log, message, on_conflict, strict, author)
+
+    def _commit_locked(
+        self,
+        fork: Store,
+        log: _OverlayLog,
+        message: str,
+        on_conflict: OnConflict,
+        strict: Strict | None,
+        author: str | None,
+    ) -> CommitReport:
+        # Evaluate in the session, outside the store lock (REQ-CON-004): a commit over its
+        # own base publishes those values; a rebased one needs them for the report.
+        fork._settle()
+        with self._lock:
             if log.closed:
                 raise ModelError(_CLOSED)
             if self._work is not None:
@@ -1179,13 +1237,16 @@ class Store(ParameterSpace):
             work = _Work(operations=list(log.operations))
             try:
                 self._apply_overlay(work, fork, log, every, dropped)
-                new_errors = self._publish(work, message, strict=strict, author=author or "")
+                own = (fork._snapshot, log.evaluated) if head is log.base else None
+                new_errors = self._publish(
+                    work, message, strict=strict, author=author or "", evaluated=own
+                )
             except BaseException:
                 self._rollback(work)
                 raise
             after = self._published
             log.closed = True
-        # Outside the locks: published states never change, nor does a closed session.
+        # Outside the store lock: published states never change, nor does a closed session.
         rebased = head is not log.base
         return CommitReport(
             revision=after.head,
@@ -1450,6 +1511,12 @@ class _StoreSession(Session):
         state = "closed" if self._space is None else f"over r{self._store.head}"
         return f"<Session {state}>"
 
+    def _read(self) -> Store:
+        """The private store, with its values evaluated, to read them."""
+        fork = self._fork()
+        fork._settle()
+        return fork
+
     def _fork(self) -> Store:
         fork = self._space
         if fork is None or (fork._overlay is not None and fork._overlay.closed):
@@ -1507,6 +1574,7 @@ class _StoreSession(Session):
         log = fork._overlay
         assert log is not None
         with fork._lock:  # `defined` and the published state, of the same write
+            fork._settle()
             base, current = log.base, fork._published
             touched = sorted(log.defined)
         definitions = {}
@@ -1604,19 +1672,19 @@ class _StoreSession(Session):
     def snapshot(self) -> Snapshot:
         """Resolved values with the session's changes (its revision is ``None`` once the
         session has changed anything: those values belong to no revision)."""
-        return self._fork().snapshot()
+        return self._read().snapshot()
 
     def value(self, ref: str) -> Any:
         """Resolved value of ``ref``; raises the exception of its error if it is in error."""
-        return self._fork().value(ref)
+        return self._read().value(ref)
 
     def unit(self, ref: str) -> str:
         """Unit the value of ``ref`` is expressed in; see :meth:`Store.unit`."""
-        return self._fork().unit(ref)
+        return self._read().unit(ref)
 
     def quantity(self, ref: str) -> Any:
         """The value as an ``astropy.units.Quantity``; see :meth:`Store.quantity`."""
-        return self._fork().quantity(ref)
+        return self._read().quantity(ref)
 
 
 _CLOSED = "the session is closed: it was committed or discarded"

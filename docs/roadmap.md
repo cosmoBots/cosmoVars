@@ -67,7 +67,7 @@ Se hace en pasos pequeños (acordado el 2026-11-22):
 2. **Commit con el head movido** (hecho el 2026-11-22): conflictos a tres bandas de parámetros y tablas, rebase automático, `on_conflict`, `conflicts()`, `apply()`, `rebased` en el informe.
 3. **Resto del informe de commit** (hecho el 2026-11-22): `changed_values`, lo que el rebase cambió respecto a lo que veía la sesión.
 4. **Concurrencia** (hecho el 2026-11-22): sesiones usables desde varios hilos con cierre atómico en el commit; tests de hilos con commits que se cruzan (REQ-CON-001/003/004).
-5. Decidir si `transaction()` y las escrituras directas pasan a ser sesiones (ADR-0006).
+5. **Sesiones baratas** (hecho el 2026-11-22): `transaction()` y las escrituras directas siguen como están (ADR-0006); la sesión evalúa de forma perezosa y el commit sin rebase publica sus valores sin reevaluar.
 6. Import de hojas a tres bandas (REQ-IO-013) y `cosmovars import --on-conflict`.
 
 ## M4 — Versionado
