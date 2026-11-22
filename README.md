@@ -5,7 +5,7 @@ Manager of named parameters with a type, a unit and a mathematical expression, i
 ```python
 import cosmovars as cvars
 
-store = cvars.Store()  # or cvars.Store.open("projA.cvstore") (M2)
+store = cvars.Store()  # or cvars.Store.open("projA.cvstore")
 chassis = store.create_table("chassis")  # view: names relative to the table
 chassis.set("length", "1200[mm]", unit="mm")
 chassis.set("margin", "15[mm]", unit="mm")
