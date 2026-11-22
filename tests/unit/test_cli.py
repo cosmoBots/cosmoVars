@@ -94,7 +94,7 @@ def test_history_commands(store_path: Path) -> None:
     assert main(["variant", "list", str(store_path)]) == 0
 
 
-@pytest.mark.milestone("M3", any_failure=True)  # the CLI exits with 2, no exception
+@pytest.mark.milestone("M3", step=6)
 @pytest.mark.req("REQ-IO-013", "REQ-OVL-009")
 def test_import_sheet_with_conflict_policy(store_path: Path, tmp_path: Path) -> None:
     sheet = tmp_path / "t.ods"
@@ -262,3 +262,37 @@ def test_import_that_cannot_run_exits_2_and_writes_nothing(
     assert "warning: in.csv: unknown column(s) colour" in err
     assert Store.open(store_path).head == head
     assert main(["import", str(store_path), str(tmp_path / "missing.csv")]) == 2
+
+
+@pytest.mark.milestone("M3", step=6)
+@pytest.mark.req("REQ-IO-013", "REQ-OVL-009")
+def test_import_conflicts_exit_3_and_write_nothing(
+    store_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from cosmovars.io import ods_io
+    from cosmovars.io.sheets import Workbook
+
+    sheet = tmp_path / "t.ods"
+    assert main(["export", str(store_path), str(sheet)]) == 0
+    book = ods_io.read_workbook(sheet)
+    header, *rows = book.sheets["t"]
+    col = list(header).index("expression")
+    rows = [[*row[:col], "3[m]", *row[col + 1 :]] for row in rows]
+    ods_io.write_workbook(Workbook({**book.sheets, "t": [header, *rows]}, book.hidden), sheet)
+    Store.open(store_path).set("t.a", "4[m]")
+    capsys.readouterr()
+    assert main(["import", str(store_path), str(sheet)]) == 3
+    assert "t.a" in capsys.readouterr().err
+    assert Store.open(store_path).parameter("t.a").expression == "4[m]"
+    assert main(["import", str(store_path), str(sheet), "--on-conflict", "ours"]) == 0
+    assert Store.open(store_path).parameter("t.a").expression == "3[m]"
+
+
+@pytest.mark.milestone("M3", step=6)
+def test_on_conflict_is_ignored_with_a_warning_for_other_files(
+    store_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    csv = tmp_path / "t.csv"
+    csv.write_text("table,name,expression\nt,b,5\n", encoding="utf-8")
+    assert main(["import", str(store_path), str(csv), "--on-conflict", "ours"]) == 0
+    assert "--on-conflict ignored" in capsys.readouterr().err

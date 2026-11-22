@@ -1,7 +1,8 @@
 """Command line interface: ``cosmovars <command>`` (REQ-CON-*, ADR-0007).
 
 Exit codes: 0 when everything resolves, 1 when some parameter is in error, 2 when the
-command cannot run (bad arguments, a path that is not a store, an unknown reference).
+command cannot run (bad arguments, a path that is not a store, an unknown reference), 3
+when an import finds conflicts and ``--on-conflict`` is ``fail``.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from pathlib import Path
 from cosmovars._features import require
 from cosmovars._planned import planned
 from cosmovars._version import __version__
-from cosmovars.errors import CosmovarsError, FeatureNotInstalledError
+from cosmovars.errors import ConflictError, CosmovarsError, FeatureNotInstalledError
 from cosmovars.io import FORMATS
 from cosmovars.io import export as export_file
 from cosmovars.io import import_ as import_file
@@ -41,7 +42,7 @@ COMMANDS: dict[str, tuple[str, str]] = {
     "serve": ("M2", "serve the stores of a directory over HTTP (extra 'service')"),
 }
 
-OK, IN_ERROR, CANNOT_RUN = 0, 1, 2
+OK, IN_ERROR, CANNOT_RUN, CONFLICTS = 0, 1, 2, 3
 
 
 class _CannotRunError(Exception):
@@ -117,6 +118,12 @@ def _add_import_arguments(cmd: argparse.ArgumentParser) -> None:
     cmd.add_argument("file", help="file to read; its suffix picks the format")
     cmd.add_argument("--format", choices=list(FORMATS), help="format (default: by suffix)")
     cmd.add_argument("-m", "--message", default="", help="message of the revision")
+    cmd.add_argument(
+        "--on-conflict",
+        choices=["fail", "ours", "theirs"],
+        help="for a sheet exported from this store: what wins where the store and the "
+        "sheet changed the same parameter, 'ours' being the sheet (default: fail)",
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -212,14 +219,32 @@ def _export(ns: argparse.Namespace) -> int:
 def _import(ns: argparse.Namespace) -> int:
     """Apply a file as one revision; exit 1 if any value of the store ends in error.
 
-    Creates the tables the file names and keeps the parameters it does not mention.
+    Creates the tables the file names and keeps the parameters it does not mention. A
+    sheet exported from this store is imported three-way (ADR-0009): conflicts exit with
+    3 under ``--on-conflict fail``, listed on stderr, and nothing is written.
     """
     store = _open(ns.store)
     with _warnings_to_stderr():
         try:
-            import_file(store, ns.file, format=ns.format, message=ns.message)
+            report = import_file(
+                store,
+                ns.file,
+                format=ns.format,
+                message=ns.message,
+                on_conflict=ns.on_conflict or "fail",
+            )
+        except ConflictError as exc:
+            print("conflicts (changed in the store and in the file):", file=sys.stderr)
+            for ref in exc.conflicts:
+                print(f"  {ref}", file=sys.stderr)
+            return CONFLICTS
         except (CosmovarsError, OSError) as exc:
             raise _CannotRunError(str(exc)) from None
+    if ns.on_conflict is not None and report is None:
+        print(
+            "warning: --on-conflict ignored: the file was not imported three-way",
+            file=sys.stderr,
+        )
     entries = _entries(store)
     print(f"{len(entries)} parameters in {len(store.tables())} tables after the import")
     return IN_ERROR if any(e.error is not None for _, e in entries) else OK

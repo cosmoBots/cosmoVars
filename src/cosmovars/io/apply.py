@@ -16,6 +16,7 @@ from cosmovars.errors import CosmovarsError, ModelError, UnknownFieldWarning
 from cosmovars.model import Parameter, ParamType, tolerance_pair
 
 if TYPE_CHECKING:
+    from cosmovars.overlay import ParameterSpace
     from cosmovars.store import Store
 
 
@@ -50,34 +51,44 @@ def apply_definitions(
     parameter is not an error. Raises :class:`~cosmovars.errors.ModelError` with the
     location of the first bad row.
     """
+    with store.transaction(message):
+        write_definitions(store, definitions, tables)
+
+
+def write_definitions(
+    space: ParameterSpace,
+    definitions: Sequence[Definition],
+    tables: Mapping[str, str | None] | None = None,
+) -> None:
+    """Write ``definitions`` into a store or a session, as :func:`apply_definitions`
+    describes; grouping the writes is up to the caller."""
     seen: set[tuple[str, str]] = set()
     for row in definitions:
         if (row.table, row.name) in seen:
             raise ModelError(f"{row.where}: duplicate parameter {row.table}.{row.name}")
         seen.add((row.table, row.name))
-    with store.transaction(message):
-        known = set(store.tables())
-        for table, description in (tables or {}).items():
-            try:
-                if table not in known:
-                    store.create_table(table, description=description or "")
-                    known.add(table)
-                elif description is not None and store.table_description(table) != description:
-                    store.set_table_description(table, description)
-            except CosmovarsError as exc:
-                raise ModelError(f"table {table!r}: {exc}") from exc
-        for row in definitions:
-            ref = f"{row.table}.{row.name}"
-            try:
-                if row.table not in known:
-                    store.create_table(row.table)
-                    known.add(row.table)
-                existing = _parameter(store, ref)
-                if existing is not None and _unchanged(existing, row):
-                    continue
-                store.set(ref, row.expression, **row.fields)
-            except CosmovarsError as exc:
-                raise ModelError(f"{row.where}: {ref}: {exc}") from exc
+    known = set(space.tables())
+    for table, description in (tables or {}).items():
+        try:
+            if table not in known:
+                space.create_table(table, description=description or "")
+                known.add(table)
+            elif description is not None and space.table_description(table) != description:
+                space.set_table_description(table, description)
+        except CosmovarsError as exc:
+            raise ModelError(f"table {table!r}: {exc}") from exc
+    for row in definitions:
+        ref = f"{row.table}.{row.name}"
+        try:
+            if row.table not in known:
+                space.create_table(row.table)
+                known.add(row.table)
+            existing = _parameter(space, ref)
+            if existing is not None and _unchanged(existing, row):
+                continue
+            space.set(ref, row.expression, **row.fields)
+        except CosmovarsError as exc:
+            raise ModelError(f"{row.where}: {ref}: {exc}") from exc
 
 
 def check_columns(
@@ -145,9 +156,9 @@ def row_definition(
     return Definition(table, cell("name"), cell("expression"), fields, where)
 
 
-def _parameter(store: Store, ref: str) -> Parameter | None:
+def _parameter(space: ParameterSpace, ref: str) -> Parameter | None:
     try:
-        return store.parameter(ref)
+        return space.parameter(ref)
     except ModelError:
         return None
 

@@ -105,6 +105,12 @@ Alternativas descartadas:
 - Mantenemos un lector/escritor ODS propio (acotado al layout de cosmovars) y su batería de fixtures de LibreOffice.
 
 ## Historial de acuerdos
+- 2026-11-22 (M3, paso 6): import de hojas a tres bandas.
+  - Se comparan las **celdas editables como texto**, tal como las muestra la hoja (`RowChange` guarda celdas, no `Parameter`): una fila sin tocar es idéntica a su base. Una fila que escribe `150` donde el store ya tiene `150[mm]` cuenta como distinta.
+  - **Una fila de la base que falta en la hoja borra el parámetro**, con la misma regla de conflictos (`theirs` lo conserva si el store lo cambió). **Una hoja de tabla que falta deja la tabla intacta** con `MissingSheetWarning`. Una hoja nueva crea su tabla.
+  - **Store vacío o `force=True`**: la hoja va contra el head ignorando el manifiesto, como una hoja sin él.
+  - Se ejecuta como **sesión**: `three_way()` da los cambios, la política se aplica a la hoja (`fail` lanza `ConflictError`) y las filas que quedan se escriben en una sesión sobre el head, con commit con el mismo `on_conflict` (cubre escrituras concurrentes). `apply_workbook` devuelve su `CommitReport`; los imports contra el head siguen con `transaction()` y devuelven `None`.
+  - CLI: `cosmovars import … --on-conflict fail|ours|theirs` (`fail` por defecto); con conflictos, la lista a stderr y **código de salida 3**. `--on-conflict` en un fichero que no es una hoja con manifiesto se ignora con un aviso. Sin `--force` por ahora.
 - 2026-11-02: SQLite por defecto en servicio; PostgreSQL como extra futuro; BD como registro persistente con contrato compare-and-swap.
 - 2026-11-02: `jsonfile` con un fichero por tabla en un directorio por store.
 - 2026-11-02: Excel sin fórmulas nativas, nunca; solo valores + expresión como texto.

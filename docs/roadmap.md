@@ -68,7 +68,7 @@ Se hace en pasos pequeños (acordado el 2026-11-22):
 3. **Resto del informe de commit** (hecho el 2026-11-22): `changed_values`, lo que el rebase cambió respecto a lo que veía la sesión.
 4. **Concurrencia** (hecho el 2026-11-22): sesiones usables desde varios hilos con cierre atómico en el commit; tests de hilos con commits que se cruzan (REQ-CON-001/003/004).
 5. **Sesiones baratas** (hecho el 2026-11-22): `transaction()` y las escrituras directas siguen como están (ADR-0006); la sesión evalúa de forma perezosa y el commit sin rebase publica sus valores sin reevaluar.
-6. Import de hojas a tres bandas (REQ-IO-013) y `cosmovars import --on-conflict`.
+6. **Import de hojas a tres bandas** (hecho el 2026-11-22): REQ-IO-013 como sesión, filas borradas, `cosmovars import --on-conflict` con salida 3 (ADR-0009).
 
 ## M4 — Versionado
 - Revisiones con changesets, historial, lectura en revisión, tags.
