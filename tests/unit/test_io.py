@@ -76,6 +76,7 @@ def test_csv_values_include_tolerances_bounds_and_warnings(sample: Store, tmp_pa
     assert "out_of_bounds" in rows["alto"]["notices"]
 
 
+@pytest.mark.milestone("M2", step=3)
 @pytest.mark.req("REQ-IO-005")
 def test_xlsx_has_values_and_expressions_but_no_formulas(sample: Store, tmp_path: Path) -> None:
     openpyxl = pytest.importorskip("openpyxl")
@@ -89,6 +90,7 @@ def test_xlsx_has_values_and_expressions_but_no_formulas(sample: Store, tmp_path
     assert 240 in values  # evaluated value
 
 
+@pytest.mark.milestone("M2", step=3)
 @pytest.mark.req("REQ-IO-005")
 def test_xlsx_import_reads_expressions(sample: Store, tmp_path: Path) -> None:
     pytest.importorskip("openpyxl")

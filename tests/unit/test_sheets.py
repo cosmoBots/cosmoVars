@@ -125,6 +125,7 @@ def test_libreoffice_quirks_and_formula_cells() -> None:
         cvio.import_(Store(), FIXTURES / "libreoffice-edited.ods")
 
 
+@pytest.mark.milestone("M2", step=3)
 @pytest.mark.req("REQ-IO-005", "REQ-IO-011")
 def test_xlsx_and_ods_share_the_layout(sample: Store, tmp_path: Path) -> None:
     xlsx_io = xlsx()
@@ -137,9 +138,8 @@ def test_xlsx_and_ods_share_the_layout(sample: Store, tmp_path: Path) -> None:
 
 
 @pytest.mark.req("REQ-IO-012")
-@pytest.mark.parametrize(
-    "suffix", [pytest.param(".ods", marks=pytest.mark.milestone("M2", step=3)), ".xlsx"]
-)
+@pytest.mark.milestone("M2", step=3)
+@pytest.mark.parametrize("suffix", [".ods", ".xlsx"])
 def test_manifest_and_base_sheet(sample: Store, tmp_path: Path, suffix: str) -> None:
     reader = ods_io if suffix == ".ods" else xlsx()
     path = tmp_path / f"geom{suffix}"
