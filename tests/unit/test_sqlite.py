@@ -134,6 +134,16 @@ def test_no_file_stays_open(path: Path) -> None:
     assert Store.open(moved).tables() == ["a"]
 
 
+@pytest.mark.parametrize("folder", ["with space", "50%", "a#b", "ñandú"])
+def test_any_folder_name_works(tmp_path: Path, folder: str) -> None:
+    """The ``file:`` URI escapes what SQLite would read as a query or an escape."""
+    path = tmp_path / folder / "p.sqlite3"
+    path.parent.mkdir()
+    Store.open(path).create_table("a")
+    assert sorted(p.name for p in path.parent.iterdir()) == ["p.sqlite3"]
+    assert Store.open(path).tables() == ["a"]
+
+
 def test_opening_creates_only_a_new_file(tmp_path: Path) -> None:
     with pytest.raises(ModelError, match="parent does not exist"):
         Store.open(tmp_path / "missing" / "p.sqlite3")

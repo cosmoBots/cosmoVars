@@ -17,12 +17,11 @@ WAL mode. Compare-and-swap (ADR-0009): ``BEGIN IMMEDIATE`` → read head → com
 insert → update head → ``COMMIT``; anything that fails rolls the whole revision back.
 
 Keep the file on a local volume, never on NFS/SMB: SQLite's locks are not reliable there.
-``sqlite3`` is imported when a store is opened, not with ``cosmovars``.
+``sqlite3`` and ``json`` are imported when a store is used, not with ``cosmovars``.
 """
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -239,7 +238,7 @@ class SQLiteBackend:
         """A connection in autocommit mode (transactions are explicit), always closed."""
         import sqlite3
 
-        uri = f"{self.path.resolve().as_uri()}?mode={'rwc' if create else 'rw'}"
+        uri = f"{_file_uri(self.path)}?mode={'rwc' if create else 'rw'}"
         try:
             db = sqlite3.connect(uri, uri=True, timeout=BUSY_TIMEOUT, isolation_level=None)
         except sqlite3.Error as exc:
@@ -327,10 +326,25 @@ def _write_meta(
 
 def _dumps(data: Any) -> str:
     """Compact JSON with sorted keys: the same text for the same value."""
+    import json  # only when writing, not with ``import cosmovars``
+
     try:
         return json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     except TypeError as exc:
         raise ModelError(f"cannot store as JSON: {exc}") from None
+
+
+def _file_uri(path: Path) -> str:
+    """The ``file:`` URI of ``path`` for :func:`sqlite3.connect`.
+
+    Not :meth:`Path.as_uri`: since Python 3.14 it imports ``urllib.request`` (http,
+    email, ssl…), some 50 modules to open a file. SQLite decodes ``%HH`` and ends the
+    path at ``?`` or ``#``, so only those three characters need escaping.
+    """
+    text = path.resolve().as_posix()
+    for char, escaped in (("%", "%25"), ("?", "%3F"), ("#", "%23")):
+        text = text.replace(char, escaped)
+    return f"file:{text}" if text.startswith("/") else f"file:/{text}"  # Windows: C:/…
 
 
 def _key(namespace: str, name: str) -> TableKey:

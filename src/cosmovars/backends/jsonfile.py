@@ -22,8 +22,6 @@ Any other layout of the same content reads the same: hand edits only need valid 
 
 from __future__ import annotations
 
-import hashlib
-import json
 import os
 import warnings
 from collections.abc import Mapping, Sequence
@@ -144,6 +142,8 @@ class JsonFileBackend:
 
     def _files_fingerprint(self) -> str:
         """Hash of every stored file (name and bytes), to notice edits made by others."""
+        import hashlib  # lazily, like json: not with ``import cosmovars``
+
         digest = hashlib.sha256()
         files = [self.path / HEADER_FILE]
         tables_dir = self.path / TABLES_DIR
@@ -471,6 +471,8 @@ def _read_json(file: Path, root: Path) -> Any:
 
 def loads(text: str, where: str) -> Any:
     """Parse JSON text, rejecting duplicate keys; :class:`ModelError` names ``where``."""
+    import json  # when a store is used, not with ``import cosmovars``
+
     try:
         return json.loads(text, object_pairs_hook=_no_duplicates)
     except json.JSONDecodeError as exc:
@@ -495,6 +497,8 @@ def _no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 def dumps(data: Any) -> str:
     """Canonical form: sorted keys, two-space indentation, final newline."""
+    import json
+
     try:
         return json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
     except TypeError as exc:
