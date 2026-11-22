@@ -132,6 +132,9 @@ class _OverlayLog:
     #: Conflicts resolved as "ours": (entity, ref) -> the head's version seen then. If the
     #: head changes that version again, the conflict is back.
     resolved: dict[tuple[Entity, str], Any] = field(default_factory=dict)
+    #: Set under the private store's lock when the session commits or is discarded: a
+    #: write arriving later raises instead of being lost.
+    closed: bool = False
 
 
 def _locked[**P, R](
@@ -457,6 +460,8 @@ class Store(ParameterSpace):
     def _write(self, action: Callable[[_Work], None]) -> None:
         """Run ``action`` as an implicit commit, or inside the open transaction."""
         with self._lock:
+            if self._overlay is not None and self._overlay.closed:
+                raise ModelError(_CLOSED)
             if self._work is not None:
                 action(self._work)
                 return
@@ -1117,7 +1122,9 @@ class Store(ParameterSpace):
         """Open an isolated session over the current head (ADR-0007).
 
         The session edits a private copy of the definitions and the graph, evaluated
-        without the store lock; its changes reach the store only when it commits.
+        without the store lock; its changes reach the store only when it commits. The copy
+        is taken from the working state, so this waits for a :meth:`transaction` open in
+        another thread to end. A session may be used from several threads.
         """
         return _StoreSession(self, self._fork())
 
@@ -1155,9 +1162,12 @@ class Store(ParameterSpace):
         strict: Strict | None,
         author: str | None,
     ) -> CommitReport:
-        """Apply a session's changes as one revision, rebased on the head (ADR-0007)."""
+        """Apply a session's changes as one revision, rebased on the head, and close the
+        session (ADR-0007). Locks: the session's first, then the store's."""
         fork, log = self._overlay_of(overlay)
-        with self._lock:
+        with fork._lock, self._lock:
+            if log.closed:
+                raise ModelError(_CLOSED)
             if self._work is not None:
                 raise ModelError("cannot commit a session inside a transaction")
             head = self._published
@@ -1174,7 +1184,8 @@ class Store(ParameterSpace):
                 self._rollback(work)
                 raise
             after = self._published
-        # Outside the lock: published states never change.
+            log.closed = True
+        # Outside the locks: published states never change, nor does a closed session.
         rebased = head is not log.base
         return CommitReport(
             revision=after.head,
@@ -1227,6 +1238,14 @@ class Store(ParameterSpace):
     ) -> None:
         """Resolve conflicts of a session one by one (``Session.apply``)."""
         fork, log = self._overlay_of(overlay)
+        with fork._lock:
+            self._resolve_locked(fork, log, resolution)
+
+    def _resolve_locked(
+        self, fork: Store, log: _OverlayLog, resolution: Mapping[str, Literal["ours", "theirs"]]
+    ) -> None:
+        if log.closed:
+            raise ModelError(_CLOSED)
         head = self._published
         by_ref: dict[str, Conflict] = {}
         for conflict in self._conflicts(fork, log, head):
@@ -1432,9 +1451,10 @@ class _StoreSession(Session):
         return f"<Session {state}>"
 
     def _fork(self) -> Store:
-        if self._space is None:
-            raise ModelError("the session is closed: it was committed or discarded")
-        return self._space
+        fork = self._space
+        if fork is None or (fork._overlay is not None and fork._overlay.closed):
+            raise ModelError(_CLOSED)
+        return fork
 
     # --- lifecycle -----------------------------------------------------------------------
     def commit(
@@ -1458,7 +1478,10 @@ class _StoreSession(Session):
 
     def discard(self) -> None:
         """Drop the changes and close the session. Idempotent."""
-        self._space = None
+        fork, self._space = self._space, None
+        if fork is not None and fork._overlay is not None:
+            with fork._lock:
+                fork._overlay.closed = True
 
     def conflicts(self) -> list[Conflict]:
         """Conflicts a commit would hit against the current head now, leaving out those
@@ -1466,8 +1489,9 @@ class _StoreSession(Session):
         fork = self._fork()
         log = fork._overlay
         assert log is not None
-        every = self._store._conflicts(fork, log, self._store._published)
-        return [c for c in every if not _settled(log, c)]
+        with fork._lock:
+            every = self._store._conflicts(fork, log, self._store._published)
+            return [c for c in every if not _settled(log, c)]
 
     def apply(self, resolution: Mapping[str, Literal["ours", "theirs"]]) -> None:
         """Resolve conflicts one by one, by their ``ref``: ``"theirs"`` adopts the head's
@@ -1482,9 +1506,11 @@ class _StoreSession(Session):
         fork = self._fork()
         log = fork._overlay
         assert log is not None
-        base, current = log.base, fork._published
+        with fork._lock:  # `defined` and the published state, of the same write
+            base, current = log.base, fork._published
+            touched = sorted(log.defined)
         definitions = {}
-        for ref in sorted(log.defined):
+        for ref in touched:
             pair = (base.params.get(ref), current.params.get(ref))
             if pair[0] != pair[1]:
                 definitions[str(ref)] = pair
@@ -1591,6 +1617,9 @@ class _StoreSession(Session):
     def quantity(self, ref: str) -> Any:
         """The value as an ``astropy.units.Quantity``; see :meth:`Store.quantity`."""
         return self._fork().quantity(ref)
+
+
+_CLOSED = "the session is closed: it was committed or discarded"
 
 
 def _settled(log: _OverlayLog, conflict: Conflict) -> bool:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 
 import pytest
 
@@ -125,3 +125,130 @@ def test_concurrent_commits_succeed_or_conflict(store: Store) -> None:
         results = list(pool.map(bump, range(1, 33)))
     assert any(results)
     assert store.value("t.n") in range(1, 33)
+
+
+# --- sessions (M3 step 4) ----------------------------------------------------------------
+step4 = pytest.mark.milestone("M3", step=4)
+
+
+@step4
+@pytest.mark.req("REQ-CON-004")
+def test_session_writes_do_not_take_the_store_lock(store: Store) -> None:
+    store.set("t.a", "1")
+    store.set("t.b", "a * 2")
+    session = store.session()
+    with store._lock, ThreadPoolExecutor(1) as pool:
+        pool.submit(lambda: session.set("t.a", "2")).result(TIMEOUT)
+    assert session.value("t.b") == 4
+
+
+@step4
+@pytest.mark.req("REQ-CON-001")
+def test_readers_never_see_half_a_session_commit(store: Store) -> None:
+    store.set("t.x", "0")
+    store.set("t.y", "0")
+    stop = threading.Event()
+    torn: list[tuple[object, object]] = []
+
+    def reader() -> None:
+        while not stop.is_set():
+            snap = store.snapshot()
+            x, y = snap["t.x"].value, snap["t.y"].value
+            if x != y:
+                torn.append((x, y))
+
+    readers = [threading.Thread(target=reader) for _ in range(4)]
+    for r in readers:
+        r.start()
+    for i in range(1, 100):
+        with store.session() as s:
+            s.set("t.x", str(i))
+            s.set("t.y", str(i))
+            s.commit()
+    stop.set()
+    for r in readers:
+        r.join(TIMEOUT)
+    assert torn == []
+
+
+@step4
+@pytest.mark.req("REQ-CON-003")
+def test_parallel_commits_of_different_parameters_all_land(store: Store) -> None:
+    def write(i: int) -> None:
+        with store.session() as s:
+            s.set(f"t.p{i}", str(i))
+            s.commit()
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(write, range(32)))
+    assert [store.value(f"t.p{i}") for i in range(32)] == list(range(32))
+
+
+@step4
+@pytest.mark.req("REQ-CON-003")
+def test_parallel_commits_with_ours_keep_the_last_one(store: Store) -> None:
+    store.set("t.n", "0")
+
+    def write(i: int) -> tuple[int, int]:
+        with store.session() as s:
+            s.set("t.n", str(i))
+            report = s.commit(on_conflict="ours")
+        assert report.revision is not None
+        return report.revision, i
+
+    with ThreadPoolExecutor(8) as pool:
+        commits = list(pool.map(write, range(1, 33)))
+    assert len({revision for revision, _ in commits}) == 32  # every one published
+    assert store.value("t.n") == max(commits)[1]
+
+
+@step4
+@pytest.mark.req("REQ-CON-001")
+def test_a_session_written_while_another_thread_commits_it_loses_nothing(
+    store: Store,
+) -> None:
+    session = store.session()
+    started = threading.Event()
+    written: dict[str, int] = {}
+
+    def writer() -> None:
+        for i in range(10_000):
+            ref = f"t.w{i % 20}"
+            try:
+                session.set(ref, str(i))
+            except ModelError:  # closed by the commit
+                return
+            written[ref] = i
+            started.set()
+
+    thread = threading.Thread(target=writer)
+    thread.start()
+    assert started.wait(TIMEOUT)
+    session.commit()
+    thread.join(TIMEOUT)
+    # Every write either happened before the commit, and is in it, or was refused.
+    assert {ref: store.value(ref) for ref in written} == written
+    assert sorted(store.find()) == sorted(written)
+
+
+@step4
+def test_opening_a_session_waits_for_a_transaction_of_another_thread(store: Store) -> None:
+    store.set("t.a", "1")
+    inside, release = threading.Event(), threading.Event()
+
+    def transaction() -> None:
+        with store.transaction():
+            store.set("t.a", "5")
+            inside.set()
+            release.wait(TIMEOUT)
+
+    thread = threading.Thread(target=transaction)
+    thread.start()
+    assert inside.wait(TIMEOUT)
+    with ThreadPoolExecutor(1) as pool:
+        opening = pool.submit(store.session)
+        assert not wait([opening], timeout=0.2).done  # still waiting for the lock
+        release.set()
+        session = opening.result(TIMEOUT)
+    thread.join(TIMEOUT)
+    assert session.value("t.a") == 5
