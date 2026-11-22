@@ -19,6 +19,6 @@ def export(
     planned("M2", "json export")
 
 
-def import_(store: Store, path: Path) -> None:
+def import_(store: Store, path: Path, *, message: str = "") -> None:
     """Read definitions from ``path`` into ``store``."""
     planned("M2", "json import")

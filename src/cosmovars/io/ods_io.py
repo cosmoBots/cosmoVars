@@ -39,7 +39,12 @@ def export(
 
 
 def import_(
-    store: Store, path: Path, *, on_conflict: OnConflict = "fail", force: bool = False
+    store: Store,
+    path: Path,
+    *,
+    message: str = "",
+    on_conflict: OnConflict = "fail",
+    force: bool = False,
 ) -> CommitReport | None:
     """Read ``path`` into ``store`` (three-way session if it has a manifest)."""
     planned("M2", "ods import")

@@ -195,3 +195,42 @@ def test_export_that_cannot_run_exits_2(
     assert "no format registered for '.txt'" in capsys.readouterr().err
     assert main(["export", str(store_path), str(tmp_path / "x.csv"), "--table", "nope"]) == 2
     assert "no table 'nope'" in capsys.readouterr().err
+
+
+@pytest.mark.milestone("M2", step=3)
+@pytest.mark.req("REQ-IO-003")
+def test_import_csv_is_one_revision(
+    store_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    head = Store.open(store_path).head
+    assert head is not None
+    csv_file = tmp_path / "in.csv"
+    csv_file.write_text("table,name,expression\nt,b,a * 2\nu,c,1\n", encoding="utf-8")
+    assert main(["import", str(store_path), str(csv_file), "-m", "from csv"]) == 0
+    assert capsys.readouterr().out.strip() == "3 parameters in 2 tables after the import"
+    reopened = Store.open(store_path)
+    assert reopened.head == head + 1
+    assert reopened.value("t.b") == pytest.approx(4000)
+
+
+@pytest.mark.milestone("M2", step=3)
+def test_import_with_a_value_in_error_exits_1(store_path: Path, tmp_path: Path) -> None:
+    csv_file = tmp_path / "in.csv"
+    csv_file.write_text("table,name,expression\nt,b,missing * 2\n", encoding="utf-8")
+    assert main(["import", str(store_path), str(csv_file)]) == 1
+    assert Store.open(store_path).parameter("t.b").expression == "missing * 2"
+
+
+@pytest.mark.milestone("M2", step=3)
+def test_import_that_cannot_run_exits_2_and_writes_nothing(
+    store_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    head = Store.open(store_path).head
+    csv_file = tmp_path / "in.csv"
+    csv_file.write_text("table,name,expression,colour\nt,b,1,red\nt,c,1 +\n", encoding="utf-8")
+    assert main(["import", str(store_path), str(csv_file)]) == 2
+    err = capsys.readouterr().err
+    assert "in.csv, line 3: t.c" in err
+    assert "warning: in.csv: unknown column(s) colour" in err
+    assert Store.open(store_path).head == head
+    assert main(["import", str(store_path), str(tmp_path / "missing.csv")]) == 2

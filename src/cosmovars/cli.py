@@ -10,7 +10,8 @@ import argparse
 import json
 import sys
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 
 from cosmovars._features import require
@@ -19,6 +20,7 @@ from cosmovars._version import __version__
 from cosmovars.errors import CosmovarsError, FeatureNotInstalledError
 from cosmovars.io import FORMATS
 from cosmovars.io import export as export_file
+from cosmovars.io import import_ as import_file
 from cosmovars.model import ParamType, Ref, ResolvedValue
 from cosmovars.service.app import create_app
 from cosmovars.store import Store
@@ -64,6 +66,8 @@ def build_parser() -> argparse.ArgumentParser:
                 _add_set_arguments(cmd)
             elif name == "export":
                 _add_export_arguments(cmd)
+            elif name == "import":
+                _add_import_arguments(cmd)
         else:
             cmd.add_argument("args", nargs=argparse.REMAINDER)
     return parser
@@ -95,6 +99,12 @@ def _add_export_arguments(cmd: argparse.ArgumentParser) -> None:
         metavar="TABLE",
         help="qualified table to export; repeatable (default: all)",
     )
+
+
+def _add_import_arguments(cmd: argparse.ArgumentParser) -> None:
+    cmd.add_argument("file", help="file to read; its suffix picks the format")
+    cmd.add_argument("--format", choices=list(FORMATS), help="format (default: by suffix)")
+    cmd.add_argument("-m", "--message", default="", help="message of the revision")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -177,6 +187,22 @@ def _export(ns: argparse.Namespace) -> int:
     return IN_ERROR if any(e.error is not None for e in exported) else OK
 
 
+def _import(ns: argparse.Namespace) -> int:
+    """Apply a file as one revision; exit 1 if any value of the store ends in error.
+
+    Creates the tables the file names and keeps the parameters it does not mention.
+    """
+    store = _open(ns.store)
+    with _warnings_to_stderr():
+        try:
+            import_file(store, ns.file, format=ns.format, message=ns.message)
+        except (CosmovarsError, OSError) as exc:
+            raise _CannotRunError(str(exc)) from None
+    entries = _entries(store)
+    print(f"{len(entries)} parameters in {len(store.tables())} tables after the import")
+    return IN_ERROR if any(e.error is not None for _, e in entries) else OK
+
+
 def _serve(ns: argparse.Namespace) -> int:
     """Run the service on every store of a directory until interrupted (ADR-0011).
 
@@ -203,6 +229,7 @@ _HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "eval": _eval,
     "set": _set,
     "export": _export,
+    "import": _import,
     "serve": _serve,
 }
 
@@ -213,15 +240,23 @@ def _open(path_text: str) -> Store:
     path = Path(path_text)
     if not path.is_dir():
         raise _CannotRunError(f"{path} is not a store directory")
+    with _warnings_to_stderr():
+        try:
+            return Store.open(path)
+        except CosmovarsError as exc:
+            raise _CannotRunError(f"{path}: {exc}") from None
+
+
+@contextmanager
+def _warnings_to_stderr() -> Iterator[None]:
+    """Print the warnings raised inside the block, also when it fails."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         try:
-            store = Store.open(path)
-        except CosmovarsError as exc:
-            raise _CannotRunError(f"{path}: {exc}") from None
-    for warning in caught:
-        print(f"cosmovars: warning: {warning.message}", file=sys.stderr)
-    return store
+            yield
+        finally:
+            for warning in caught:
+                print(f"cosmovars: warning: {warning.message}", file=sys.stderr)
 
 
 def _entries(store: Store) -> list[tuple[str, ResolvedValue]]:

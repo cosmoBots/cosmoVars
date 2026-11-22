@@ -123,3 +123,9 @@ Alternativas descartadas:
   - Un fichero lleva cualquier número de tablas: la primera columna, `table`, tiene el nombre cualificado (`ns.tabla`) y `name` el nombre relativo. Se eligió frente a una tabla por fichero (exportar todo exigiría varias llamadas) y frente a `name` cualificado (mezcla nombre y tabla).
   - Columnas de `definitions`: `table` más las de las hojas. Columnas de `values`: `table`, `name`, `value`, `unit`, `status`, `tol_upper`, `tol_lower`, `uncertainty`, `min`, `max`, `notices` (códigos separados por `; `) y `error` (`código: mensaje`); un valor en error deja `value` vacío, como el servicio.
   - Celdas: `true`/`false`, floats enteros sin `.0` y los demás con todas sus cifras; `tags` ordenados y separados por `, `; los campos de ADR-0017 resueltos en la unidad del valor.
+- 2026-11-22: import sin manifiesto (CSV y JSON; M2, paso 3):
+  - Se aplica contra el head en una sola revisión (`-m` en la CLI), o no se aplica nada: la primera fila mal formada da `ModelError` con el fichero y la línea. Las unidades desconocidas y la sintaxis inválida se rechazan, como en `set()`.
+  - Crea las tablas que falten y conserva los parámetros que el fichero no menciona; sincronizar (borrar) queda para el import de hojas con manifiesto (M3), que sabe qué se exportó.
+  - Una columna ausente conserva el valor del campo y una celda vacía lo borra (`type` no se borra: vacío lo conserva). Una fila igual a la definición actual se salta, así que reimportar un export sin cambios no choca con un parámetro bloqueado ni crea revisión.
+  - Un CSV en modo `values` se rechaza. Las columnas desconocidas dan `UnknownFieldWarning`; `value`, `status` y `notices` se ignoran en silencio. `tol_upper` y `tol_lower` van juntas.
+  - La CLI `import` sale con 1 si algún valor del store queda en error tras importar, y con 2 si no puede ejecutarse (nada escrito).

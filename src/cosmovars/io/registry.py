@@ -78,10 +78,11 @@ def import_(
     path: str | Path,
     *,
     format: str | None = None,
+    message: str = "",
     on_conflict: OnConflict = "fail",
     force: bool = False,
 ) -> Any:
-    """Import definitions from ``path`` into ``store``.
+    """Import definitions from ``path`` into ``store``; ``message`` names the revision.
 
     For round-trip spreadsheets (ODS/XLSX) the import is a session committed with
     ``on_conflict``; ``force`` accepts a sheet exported from another store. Returns the
@@ -92,5 +93,5 @@ def import_(
         raise FormatNotSupportedError(f"format {fmt.name!r} is export-only")
     reader: Callable[..., Any] = import_module(fmt.module).import_
     if fmt.round_trip:
-        return reader(store, Path(path), on_conflict=on_conflict, force=force)
-    return reader(store, Path(path))
+        return reader(store, Path(path), message=message, on_conflict=on_conflict, force=force)
+    return reader(store, Path(path), message=message)
