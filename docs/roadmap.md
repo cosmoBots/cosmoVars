@@ -62,6 +62,14 @@ Se hace en tres pasos (acordado el 2026-11-21): primero lo mínimo para guardar 
 - Import de hojas ODS/XLSX como sesión con conflictos a tres bandas (`cosmovars import proyA.cvstore x.ods --on-conflict ours`).
 - Garantías de thread-safety y tests de concurrencia.
 
+Se hace en pasos pequeños (acordado el 2026-11-22):
+1. **Sesión básica** (hecho el 2026-11-22): copia privada del store fijada al head, con lecturas y escrituras, `diff()`, `discard()`, context manager y `commit()` cuando el head no se ha movido; política `strict` y `new_errors` en el informe.
+2. Commit con el head movido: conflictos a tres bandas por definición, rebase automático, `on_conflict`, `conflicts()`, `apply()`.
+3. Resto del informe de commit (`changed_values`, `rebased`).
+4. Concurrencia: tests de hilos con commits que se cruzan (REQ-CON-004).
+5. Decidir si `transaction()` y las escrituras directas pasan a ser sesiones (ADR-0006).
+6. Import de hojas a tres bandas (REQ-IO-013) y `cosmovars import --on-conflict`.
+
 ## M4 — Versionado
 - Revisiones con changesets, historial, lectura en revisión, tags.
 - Variantes persistentes (seguir base / anclar a revisión), `promote`, `materialize` (detalles multi-tabla a decidir al empezar M4).

@@ -47,9 +47,11 @@ from cosmovars.expr.parser import ReferenceSpan, rewrite_references
 from cosmovars.graph import DependencyGraph, Field, FieldRef, Node
 from cosmovars.model import (
     ErrorCode,
+    ErrorInfo,
     Parameter,
     ParamType,
     Ref,
+    ResolvedValue,
     ToleranceSpec,
     is_constant,
     resolve_reference,
@@ -61,6 +63,7 @@ from cosmovars.overlay import (
     CommitReport,
     Diff,
     OnConflict,
+    Overlay,
     ParameterSpace,
     Session,
     Strict,
@@ -108,6 +111,22 @@ class _Published:
     snapshot: Snapshot
     default_units: tuple[str, ...]
     head: int | None
+
+
+@dataclass
+class _OverlayLog:
+    """What a session's private store has done since it was forked (ADR-0007).
+
+    Its writes publish no revision: they are recorded here and applied to the store as one
+    revision when the session commits.
+    """
+
+    #: The published state the session started from; it never changes.
+    base: _Published
+    #: Parameters whose definition the session installed or removed, maybe back to the
+    #: base one (the commit compares them with the base).
+    defined: dict[Ref, None] = field(default_factory=dict)
+    operations: list[Operation] = field(default_factory=list)
 
 
 def _locked[**P, R](
@@ -213,6 +232,7 @@ class Store(ParameterSpace):
         self._graph = DependencyGraph()
         self._qualified_refs: set[Ref] = set()  # parameters with table.name references
         self._work: _Work | None = None
+        self._overlay: _OverlayLog | None = None  # set only in a session's private store
         self._semantics: Semantics | None = None
         state = self.backend.load()
         self._header = state.header
@@ -449,14 +469,19 @@ class Store(ParameterSpace):
             undo()
         work.undo.clear()
 
-    def _publish(self, work: _Work, message: str) -> None:
-        """Evaluate, apply the ``strict`` policy and append the revision.
+    def _publish(
+        self, work: _Work, message: str, *, strict: Strict | None = None, author: str = ""
+    ) -> dict[str, ErrorInfo]:
+        """Evaluate, apply the ``strict`` policy (the store's if ``None``) and append the
+        revision. In a session's private store, record the write instead.
 
-        A write that leaves the definitions as they were publishes nothing: no revision.
+        Returns the new errors the policy accepted. A write that leaves the definitions as
+        they were publishes nothing: no revision.
         """
         changes = self._changes(work)
         if not changes:
-            return
+            return {}
+        new_errors: dict[str, ErrorInfo] = {}
         previous = self._snapshot
         snapshot = previous
         if work.changed:
@@ -468,23 +493,33 @@ class Store(ParameterSpace):
                 self._unit_system(),
                 tables=self._tables.keys(),
             )
-            self._check_strict(previous, snapshot)
-        revision_id = 1 if self._head is None else self._head + 1
-        revision = Revision(
-            id=revision_id,
-            parent=self._head,
-            author="",
-            timestamp=datetime.now(UTC),
-            message=message,
-            semantics=self._current_semantics(),
-            changes=changes,
-            operations=tuple(work.operations),
-        )
-        self.backend.append_revision(self._head, revision)
-        if snapshot is previous:
-            snapshot = previous.with_revision(revision_id)
-        snapshot.revision = revision_id
-        self._head, self._snapshot = revision_id, snapshot
+            new_errors = self._check_strict(
+                previous, snapshot, self.strict if strict is None else strict
+            )
+        if self._overlay is not None:
+            # The values of a session belong to no revision of the store.
+            self._overlay.defined.update(work.defined)
+            self._overlay.operations.extend(work.operations)
+            if snapshot is not previous:
+                snapshot.revision = None
+        else:
+            revision_id = 1 if self._head is None else self._head + 1
+            revision = Revision(
+                id=revision_id,
+                parent=self._head,
+                author=author,
+                timestamp=datetime.now(UTC),
+                message=message,
+                semantics=self._current_semantics(),
+                changes=changes,
+                operations=tuple(work.operations),
+            )
+            self.backend.append_revision(self._head, revision)
+            if snapshot is previous:
+                snapshot = previous.with_revision(revision_id)
+            snapshot.revision = revision_id
+            self._head = revision_id
+        self._snapshot = snapshot
         before = self._published
         params = before.params
         if work.defined:
@@ -497,7 +532,7 @@ class Store(ParameterSpace):
             dict(self._tables) if work.tables_changed else before.tables,
             snapshot,
             self._default_units,
-            revision_id,
+            self._head,
         )
         if work.retargeted:
             warnings.warn(
@@ -505,6 +540,7 @@ class Store(ParameterSpace):
                 ReferenceRetargetedWarning,
                 stacklevel=5,  # the caller of the public method (behind `_locked`)
             )
+        return new_errors
 
     def _changes(self, work: _Work) -> tuple[Change, ...]:
         """The net difference between the published definitions and the working ones.
@@ -540,18 +576,23 @@ class Store(ParameterSpace):
             *settings,
         )
 
-    def _check_strict(self, before: Snapshot, after: Snapshot) -> None:
-        """Reject the errors the ``strict`` policy forbids (ADR-0005)."""
-        if self.strict is False:
-            return
+    @staticmethod
+    def _check_strict(before: Snapshot, after: Snapshot, strict: Strict) -> dict[str, ErrorInfo]:
+        """Reject the errors the ``strict`` policy forbids (ADR-0005); return the new ones
+        it accepts (errors of parameters that had none before)."""
         old, new = before.by_ref(), after.by_ref()
         rejected: list[str] = []
-        for ref in after.touched:
+        accepted: dict[str, ErrorInfo] = {}
+        for ref in sorted(after.touched):
             entry = new.get(ref)
             if entry is None or entry.error is None:
                 continue
             was = old.get(ref)
-            if self.strict == "cycles":
+            if was is None or was.error is None:
+                accepted[str(ref)] = entry.error
+            if strict is False:
+                continue
+            if strict == "cycles":
                 if entry.error.code is ErrorCode.CYCLE and not (
                     was is not None and was.error is not None and was.error.code is ErrorCode.CYCLE
                 ):
@@ -560,8 +601,9 @@ class Store(ParameterSpace):
                 rejected.append(f"{ref}: {entry.error}")
         if rejected:
             raise StrictCommitError(
-                f"the write would introduce errors (strict={self.strict!r}): " + "; ".join(rejected)
+                f"the write would introduce errors (strict={strict!r}): " + "; ".join(rejected)
             )
+        return accepted
 
     def _current_semantics(self) -> Semantics:
         if self._semantics is None:
@@ -1067,8 +1109,105 @@ class Store(ParameterSpace):
 
     # --- sessions and variants (ADR-0007) ----------------------------------------------
     def session(self) -> Session:
-        """Open an isolated session over the current head."""
-        planned("M3", "Store.session")
+        """Open an isolated session over the current head (ADR-0007).
+
+        The session edits a private copy of the definitions and the graph, evaluated
+        without the store lock; its changes reach the store only when it commits.
+        """
+        return _StoreSession(self, self._fork())
+
+    @_locked
+    def _fork(self) -> Store:
+        """A private copy of this store for a session: its writes publish no revision."""
+        if self._work is not None:
+            raise ModelError("cannot open a session inside a transaction")
+        # No write is in progress, so the working state is the published one.
+        fork = Store.__new__(Store)
+        fork.backend = MemoryBackend()  # never written: see `_publish`
+        fork.strict = False  # the policy applies when the session commits
+        fork._units = self._unit_system()
+        fork._lock = threading.RLock()
+        fork._tables = dict(self._tables)
+        fork._params = dict(self._params)
+        fork._graph = self._graph.copy()
+        fork._qualified_refs = builtins.set(self._qualified_refs)
+        fork._work = None
+        fork._overlay = _OverlayLog(self._published)
+        fork._semantics = self._semantics
+        fork._header = self._header
+        fork._head = self._head
+        fork._snapshot = self._snapshot
+        fork._default_units = self._default_units
+        fork._published = self._published
+        return fork
+
+    def _commit_overlay(
+        self,
+        overlay: Overlay,
+        message: str,
+        *,
+        on_conflict: OnConflict,
+        strict: Strict | None,
+        author: str | None,
+    ) -> CommitReport:
+        """Apply a session's changes as one revision (ADR-0007)."""
+        if not isinstance(overlay, _StoreSession) or overlay._store is not self:
+            raise ModelError("the session belongs to another store")
+        fork = overlay._fork()
+        log = fork._overlay
+        assert log is not None
+        with self._lock:
+            if self._work is not None:
+                raise ModelError("cannot commit a session inside a transaction")
+            if self._published is not log.base:
+                planned("M3", "commit after the head moved")
+            work = _Work(operations=list(log.operations))
+            try:
+                self._apply_overlay(work, fork, log)
+                new_errors = self._publish(work, message, strict=strict, author=author or "")
+            except BaseException:
+                self._rollback(work)
+                raise
+            return CommitReport(revision=self._head, new_errors=new_errors)
+
+    def _apply_overlay(self, work: _Work, fork: Store, log: _OverlayLog) -> None:
+        """Install what the session changed against its base: tables that appear or
+        change first, so that parameters link to them; then parameters; then tables that
+        go, and the settings."""
+        base = log.base
+        for key, description in fork._tables.items():
+            if base.tables.get(key) != description:
+                self._set_table(work, key, description)
+        for ref in log.defined:
+            param = fork._params.get(ref)
+            if param != base.params.get(ref):
+                self._put(work, ref, param)
+        for key in base.tables:
+            if key not in fork._tables:
+                self._set_table(work, key, None)
+        if work.tables_changed:
+            self._retarget(work)
+        if fork._default_units != base.default_units:
+            before = self._default_units
+            self._default_units = fork._default_units
+            work.undo.append(lambda: setattr(self, "_default_units", before))
+
+    def _set_table(self, work: _Work, key: TableKey, description: str | None) -> None:
+        """Create, describe or (with ``None``) remove a table, undoably."""
+        previous = self._tables.get(key)
+
+        def undo() -> None:
+            if previous is None:
+                self._tables.pop(key, None)
+            else:
+                self._tables[key] = previous
+
+        work.undo.append(undo)
+        work.tables_changed = True
+        if description is None:
+            self._tables.pop(key, None)
+        else:
+            self._tables[key] = description
 
     def variant(self, name: str, *, track: Track = "head") -> Variant:
         """Get or create a named variant."""
@@ -1139,3 +1278,180 @@ class Store(ParameterSpace):
     def adopt_semantics(self, semantics: Semantics, *, message: str = "") -> CommitReport:
         """Switch to a new evaluation semantics with an impact report (REQ-SEM-006)."""
         planned("M4", "Store.adopt_semantics")
+
+
+class _StoreSession(Session):
+    """A session over a :class:`Store`: a private fork of it, applied on commit.
+
+    Reads and writes go to the fork, which shares with the store everything the session
+    did not change (copy-on-write, REQ-OVL-004). After a commit or a discard the session
+    is closed and every operation raises :class:`~cosmovars.errors.ModelError`.
+    """
+
+    def __init__(self, store: Store, fork: Store) -> None:
+        self._store = store
+        self._space: Store | None = fork
+
+    def __repr__(self) -> str:
+        state = "closed" if self._space is None else f"over r{self._store.head}"
+        return f"<Session {state}>"
+
+    def _fork(self) -> Store:
+        if self._space is None:
+            raise ModelError("the session is closed: it was committed or discarded")
+        return self._space
+
+    # --- lifecycle -----------------------------------------------------------------------
+    def commit(
+        self,
+        message: str = "",
+        *,
+        on_conflict: OnConflict = "fail",
+        strict: Strict | None = None,
+        author: str | None = None,
+    ) -> CommitReport:
+        """Publish the changes as one revision and close the session (REQ-OVL-008).
+
+        ``strict=None`` uses the store's policy (``Store.strict``, ADR-0005). If the commit
+        is rejected the session stays open, with its changes.
+        """
+        report = self._store._commit_overlay(
+            self, message, on_conflict=on_conflict, strict=strict, author=author
+        )
+        self._space = None
+        return report
+
+    def discard(self) -> None:
+        """Drop the changes and close the session. Idempotent."""
+        self._space = None
+
+    def diff(self) -> Diff:
+        """Definitions the session changed and values that differ from its base
+        (REQ-OVL-006); a parameter that does not exist on one side is ``None`` there."""
+        fork = self._fork()
+        log = fork._overlay
+        assert log is not None
+        base, current = log.base, fork._published
+        definitions = {}
+        for ref in sorted(log.defined):
+            pair = (base.params.get(ref), current.params.get(ref))
+            if pair[0] != pair[1]:
+                definitions[str(ref)] = pair
+        before, after = base.snapshot.by_ref(), current.snapshot.by_ref()
+        values = {}
+        for ref in sorted({*before, *after}):
+            old, new = before.get(ref), after.get(ref)
+            if _shown(old) != _shown(new):
+                values[str(ref)] = (
+                    None if old is None else old.value,
+                    None if new is None else new.value,
+                )
+        return Diff(definitions=definitions, values=values)
+
+    # --- tables --------------------------------------------------------------------------
+    def create_table(self, name: str, *, description: str = "") -> TableView:
+        """Create the table ``name`` (``table`` or ``ns.table``) and return its view."""
+        self._fork().create_table(name, description=description)
+        return TableView(self, name)
+
+    def delete_table(self, name: str) -> None:
+        """Delete a table with its parameters (REQ-TAB-002)."""
+        self._fork().delete_table(name)
+
+    def rename_table(self, name: str, new_name: str) -> None:
+        """Rename a table within its namespace, rewriting every reference (REQ-TAB-002)."""
+        self._fork().rename_table(name, new_name)
+
+    def tables(self) -> list[str]:
+        """Qualified names of all tables (REQ-TAB-004)."""
+        return self._fork().tables()
+
+    def table_description(self, name: str) -> str:
+        """Description of the table ``name`` (``table`` or ``ns.table``)."""
+        return self._fork().table_description(name)
+
+    def set_table_description(self, name: str, description: str) -> None:
+        """Replace the description of the table ``name``."""
+        self._fork().set_table_description(name, description)
+
+    # --- parameters ----------------------------------------------------------------------
+    def set(
+        self,
+        ref: str,
+        expression: str,
+        *,
+        type: ParamType | None = None,
+        unit: str | None = None,
+        description: str | None = None,
+        tags: Iterable[str] | None = None,
+        locked: bool | None = None,
+        tolerance: ToleranceSpec | None = None,
+        uncertainty: str | None = None,
+        min: str | None = None,
+        max: str | None = None,
+        meta: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Create or update a parameter; see :meth:`Store.set`."""
+        self._fork().set(
+            ref,
+            expression,
+            type=type,
+            unit=unit,
+            description=description,
+            tags=tags,
+            locked=locked,
+            tolerance=tolerance,
+            uncertainty=uncertainty,
+            min=min,
+            max=max,
+            meta=meta,
+        )
+
+    def delete(self, ref: str) -> None:
+        """Delete a parameter; its dependents end up in error (ADR-0005)."""
+        self._fork().delete(ref)
+
+    def lock(self, ref: str) -> None:
+        """Make a parameter a constant: ``set``, ``delete`` and ``rename`` are refused."""
+        self._fork().lock(ref)
+
+    def unlock(self, ref: str) -> None:
+        """Allow editing a locked parameter again."""
+        self._fork().unlock(ref)
+
+    def rename(self, ref: str, new_name: str) -> None:
+        """Rename a parameter, rewriting every reference (ADR-0005)."""
+        self._fork().rename(ref, new_name)
+
+    # --- reading -------------------------------------------------------------------------
+    def parameter(self, ref: str) -> Parameter:
+        """Definition of a parameter, with the session's changes."""
+        return self._fork().parameter(ref)
+
+    def find(self, text: str | None = None, *, tags: Iterable[str] = ()) -> list[str]:
+        """Parameters that match every criterion; see :meth:`Store.find`."""
+        return self._fork().find(text, tags=tags)
+
+    def snapshot(self) -> Snapshot:
+        """Resolved values with the session's changes (its revision is ``None`` once the
+        session has changed anything: those values belong to no revision)."""
+        return self._fork().snapshot()
+
+    def value(self, ref: str) -> Any:
+        """Resolved value of ``ref``; raises the exception of its error if it is in error."""
+        return self._fork().value(ref)
+
+    def unit(self, ref: str) -> str:
+        """Unit the value of ``ref`` is expressed in; see :meth:`Store.unit`."""
+        return self._fork().unit(ref)
+
+    def quantity(self, ref: str) -> Any:
+        """The value as an ``astropy.units.Quantity``; see :meth:`Store.quantity`."""
+        return self._fork().quantity(ref)
+
+
+def _shown(entry: ResolvedValue | None) -> tuple[Any, ...] | None:
+    """What a reader sees of a resolved value, to tell whether it changed."""
+    if entry is None:
+        return None
+    return (entry.value, entry.unit, None if entry.error is None else entry.error.code)

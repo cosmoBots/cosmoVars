@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from cosmovars import ConflictError, Store, StrictCommitError
+from cosmovars import ConflictError, ModelError, Store, StrictCommitError
+from cosmovars.model import Ref
+from cosmovars.overlay import Diff
 
 pytestmark = pytest.mark.milestone("M3")
 
@@ -17,6 +19,7 @@ def base(store: Store) -> Store:
     return store
 
 
+@pytest.mark.milestone("M3", step=1)
 @pytest.mark.req("REQ-OVL-001")
 def test_session_is_isolated(base: Store) -> None:
     with base.session() as s:
@@ -25,6 +28,7 @@ def test_session_is_isolated(base: Store) -> None:
         assert base.value("t.b") == 10
 
 
+@pytest.mark.milestone("M3", step=1)
 @pytest.mark.req("REQ-OVL-002")
 def test_commit_publishes_and_discard_drops(base: Store) -> None:
     s = base.session()
@@ -81,6 +85,7 @@ def test_explicit_resolution_primitive(base: Store) -> None:
     assert base.value("t.a") == 2
 
 
+@pytest.mark.milestone("M3", step=1)
 @pytest.mark.req("REQ-OVL-004", "REQ-OVL-006")
 def test_diff_contains_only_touched_definitions_and_affected_values(base: Store) -> None:
     s = base.session()
@@ -90,6 +95,7 @@ def test_diff_contains_only_touched_definitions_and_affected_values(base: Store)
     assert diff.values == {"t.a": (1, 2), "t.b": (10, 20)}
 
 
+@pytest.mark.milestone("M3", step=1)
 @pytest.mark.req("REQ-DEP-009")
 def test_strict_cycles_is_the_default(base: Store) -> None:
     s = base.session()
@@ -100,6 +106,7 @@ def test_strict_cycles_is_the_default(base: Store) -> None:
     assert base.snapshot()["t.a"].error is not None
 
 
+@pytest.mark.milestone("M3", step=1)
 @pytest.mark.req("REQ-DEP-009")
 def test_commit_inherits_the_store_policy() -> None:
     lax = Store(strict=False)
@@ -112,6 +119,7 @@ def test_commit_inherits_the_store_policy() -> None:
     assert set(report.new_errors) == {"t.a", "t.b"}
 
 
+@pytest.mark.milestone("M3", step=1)
 @pytest.mark.req("REQ-DEP-009")
 def test_strict_true_rejects_any_new_error(base: Store) -> None:
     s = base.session()
@@ -120,3 +128,97 @@ def test_strict_true_rejects_any_new_error(base: Store) -> None:
         s.commit(strict=True)
     report = s.commit()  # default policy only rejects cycles: reports it
     assert set(report.new_errors) == {"t.c"}
+
+
+# --- step 1: a session over an unchanged head ---------------------------------------------
+step1 = pytest.mark.milestone("M3", step=1)
+
+
+@step1
+@pytest.mark.req("REQ-OVL-001")
+def test_writes_to_the_store_do_not_reach_an_open_session(base: Store) -> None:
+    s = base.session()
+    base.set("t.a", "2")
+    assert s.value("t.b") == 10
+
+
+@step1
+@pytest.mark.req("REQ-OVL-002")
+def test_commit_is_one_revision_with_message_author_and_operations(base: Store) -> None:
+    head = base.head
+    with base.session() as s:
+        s.set("t.a", "2")
+        s.set("t.c", "6")
+        report = s.commit("two changes", author="alice")
+    assert report.revision == base.head == head + 1  # type: ignore[operator]
+    revision = base.backend._revisions[-1]  # type: ignore[attr-defined]
+    assert (revision.message, revision.author) == ("two changes", "alice")
+    assert [op.target for op in revision.operations] == ["t.a", "t.c"]
+    assert [change.key for change in revision.changes] == [Ref.parse("t.a"), Ref.parse("t.c")]
+
+
+@step1
+@pytest.mark.req("REQ-OVL-002")
+def test_changes_undone_in_the_session_publish_nothing(base: Store) -> None:
+    head = base.head
+    s = base.session()
+    s.set("t.a", "2")
+    s.set("t.a", "1")
+    assert s.diff() == Diff()
+    assert s.commit().revision == base.head == head
+
+
+@step1
+@pytest.mark.req("REQ-OVL-001")
+def test_session_creates_renames_and_deletes_tables(base: Store) -> None:
+    with base.session() as s:
+        s.create_table("motor").set("par", "t.a * 2")
+        s.rename_table("t", "u")
+        assert s.value("motor.par") == 2
+        assert base.tables() == ["t"]
+        s.commit()
+    assert base.tables() == ["motor", "u"]
+    assert base.parameter("motor.par").expression == "u.a * 2"
+    with base.session() as s:
+        s.delete_table("motor")
+        s.commit()
+    assert base.tables() == ["u"]
+
+
+@step1
+@pytest.mark.req("REQ-OVL-002")
+def test_a_rejected_commit_keeps_the_session_open(base: Store) -> None:
+    s = base.session()
+    s.set("t.a", "b")
+    with pytest.raises(StrictCommitError):
+        s.commit()
+    assert s.diff().definitions.keys() == {"t.a"}
+    assert base.value("t.a") == 1  # nothing of the rejected commit stayed in the store
+
+
+@step1
+def test_a_committed_or_discarded_session_is_closed(base: Store) -> None:
+    s = base.session()
+    s.commit()
+    with pytest.raises(ModelError, match="closed"):
+        s.value("t.a")
+    s.discard()  # idempotent
+    s2 = base.session()
+    s2.discard()
+    with pytest.raises(ModelError, match="closed"):
+        s2.set("t.a", "2")
+
+
+@step1
+def test_session_values_belong_to_no_revision(base: Store) -> None:
+    s = base.session()
+    assert s.snapshot().revision == base.head
+    s.set("t.a", "2")
+    assert s.snapshot().revision is None
+    assert base.snapshot().revision == base.head
+
+
+@step1
+def test_no_session_inside_a_transaction(base: Store) -> None:
+    with base.transaction(), pytest.raises(ModelError, match="transaction"):
+        base.session()

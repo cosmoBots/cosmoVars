@@ -116,3 +116,4 @@ Variant "ligero" (track=head): overlay {materiales.densidad = 2.7[g/cm**3]}
 - 2026-11-03: `strict` del commit según ADR-0005 (errores nuevos; por defecto la política del store).
 - 2026-11-03: las escrituras directas y `update()`/`transaction()` pasan a M1 (REQ-OVL-007, REQ-VER-005).
 - 2026-11-03: sin comando `cosmovars session`; la CLI usa escrituras directas (`set`), import de hojas y variantes.
+- 2026-11-22 (inicio de M3): el overlay guarda la **definición completa** de cada parámetro que toca (granularidad parámetro, sin fusión por campo; ampliable después). Los conflictos se detectan **a tres bandas por definición**: la sesión guarda su base publicada fijada y hay conflicto en `ref` si la sesión lo tocó y su definición en el head ya no es igual a la de la base. No hace falta historial del backend (vale para `jsonfile` y ediciones a mano); un cambio deshecho en el head no es conflicto.

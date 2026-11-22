@@ -51,7 +51,9 @@ class Diff:
 class CommitReport:
     """Outcome of a commit; inspecting it is optional (ADR-0007)."""
 
-    revision: int
+    #: Head after the commit (the same as before if nothing changed; ``None`` while the
+    #: store is empty).
+    revision: int | None
     rebased: bool = False
     changed_values: Mapping[str, tuple[Any, Any]] = field(default_factory=dict)
     #: Errors not present in the head before the commit, accepted by the ``strict``
@@ -263,7 +265,13 @@ class CommitTarget(Protocol):
     """What a session commits into: the store main line or a variant."""
 
     def _commit_overlay(
-        self, overlay: Overlay, message: str, on_conflict: OnConflict, strict: Strict
+        self,
+        overlay: Overlay,
+        message: str,
+        *,
+        on_conflict: OnConflict,
+        strict: Strict | None,
+        author: str | None,
     ) -> CommitReport: ...
 
 
