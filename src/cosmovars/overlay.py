@@ -149,7 +149,8 @@ class ParameterSpace:
         planned("M3", "value")
 
     def unit(self, ref: str) -> str:
-        """Unit the value of ``ref`` is expressed in (``""`` if it has none, REQ-PAR-007)."""
+        """Unit the value of ``ref`` is expressed in (``""`` if it has none, REQ-PAR-007);
+        raises the stored error if it is in error, like :meth:`value`."""
         planned("M3", "unit")
 
     def quantity(self, ref: str) -> Any:

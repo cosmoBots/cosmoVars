@@ -667,10 +667,13 @@ class Store(ParameterSpace):
         return entry.value
 
     def unit(self, ref: str) -> str:
-        """Unit the value of ``ref`` is expressed in (``""`` if it has none)."""
+        """Unit the value of ``ref`` is expressed in (``""`` if it has none); raises the
+        exception of its error if it is in error, like :meth:`value`."""
         entry = self._published.snapshot.by_ref().get(Ref.parse(ref))
         if entry is None:
             raise ModelError(f"no parameter {ref!r}")
+        if entry.error is not None:
+            raise entry.error.exception()
         return entry.unit or ""
 
     def quantity(self, ref: str) -> Any:

@@ -43,6 +43,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Default units per store (ADR-0018, REQ-UNI-010): `Store(default_units=…)`, `default_units()`/`set_default_units()` (versioned), presets `SI_DEFAULTS` and `ENGINEERING_DEFAULTS`; on save, bare literals added to, subtracted from or compared with a quantity take the default unit of its dimension, and literal arguments of `sin`/`cos`/`tan` the default angle unit.
 
 ### Changed
+- `Store.unit()` and `TableView.unit()` raise the error of a value in error, like `value()`, instead of returning `""`.
 - `and` and `or` evaluate every operand, without short-circuit: an operand in error makes the result an error whatever its position (`True or bad` was `True`, `bad or True` an error), and `depends_on` lists every reference.
 - A revision records the net difference of definitions (`Change(entity, key, before, after)` for each parameter, table and setting it touches) and, for the history only, the operations asked for (`Revision.operations`). Renames now record the definitions before and after, `rename_table` the parameters it moves and the references it rewrites inside the table, and tables their description. `ChangeKind` is replaced by `Entity` and `OperationKind`.
 - A write that changes nothing (the same definition again, or a transaction that undoes itself) creates no revision.

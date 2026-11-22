@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from cosmovars import ErrorCode, ParamType, Status, Store, UnitError
+from cosmovars import ErrorCode, ParamType, Status, Store, UnitError, UnresolvedReferenceError
 from cosmovars.units import UnitSystem, get_unit_system
 from tests.support import error_code
 
@@ -186,3 +186,12 @@ def test_written_and_declared_units_are_kept(store: Store) -> None:
     assert (store.value("t.level"), store.unit("t.level")) == (0.02, "mm/m")
     assert (store.value("t.ratio"), store.unit("t.ratio")) == (pytest.approx(1.5), "mm/m")
     assert (store.value("t.drop"), store.unit("t.drop")) == (pytest.approx(0.03), "mm")
+
+
+@pytest.mark.milestone("M1")
+def test_unit_of_a_value_in_error_raises_like_value(store: Store) -> None:
+    """A parameter declared in ``mm`` and in error must not look unitless."""
+    store.set("t.a", "missing * 2", unit="mm")
+    for read in (store.value, store.unit, lambda ref: store.table("t").unit("a")):
+        with pytest.raises(UnresolvedReferenceError, match="missing"):
+            read("t.a")
