@@ -28,7 +28,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any
 
@@ -178,6 +178,18 @@ def _power(base: Fraction, exponent: Fraction) -> Fraction:
     return Fraction(float(base) ** float(exponent))
 
 
+#: Entries of each cache of a unit system; when full it starts again (few pairs repeat).
+CACHE_SIZE = 4096
+
+
+def _remember[K, V](cache: dict[K, V], key: K, value: V) -> V:
+    """Store ``value`` under ``key`` in a bounded cache and return it."""
+    if len(cache) >= CACHE_SIZE:
+        cache.clear()
+    cache[key] = value
+    return value
+
+
 def _power_of(dims: Dims, base: Dims) -> Fraction | None:
     """``k`` if ``dims == k * base`` for a non-zero integer ``k`` (``Hz`` is ``s**-1``)."""
     k: Fraction | None = None
@@ -215,6 +227,14 @@ class NativeUnit:
     factor: Fraction
     dims: Dims
     offset: Fraction = _ZERO
+    _hash: int = field(init=False, repr=False, compare=False, default=0)
+
+    def __post_init__(self) -> None:
+        # Units are keys of the system's caches: hash them once (Fraction hashes in Python).
+        object.__setattr__(self, "_hash", hash((self.terms, self.factor, self.dims, self.offset)))
+
+    def __hash__(self) -> int:
+        return self._hash
 
     def __str__(self) -> str:
         return _format_terms(self.terms)
@@ -265,7 +285,7 @@ class NativeQuantity:
         raise TypeError(f"unsupported operand: {type(other).__name__}")
 
     def _check_dims(self, other: NativeQuantity, op: str) -> None:
-        clash = _angle_clash(self._unit.dims, other._unit.dims)
+        clash = self._system._relation(self._unit, other._unit)[0]
         if clash:
             raise _AngleClashError(self._unit, other._unit)
         if clash is not None:
@@ -275,7 +295,7 @@ class NativeQuantity:
         """``other``'s magnitude expressed in this quantity's unit (no offsets involved)."""
         if other._unit == self._unit:  # fast path: same unit, no conversion
             return other._magnitude
-        return _scale(other._magnitude, other._unit.factor / self._unit.factor)
+        return _scale(other._magnitude, self._system._relation(other._unit, self._unit)[1])
 
     def _additive(self, other: Any, sign: int) -> NativeQuantity:
         o = self._coerce(other)
@@ -346,7 +366,7 @@ class NativeQuantity:
     # --- comparison (points compare by absolute value) -------------------------------
     def _absolute_pair(self, other: Any) -> tuple[float, float]:
         o = self._coerce(other)
-        clash = _angle_clash(self._unit.dims, o._unit.dims)
+        clash = self._system._relation(self._unit, o._unit)[0]
         if clash:
             raise _AngleClashError(self._unit, o._unit)
         if clash is not None:
@@ -391,6 +411,11 @@ class NativeUnitSystem:
         self._definitions: list[str] = []
         self._cache: dict[str, NativeUnit] = {}
         self._lookups: dict[str, tuple[Fraction, _UnitDef] | None] = {}
+        # Units are immutable, so products and relations between two of them are cached:
+        # a store repeats the same few pairs of units in every expression.
+        self._products: dict[tuple[NativeUnit, NativeUnit, int], tuple[NativeUnit, Fraction]]
+        self._products = {}
+        self._relations: dict[tuple[NativeUnit, NativeUnit], tuple[bool | None, Fraction]] = {}
         self.dimensionless = NativeUnit((), _ONE, self._zero)
         for line in DEFINITIONS.strip().splitlines():
             self._load_builtin(line)
@@ -602,7 +627,22 @@ class NativeUnitSystem:
         return message
 
     def _product(self, a: NativeUnit, b: NativeUnit, sign: int) -> tuple[NativeUnit, Fraction]:
-        return self._build(list(a.terms) + [(n, e * sign) for n, e in b.terms], simplify=True)
+        """Unit of ``a * b`` (``sign`` 1) or ``a / b`` (-1) and the scale of the magnitude."""
+        key = (a, b, sign)
+        found = self._products.get(key)
+        if found is None:
+            raw = list(a.terms) + [(n, e * sign) for n, e in b.terms]
+            found = _remember(self._products, key, self._build(raw, simplify=True))
+        return found
+
+    def _relation(self, a: NativeUnit, b: NativeUnit) -> tuple[bool | None, Fraction]:
+        """:func:`_angle_clash` of ``a`` and ``b`` and the ratio of their SI factors."""
+        key = (a, b)
+        found = self._relations.get(key)
+        if found is None:
+            value = (_angle_clash(a.dims, b.dims), a.factor / b.factor)
+            found = _remember(self._relations, key, value)
+        return found
 
     def format_unit(self, unit: Any) -> str:
         """Stable textual form of a unit; ``parse_unit(format_unit(u)) == u``."""
@@ -625,7 +665,7 @@ class NativeUnitSystem:
             raise UnitError(f"not a quantity of this unit system: {quantity!r}")
         target = self._unit(unit)
         source = quantity.unit
-        clash = _angle_clash(source.dims, target.dims)
+        clash, ratio = self._relation(source, target)
         if clash:
             raise _AngleClashError(source, target)
         if clash is not None:
@@ -640,14 +680,14 @@ class NativeUnitSystem:
         if not source.is_point and not target.is_point:
             if source == target:
                 return quantity
-            magnitude = _scale(quantity.magnitude, source.factor / target.factor)
+            magnitude = _scale(quantity.magnitude, ratio)
             return NativeQuantity(magnitude, target, self)
         magnitude = self._to_si(quantity) / float(target.factor) - float(target.offset)
         return NativeQuantity(magnitude, target, self)
 
     def is_compatible(self, a: Any, b: Any) -> bool:
         """True if one converts to the other (same dimension, angle as in option H)."""
-        return _angle_clash(self._unit(a).dims, self._unit(b).dims) is None
+        return self._relation(self._unit(a), self._unit(b))[0] is None
 
     def is_dimensionless(self, unit: Any) -> bool:
         """True for dimensionless units, including pure angles (``rad``, ``deg``)."""
