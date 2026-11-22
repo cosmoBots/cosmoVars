@@ -80,7 +80,7 @@ def test_csv_values_include_tolerances_bounds_and_warnings(sample: Store, tmp_pa
 def test_xlsx_has_values_and_expressions_but_no_formulas(sample: Store, tmp_path: Path) -> None:
     openpyxl = pytest.importorskip("openpyxl")
     path = tmp_path / "geom.xlsx"
-    cvio.export(sample, path, mode="values")
+    cvio.export(sample, path)
     sheet = openpyxl.load_workbook(path).active
     cells = [c for row in sheet.iter_rows() for c in row if c.value is not None]
     assert not [c for c in cells if c.data_type == "f"], "native formulas are forbidden"
