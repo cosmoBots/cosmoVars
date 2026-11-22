@@ -793,6 +793,22 @@ class Store(ParameterSpace):
 
         self._write(action)
 
+    @_locked
+    def set_table_description(self, name: str, description: str) -> None:
+        """Replace the description of the table ``name``."""
+        key = _split_table(name)
+        if key not in self._tables:
+            raise ModelError(f"no table {name!r}")
+
+        def action(work: _Work) -> None:
+            previous = self._tables[key]
+            self._tables[key] = description
+            work.tables_changed = True
+            work.undo.append(lambda: self._tables.__setitem__(key, previous))
+            work.operations.append(Operation(OperationKind.SET_TABLE_DESCRIPTION, name))
+
+        self._write(action)
+
     # --- parameters ----------------------------------------------------------------------
     @_locked
     def set(

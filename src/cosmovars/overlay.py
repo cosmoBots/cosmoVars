@@ -83,6 +83,14 @@ class ParameterSpace:
         """Qualified names of all tables (REQ-TAB-004)."""
         planned("M3", "tables")
 
+    def table_description(self, name: str) -> str:
+        """Description of the table ``name`` (``table`` or ``ns.table``)."""
+        planned("M3", "table_description")
+
+    def set_table_description(self, name: str, description: str) -> None:
+        """Replace the description of the table ``name``."""
+        planned("M3", "set_table_description")
+
     def table(self, name: str) -> TableView:
         """Live view of an existing table, with names relative to it."""
         if name not in self.tables():

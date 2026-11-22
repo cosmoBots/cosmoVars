@@ -59,8 +59,8 @@ def import_(store: Store, path: Path, *, message: str = "") -> None:
     """Read a ``definitions`` file into ``store`` as one revision (ADR-0009).
 
     A parameter is replaced as a whole: a field it does not have takes its default, as
-    in the files of the ``jsonfile`` backend. Parameters not in the file are kept, and a
-    new table takes the description of the file. Raises
+    in the files of the ``jsonfile`` backend; so is the description of a table. Parameters
+    not in the file are kept. Raises
     :class:`~cosmovars.errors.ModelError` naming the first bad entry; nothing is written
     then.
     """

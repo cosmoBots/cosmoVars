@@ -327,3 +327,27 @@ def test_table_description(sample: Store) -> None:
     )  # fmt: skip
     with pytest.raises(ModelError, match="no table 'nope'"):
         sample.table_description("nope")
+
+
+@pytest.mark.milestone("M2", step=3)
+def test_set_table_description_is_a_revision(tmp_path: Path) -> None:
+    store = Store.open(tmp_path / "s.cvstore")
+    store.create_table("ns.mat")
+    head = store.head
+    store.set_table_description("ns.mat", "materials")
+    assert store.head == (head or 0) + 1
+    assert Store.open(tmp_path / "s.cvstore").table_description("ns.mat") == "materials"
+    with store.transaction():
+        store.set_table_description("ns.mat", "other")
+        store.set_table_description("ns.mat", "materials")
+    assert store.head == (head or 0) + 1  # no net change: no revision
+    with pytest.raises(ModelError, match="no table 'nope'"):
+        store.set_table_description("nope", "x")
+
+
+@pytest.mark.milestone("M2", step=3)
+def test_json_import_replaces_the_description_of_a_table(sample: Store, tmp_path: Path) -> None:
+    path = tmp_path / "in.json"
+    path.write_text('{"tables": {"geom": {"description": "geometry"}}}', encoding="utf-8")
+    cvio.import_(sample, path)
+    assert sample.table_description("geom") == "geometry"

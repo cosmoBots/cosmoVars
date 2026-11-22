@@ -41,8 +41,8 @@ def apply_definitions(
 ) -> None:
     """Write ``definitions`` into ``store`` as a single revision, or nothing at all.
 
-    Missing tables are created, also those of ``tables`` (qualified name -> description,
-    used only when the table is new) that have no definitions. Parameters of the store
+    Missing tables are created, also those of ``tables`` (qualified name -> description)
+    that have no definitions, and existing ones take the description given. Parameters of the store
     that the file does not mention are kept. A row equal to the current definition is
     skipped, so importing an unchanged export of a locked parameter is not an error. Raises
     :class:`~cosmovars.errors.ModelError` with the location of the first bad row.
@@ -55,12 +55,14 @@ def apply_definitions(
     with store.transaction(message):
         known = set(store.tables())
         for table, description in (tables or {}).items():
-            if table not in known:
-                try:
+            try:
+                if table not in known:
                     store.create_table(table, description=description)
-                except CosmovarsError as exc:
-                    raise ModelError(f"table {table!r}: {exc}") from exc
-                known.add(table)
+                    known.add(table)
+                elif store.table_description(table) != description:
+                    store.set_table_description(table, description)
+            except CosmovarsError as exc:
+                raise ModelError(f"table {table!r}: {exc}") from exc
         for row in definitions:
             ref = f"{row.table}.{row.name}"
             try:

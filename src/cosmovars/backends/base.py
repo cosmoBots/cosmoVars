@@ -50,6 +50,7 @@ class OperationKind(enum.StrEnum):
     CREATE_TABLE = "create_table"
     DELETE_TABLE = "delete_table"
     RENAME_TABLE = "rename_table"  # detail: {"to": new table}
+    SET_TABLE_DESCRIPTION = "set_table_description"
     DEFAULT_UNITS = "default_units"  # ADR-0018
     MOUNT = "mount"
     SEMANTICS = "semantics"
