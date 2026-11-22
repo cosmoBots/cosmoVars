@@ -13,7 +13,7 @@ from types import TracebackType
 from typing import Any, Literal, Protocol
 
 from cosmovars._planned import planned
-from cosmovars.backends.base import Revision
+from cosmovars.backends.base import Entity, Revision
 from cosmovars.engine import Snapshot
 from cosmovars.errors import ModelError
 from cosmovars.model import ErrorInfo, Parameter, ParamType, ToleranceSpec
@@ -28,12 +28,20 @@ Track = Literal["head"] | int | str
 
 @dataclass(frozen=True, slots=True)
 class Conflict:
-    """A parameter modified both in the session and in the base since the session began."""
+    """Something the session changed that the head also changed, differently, since the
+    session began (ADR-0007).
 
+    ``entity`` says what ``ref`` names and what the three versions hold, as in a
+    :class:`~cosmovars.backends.base.Change`: a parameter (its :class:`Parameter`) or a
+    table (its description). ``None`` means absent on that side. A table
+    is also in conflict when one side deletes it and the other changed its parameters.
+    """
+
+    entity: Entity
     ref: str
-    base: Parameter | None
-    ours: Parameter | None
-    theirs: Parameter | None
+    base: Any
+    ours: Any
+    theirs: Any
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,7 +314,9 @@ class Session(Overlay):
         planned("M3", "Session.conflicts")
 
     def apply(self, resolution: Mapping[str, Literal["ours", "theirs"]]) -> None:
-        """Resolve conflicts explicitly (primitive for interactive front-ends)."""
+        """Resolve conflicts one by one, by their ``ref`` (primitive for interactive
+        front-ends): ``"theirs"`` adopts the head's version in the session; ``"ours"``
+        keeps the session's, until the head changes that version again."""
         planned("M3", "Session.apply")
 
     def commit(

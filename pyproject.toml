@@ -60,7 +60,7 @@ packages = ["src/cosmovars"]
 current-milestone = "M2"
 # Step of the next milestone already done (docs/roadmap.md splits milestones in steps): tests
 # marked milestone(<next>, step=n) with n <= current-step run normally. 0 = none.
-current-step = 1
+current-step = 2
 # Third-party packages the core may import at module level (ADR-0001). Adding one
 # requires an ADR. Empty on purpose.
 core-allowed-deps = []

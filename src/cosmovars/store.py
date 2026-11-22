@@ -13,7 +13,7 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Concatenate
+from typing import Any, Concatenate, Literal
 
 from cosmovars._layered import Layered
 from cosmovars._planned import planned
@@ -32,6 +32,7 @@ from cosmovars.backends.memory import MemoryBackend
 from cosmovars.backends.sqlite import SQLiteBackend
 from cosmovars.engine import FIELDS, Snapshot, evaluate_incremental
 from cosmovars.errors import (
+    ConflictError,
     CosmovarsError,
     CycleError,
     LockedParameterError,
@@ -61,6 +62,7 @@ from cosmovars.model import (
 from cosmovars.mounts import Mount
 from cosmovars.overlay import (
     CommitReport,
+    Conflict,
     Diff,
     OnConflict,
     Overlay,
@@ -127,6 +129,9 @@ class _OverlayLog:
     #: base one (the commit compares them with the base).
     defined: dict[Ref, None] = field(default_factory=dict)
     operations: list[Operation] = field(default_factory=list)
+    #: Conflicts resolved as "ours": (entity, ref) -> the head's version seen then. If the
+    #: head changes that version again, the conflict is back.
+    resolved: dict[tuple[Entity, str], Any] = field(default_factory=dict)
 
 
 def _locked[**P, R](
@@ -1150,47 +1155,168 @@ class Store(ParameterSpace):
         strict: Strict | None,
         author: str | None,
     ) -> CommitReport:
-        """Apply a session's changes as one revision (ADR-0007)."""
-        if not isinstance(overlay, _StoreSession) or overlay._store is not self:
-            raise ModelError("the session belongs to another store")
-        fork = overlay._fork()
-        log = fork._overlay
-        assert log is not None
+        """Apply a session's changes as one revision, rebased on the head (ADR-0007)."""
+        fork, log = self._overlay_of(overlay)
         with self._lock:
             if self._work is not None:
                 raise ModelError("cannot commit a session inside a transaction")
-            if self._published is not log.base:
-                planned("M3", "commit after the head moved")
+            head = self._published
+            every = self._conflicts(fork, log, head)
+            pending = [c for c in every if not _settled(log, c)]
+            if pending and on_conflict == "fail":
+                raise ConflictError([c.ref for c in pending])
+            dropped = pending if on_conflict == "theirs" else []
             work = _Work(operations=list(log.operations))
             try:
-                self._apply_overlay(work, fork, log)
+                self._apply_overlay(work, fork, log, every, dropped)
                 new_errors = self._publish(work, message, strict=strict, author=author or "")
             except BaseException:
                 self._rollback(work)
                 raise
-            return CommitReport(revision=self._head, new_errors=new_errors)
+            return CommitReport(
+                revision=self._head, rebased=head is not log.base, new_errors=new_errors
+            )
 
-    def _apply_overlay(self, work: _Work, fork: Store, log: _OverlayLog) -> None:
-        """Install what the session changed against its base: tables that appear or
-        change first, so that parameters link to them; then parameters; then tables that
-        go, and the settings."""
-        base = log.base
-        for key, description in fork._tables.items():
-            if base.tables.get(key) != description:
+    def _overlay_of(self, overlay: Overlay) -> tuple[Store, _OverlayLog]:
+        if not isinstance(overlay, _StoreSession) or overlay._store is not self:
+            raise ModelError("the session belongs to another store")
+        fork = overlay._fork()
+        assert fork._overlay is not None
+        return fork, fork._overlay
+
+    def _conflicts(self, fork: Store, log: _OverlayLog, head: _Published) -> list[Conflict]:
+        """What the session and ``head`` both changed since the base, differently,
+        including the conflicts already resolved as "ours" (ADR-0007).
+
+        Reads only published states, which never change: no lock needed. A table in
+        conflict covers its parameters: they are not listed on their own.
+        """
+        base, ours = log.base, fork._published
+        if head is base:
+            return []
+        mine = {ref for ref in log.defined if ours.params.get(ref) != base.params.get(ref)}
+        mine_tables = {(ref.namespace, ref.table) for ref in mine}
+        theirs_tables = {(ref.namespace, ref.table) for ref in _changed(base.params, head.params)}
+        found: list[Conflict] = []
+        for key in sorted({*base.tables, *ours.tables, *head.tables}, key=_table_order):
+            b, s, h = base.tables.get(key), ours.tables.get(key), head.tables.get(key)
+            if (
+                (s != b and h != b and s != h)
+                or (b is not None and s is None and h is not None and key in theirs_tables)
+                or (b is not None and h is None and s is not None and key in mine_tables)
+            ):
+                found.append(Conflict(Entity.TABLE, _qualified(key), b, s, h))
+        in_conflict = {_split_table(c.ref) for c in found}
+        for ref in sorted(mine):
+            pb, ps, ph = base.params.get(ref), ours.params.get(ref), head.params.get(ref)
+            if ph != pb and ph != ps and (ref.namespace, ref.table) not in in_conflict:
+                found.append(Conflict(Entity.PARAMETER, str(ref), pb, ps, ph))
+        return found
+
+    def _resolve(
+        self, overlay: Overlay, resolution: Mapping[str, Literal["ours", "theirs"]]
+    ) -> None:
+        """Resolve conflicts of a session one by one (``Session.apply``)."""
+        fork, log = self._overlay_of(overlay)
+        head = self._published
+        by_ref: dict[str, Conflict] = {}
+        for conflict in self._conflicts(fork, log, head):
+            if conflict.ref in by_ref:
+                raise ModelError(f"{conflict.ref!r} names a table and a parameter in conflict")
+            by_ref[conflict.ref] = conflict
+        missing = [ref for ref in resolution if ref not in by_ref]
+        if missing:
+            raise ModelError("no conflict on " + ", ".join(map(repr, missing)))
+        for ref, choice in resolution.items():
+            conflict = by_ref[ref]
+            key = (conflict.entity, conflict.ref)
+            if choice == "ours":
+                log.resolved[key] = conflict.theirs
+            elif choice == "theirs":
+                log.resolved.pop(key, None)
+                fork._adopt(conflict, head)
+            else:
+                raise ModelError(f"resolve {ref!r} as 'ours' or 'theirs', not {choice!r}")
+
+    def _adopt(self, conflict: Conflict, head: _Published) -> None:
+        """In a session's private store: take the head's version of a conflict."""
+        if conflict.entity is Entity.PARAMETER:
+            ref = Ref.parse(conflict.ref)
+            self._write(lambda work: self._put(work, ref, conflict.theirs))
+            return
+        key = _split_table(conflict.ref)
+        refs = {r for r in self._params if (r.namespace, r.table) == key}
+        refs |= {r for r in head.params.flat() if (r.namespace, r.table) == key}
+
+        def action(work: _Work) -> None:
+            if conflict.theirs is not None:
+                self._set_table(work, key, conflict.theirs)
+            for ref in sorted(refs):
+                self._put(work, ref, head.params.get(ref))
+            if conflict.theirs is None:
+                self._set_table(work, key, None)
+            self._retarget(work)
+
+        self._write(action)
+
+    def _apply_overlay(
+        self,
+        work: _Work,
+        fork: Store,
+        log: _OverlayLog,
+        conflicts: list[Conflict],
+        dropped: list[Conflict],
+    ) -> None:
+        """Install on the head what the session changed against its base, except what
+        ``dropped`` gives to the head.
+
+        Tables that appear or change first, so that parameters link to them; then
+        parameters; then tables that go, with whatever the head left in them. Settings
+        (default units) are not editable in a session. A table in conflict keeps the
+        session's version even where the session did not change it (the head deleted it,
+        the session kept using it).
+        """
+        base, ours = log.base, fork._published
+        recreate = {_split_table(c.ref) for c in conflicts if c.entity is Entity.TABLE}
+        keep_head_entry = {_split_table(c.ref) for c in dropped if c.entity is Entity.TABLE}
+        keep_head_content = {
+            _split_table(c.ref)
+            for c in dropped
+            if c.entity is Entity.TABLE and (c.ours is None or c.theirs is None)
+        }
+        keep_head_params = {Ref.parse(c.ref) for c in dropped if c.entity is Entity.PARAMETER}
+        for key, description in ours.tables.items():
+            if key in keep_head_entry or description == self._tables.get(key):
+                continue
+            if description != base.tables.get(key) or key in recreate:
                 self._set_table(work, key, description)
         for ref in log.defined:
-            param = fork._params.get(ref)
-            if param != base.params.get(ref):
-                self._put(work, ref, param)
+            param, before = ours.params.get(ref), base.params.get(ref)
+            if param == before or ref in keep_head_params:
+                continue
+            if (ref.namespace, ref.table) in keep_head_content:
+                continue
+            self._replace(work, ref, param, before)
         for key in base.tables:
-            if key not in fork._tables:
-                self._set_table(work, key, None)
+            if key in ours.tables or key in keep_head_entry or key not in self._tables:
+                continue
+            for ref in [r for r in self._params if (r.namespace, r.table) == key]:
+                self._replace(work, ref, None, base.params.get(ref))
+            self._set_table(work, key, None)
         if work.tables_changed:
             self._retarget(work)
-        if fork._default_units != base.default_units:
-            before = self._default_units
-            self._default_units = fork._default_units
-            work.undo.append(lambda: setattr(self, "_default_units", before))
+
+    def _replace(
+        self, work: _Work, ref: Ref, param: Parameter | None, base: Parameter | None
+    ) -> None:
+        """Write a session's version of ``ref`` over the head's, unless they are equal.
+        A parameter locked in the head after the session began wins (ADR-0007)."""
+        current = self._params.get(ref)
+        if param == current:
+            return
+        if current is not None and current.locked and current != base:
+            raise LockedParameterError(f"{ref} was locked after the session began")
+        self._put(work, ref, param)
 
     def _set_table(self, work: _Work, key: TableKey, description: str | None) -> None:
         """Create, describe or (with ``None``) remove a table, undoably."""
@@ -1325,6 +1451,22 @@ class _StoreSession(Session):
         """Drop the changes and close the session. Idempotent."""
         self._space = None
 
+    def conflicts(self) -> list[Conflict]:
+        """Conflicts a commit would hit against the current head now, leaving out those
+        resolved with :meth:`apply` (ADR-0007)."""
+        fork = self._fork()
+        log = fork._overlay
+        assert log is not None
+        every = self._store._conflicts(fork, log, self._store._published)
+        return [c for c in every if not _settled(log, c)]
+
+    def apply(self, resolution: Mapping[str, Literal["ours", "theirs"]]) -> None:
+        """Resolve conflicts one by one, by their ``ref``: ``"theirs"`` adopts the head's
+        version in the session; ``"ours"`` keeps the session's, until the head changes
+        that version again (ADR-0007). Raises :class:`~cosmovars.errors.ModelError` for
+        a ``ref`` with no conflict."""
+        self._store._resolve(self, resolution)
+
     def diff(self) -> Diff:
         """Definitions the session changed and values that differ from its base
         (REQ-OVL-006); a parameter that does not exist on one side is ``None`` there."""
@@ -1448,6 +1590,22 @@ class _StoreSession(Session):
     def quantity(self, ref: str) -> Any:
         """The value as an ``astropy.units.Quantity``; see :meth:`Store.quantity`."""
         return self._fork().quantity(ref)
+
+
+def _settled(log: _OverlayLog, conflict: Conflict) -> bool:
+    """Whether ``apply(..."ours")`` resolved this conflict against this head version."""
+    key = (conflict.entity, conflict.ref)
+    return key in log.resolved and log.resolved[key] == conflict.theirs
+
+
+def _changed(base: Layered[Ref, Parameter], head: Layered[Ref, Parameter]) -> builtins.set[Ref]:
+    """Parameters whose definition differs between two published states."""
+    before, after = base.flat(), head.flat()
+    return {
+        ref
+        for ref in before.keys() | after.keys()
+        if before.get(ref) is not after.get(ref) and before.get(ref) != after.get(ref)
+    }
 
 
 def _shown(entry: ResolvedValue | None) -> tuple[Any, ...] | None:

@@ -4,7 +4,15 @@ from __future__ import annotations
 
 import pytest
 
-from cosmovars import ConflictError, ModelError, Store, StrictCommitError
+from cosmovars import (
+    ConflictError,
+    LockedParameterError,
+    ModelError,
+    Session,
+    Store,
+    StrictCommitError,
+)
+from cosmovars.backends.base import Entity
 from cosmovars.model import Ref
 from cosmovars.overlay import Diff
 
@@ -40,6 +48,7 @@ def test_commit_publishes_and_discard_drops(base: Store) -> None:
     assert base.value("t.a") == 3
 
 
+@pytest.mark.milestone("M3", step=2)
 @pytest.mark.req("REQ-OVL-003", "REQ-OVL-008")
 def test_conflict_is_detected_and_fails_by_default(base: Store) -> None:
     s1, s2 = base.session(), base.session()
@@ -52,6 +61,7 @@ def test_conflict_is_detected_and_fails_by_default(base: Store) -> None:
     assert base.value("t.a") == 2
 
 
+@pytest.mark.milestone("M3", step=2)
 @pytest.mark.req("REQ-OVL-008")
 @pytest.mark.parametrize(("policy", "expected"), [("ours", 3), ("theirs", 2)])
 def test_on_conflict_policies(base: Store, policy: str, expected: int) -> None:
@@ -63,6 +73,7 @@ def test_on_conflict_policies(base: Store, policy: str, expected: int) -> None:
     assert base.value("t.a") == expected
 
 
+@pytest.mark.milestone("M3", step=2)
 @pytest.mark.req("REQ-OVL-008")
 def test_non_overlapping_changes_rebase_automatically(base: Store) -> None:
     s1, s2 = base.session(), base.session()
@@ -74,6 +85,7 @@ def test_non_overlapping_changes_rebase_automatically(base: Store) -> None:
     assert (base.value("t.a"), base.value("t.c")) == (2, 7)
 
 
+@pytest.mark.milestone("M3", step=2)
 @pytest.mark.req("REQ-OVL-009")
 def test_explicit_resolution_primitive(base: Store) -> None:
     s1, s2 = base.session(), base.session()
@@ -222,3 +234,144 @@ def test_session_values_belong_to_no_revision(base: Store) -> None:
 def test_no_session_inside_a_transaction(base: Store) -> None:
     with base.transaction(), pytest.raises(ModelError, match="transaction"):
         base.session()
+
+
+# --- step 2: commits after the head moved ------------------------------------------------
+step2 = pytest.mark.milestone("M3", step=2)
+
+
+@step2
+@pytest.mark.req("REQ-OVL-008")
+def test_the_rebased_commit_is_evaluated_on_the_head(base: Store) -> None:
+    s = base.session()
+    s.set("t.a", "2")
+    base.set("t.b", "a * 100")  # another writer, after the session began
+    assert s.conflicts() == []
+    report = s.commit()
+    assert report.rebased
+    assert base.value("t.b") == 200
+
+
+@step2
+@pytest.mark.req("REQ-OVL-003")
+def test_conflicts_are_computed_against_the_current_head(base: Store) -> None:
+    s = base.session()
+    s.set("t.a", "2")
+    assert s.conflicts() == []
+    base.set("t.a", "3")
+    (conflict,) = s.conflicts()
+    assert conflict.entity is Entity.PARAMETER
+    assert (conflict.base.expression, conflict.ours.expression, conflict.theirs.expression) == (
+        "1",
+        "2",
+        "3",
+    )
+
+
+@step2
+@pytest.mark.req("REQ-OVL-003")
+def test_the_same_change_on_both_sides_is_no_conflict(base: Store) -> None:
+    s = base.session()
+    s.set("t.a", "2")
+    base.set("t.a", "2")
+    head = base.head
+    assert s.conflicts() == []
+    report = s.commit()
+    assert (report.rebased, report.revision, base.head) == (True, head, head)
+
+
+@step2
+@pytest.mark.req("REQ-OVL-009")
+def test_resolving_as_ours_lasts_until_the_head_changes_again(base: Store) -> None:
+    s = base.session()
+    s.set("t.a", "2")
+    base.set("t.a", "3")
+    s.apply({"t.a": "ours"})
+    assert s.conflicts() == []
+    base.set("t.a", "4")
+    assert [c.ref for c in s.conflicts()] == ["t.a"]
+    s.apply({"t.a": "ours"})
+    s.commit()
+    assert base.value("t.a") == 2
+
+
+@step2
+@pytest.mark.req("REQ-OVL-009")
+def test_resolving_as_theirs_shows_the_head_in_the_session(base: Store) -> None:
+    s = base.session()
+    s.set("t.a", "2")
+    base.set("t.a", "3")
+    s.apply({"t.a": "theirs"})
+    assert s.value("t.b") == 30
+    with pytest.raises(ModelError, match="no conflict"):
+        s.apply({"t.c": "ours"})
+
+
+@step2
+@pytest.mark.req("REQ-OVL-003")
+def test_deleting_a_table_the_head_changed_is_a_table_conflict(base: Store) -> None:
+    def session_deleting_t() -> Session:
+        s = base.session()
+        s.delete_table("t")
+        return s
+
+    s = session_deleting_t()
+    base.set("t.f", "4")
+    (conflict,) = s.conflicts()
+    assert (conflict.entity, conflict.ref, conflict.ours) == (Entity.TABLE, "t", None)
+    with pytest.raises(ConflictError):
+        s.commit()
+    s.commit(on_conflict="theirs")
+    assert base.find() == ["t.a", "t.b", "t.c", "t.f"]  # the table stays, untouched
+    s = session_deleting_t()
+    base.set("t.g", "5")
+    s.commit(on_conflict="ours")
+    assert base.tables() == []
+    assert base.find() == []  # also what the head added
+
+
+@step2
+@pytest.mark.req("REQ-OVL-003")
+def test_using_a_table_the_head_deleted_is_a_table_conflict(base: Store) -> None:
+    s = base.session()
+    s.set("t.a", "2")
+    base.delete_table("t")
+    (conflict,) = s.conflicts()  # covers t.a: not listed on its own
+    assert (conflict.entity, conflict.ref, conflict.theirs) == (Entity.TABLE, "t", None)
+    s.commit(on_conflict="ours")
+    assert base.tables() == ["t"]
+    assert base.find() == ["t.a"]  # the session's changes, not what it left untouched
+
+
+@step2
+def test_a_description_conflict_keeps_the_sessions_parameters(base: Store) -> None:
+    s = base.session()
+    s.set_table_description("t", "ours")
+    s.set("t.a", "2")
+    base.set_table_description("t", "theirs")
+    assert [(c.entity, c.ref) for c in s.conflicts()] == [(Entity.TABLE, "t")]
+    s.commit(on_conflict="theirs")
+    assert (base.table_description("t"), base.value("t.a")) == ("theirs", 2)
+
+
+@step2
+def test_a_lock_placed_in_the_head_wins_over_ours(base: Store) -> None:
+    s = base.session()
+    s.set("t.a", "2")
+    s.set("t.c", "6")
+    base.lock("t.a")
+    head = base.head
+    with pytest.raises(LockedParameterError):
+        s.commit(on_conflict="ours")
+    assert (base.head, base.value("t.c")) == (head, 5)  # nothing was applied
+
+
+@step2
+@pytest.mark.req("REQ-OVL-008")
+def test_a_rename_does_not_reach_references_added_in_the_head(base: Store) -> None:
+    s = base.session()
+    s.rename("t.c", "x")
+    base.set("t.d", "c + 1")
+    report = s.commit()
+    assert set(report.new_errors) == {"t.d"}
+    assert base.parameter("t.d").expression == "c + 1"

@@ -107,7 +107,7 @@ def test_concurrent_writers_lose_no_updates(store: Store) -> None:
     assert sum(store.value(f"t.p{i}") for i in range(100)) == sum(range(100))
 
 
-@pytest.mark.skip(reason="passes only if no commit finds the head moved: M3 step 2")
+@pytest.mark.milestone("M3", step=2)
 @pytest.mark.req("REQ-CON-003", "REQ-OVL-003")
 def test_concurrent_commits_succeed_or_conflict(store: Store) -> None:
     store.set("t.n", "0")
