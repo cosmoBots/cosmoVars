@@ -195,3 +195,28 @@ def test_unit_of_a_value_in_error_raises_like_value(store: Store) -> None:
     for read in (store.value, store.unit, lambda ref: store.table("t").unit("a")):
         with pytest.raises(UnresolvedReferenceError, match="missing"):
             read("t.a")
+
+
+@pytest.mark.milestone("M2")
+def test_unit_caches_give_the_same_results_and_stay_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Products and conversions are cached per system (native engine); a cached result is
+    the one computed without the cache, and a full cache starts again."""
+    from cosmovars.units import native
+
+    def results(system: native.NativeUnitSystem, a: str, b: str) -> list[tuple[str, float]]:
+        qa, qb = system.quantity(3, a), system.quantity(2, b)
+        return [(str(q.unit), q.magnitude) for q in (qa * qb, qa / qb, qa * qb)]
+
+    warm = native.create()
+    pairs = [("mm", "m"), ("N", "m"), ("kg", "m/s**2"), ("rpm", "min"), ("1/s", "rad")]
+    for a, b in pairs * 2:  # the second round hits the cache of `warm`
+        assert results(warm, a, b) == results(native.create(), a, b)
+    assert warm.to(warm.quantity(1234.5, "mm"), "m").magnitude == 1.2345
+
+    monkeypatch.setattr(native, "CACHE_SIZE", 3)
+    small = native.create()
+    for unit in ("mm", "m", "km", "s", "h"):
+        small.quantity(1, unit) * small.quantity(1, "N")
+    assert 0 < len(small._products) <= 3

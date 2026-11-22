@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tomllib
 from collections.abc import Iterable, Sequence
 from pathlib import Path
@@ -17,6 +18,14 @@ MILESTONES = ("M0", "M1", "M2", "M3", "M4", "M5", "M6", "future")
 CURRENT_MILESTONE: str = PYPROJECT["tool"]["cosmovars"]["current-milestone"]
 #: Steps of the milestone after ``CURRENT_MILESTONE`` that are done (docs/testing.md).
 CURRENT_STEP: int = PYPROJECT["tool"]["cosmovars"].get("current-step", 0)
+#: Factor on the number of hypothesis examples. ``tests/pyodide/run_tests.py`` lowers it:
+#: there the property tests check the platform, the search itself runs on CPython.
+EXAMPLES_SCALE = float(os.environ.get("COSMOVARS_EXAMPLES_SCALE", "1"))
+
+
+def examples(n: int) -> int:
+    """``max_examples`` for hypothesis: ``n`` scaled by ``EXAMPLES_SCALE``, at least 10."""
+    return max(10, round(n * EXAMPLES_SCALE))
 
 
 def error_code(entry: ResolvedValue) -> ErrorCode | None:

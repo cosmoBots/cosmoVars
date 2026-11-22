@@ -28,7 +28,14 @@ from hypothesis import strategies as st
 from cosmovars import CosmovarsError, Parameter, ResolvedValue, Store, Table
 from cosmovars.backends.base import StoreState
 from cosmovars.backends.memory import MemoryBackend
-from tests.support import Definitions, RecordingBackend, apply_changes, definitions, inverse
+from tests.support import (
+    Definitions,
+    RecordingBackend,
+    apply_changes,
+    definitions,
+    examples,
+    inverse,
+)
 
 pytestmark = [pytest.mark.milestone("M1"), pytest.mark.req("REQ-DEP-005")]
 
@@ -261,7 +268,7 @@ def assert_revision_is_the_difference(
 
 
 @settings(
-    max_examples=150,
+    max_examples=examples(150),
     deadline=None,
     suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large],
 )

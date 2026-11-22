@@ -18,9 +18,15 @@ ENV PYTHONUNBUFFERED=1 \
     PATH="/venv/bin:$PATH"
 
 WORKDIR /src
+# Dependencies first, in their own layer: rebuilt only when uv.lock or pyproject.toml
+# change, not on every code change (installing every extra takes a while).
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --all-extras --no-install-project
 COPY . .
 # Bytecode compiled at build time, as an installed package would have it.
-RUN uv sync --locked --all-extras \
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --all-extras \
     && python -m compileall -q src tests
 
 CMD ["python", "-m", "tests.performance.report"]
