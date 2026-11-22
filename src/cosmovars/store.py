@@ -1173,9 +1173,18 @@ class Store(ParameterSpace):
             except BaseException:
                 self._rollback(work)
                 raise
-            return CommitReport(
-                revision=self._head, rebased=head is not log.base, new_errors=new_errors
-            )
+            after = self._published
+        # Outside the lock: published states never change.
+        rebased = head is not log.base
+        return CommitReport(
+            revision=after.head,
+            rebased=rebased,
+            # Without a rebase the session already saw exactly what was published.
+            changed_values=_value_changes(fork._published.snapshot, after.snapshot)
+            if rebased
+            else {},
+            new_errors=new_errors,
+        )
 
     def _overlay_of(self, overlay: Overlay) -> tuple[Store, _OverlayLog]:
         if not isinstance(overlay, _StoreSession) or overlay._store is not self:
@@ -1479,15 +1488,7 @@ class _StoreSession(Session):
             pair = (base.params.get(ref), current.params.get(ref))
             if pair[0] != pair[1]:
                 definitions[str(ref)] = pair
-        before, after = base.snapshot.by_ref(), current.snapshot.by_ref()
-        values = {}
-        for ref in sorted({*before, *after}):
-            old, new = before.get(ref), after.get(ref)
-            if _shown(old) != _shown(new):
-                values[str(ref)] = (
-                    None if old is None else old.value,
-                    None if new is None else new.value,
-                )
+        values = _value_changes(base.snapshot, current.snapshot)
         return Diff(definitions=definitions, values=values)
 
     # --- tables --------------------------------------------------------------------------
@@ -1605,6 +1606,29 @@ def _changed(base: Layered[Ref, Parameter], head: Layered[Ref, Parameter]) -> bu
         ref
         for ref in before.keys() | after.keys()
         if before.get(ref) is not after.get(ref) and before.get(ref) != after.get(ref)
+    }
+
+
+def _value_changes(before: Snapshot, after: Snapshot) -> dict[str, tuple[Any, Any]]:
+    """``ref -> (value before, value after)`` for every value a reader would see change
+    (value, unit, or entering or leaving an error); ``None`` where it does not exist.
+
+    Snapshots share the entries nothing re-evaluated, so the same object on both sides
+    is skipped without comparing it.
+    """
+    old_values, new_values = before._flatten(), after._flatten()
+    changed: list[Ref] = [
+        ref
+        for ref, old in old_values.items()
+        if old is not (new := new_values.get(ref)) and _shown(old) != _shown(new)
+    ]
+    changed += [ref for ref in new_values if ref not in old_values]
+    return {
+        str(ref): (
+            None if (old := old_values.get(ref)) is None else old.value,
+            None if (new := new_values.get(ref)) is None else new.value,
+        )
+        for ref in sorted(changed)  # only what changed: sorting refs is not cheap
     }
 
 

@@ -375,3 +375,38 @@ def test_a_rename_does_not_reach_references_added_in_the_head(base: Store) -> No
     report = s.commit()
     assert set(report.new_errors) == {"t.d"}
     assert base.parameter("t.d").expression == "c + 1"
+
+
+# --- step 3: what the commit report says ---------------------------------------------------
+step3 = pytest.mark.milestone("M3", step=3)
+
+
+@step3
+@pytest.mark.req("REQ-OVL-008")
+def test_the_report_lists_what_the_rebase_changed_from_what_the_session_saw(
+    base: Store,
+) -> None:
+    s = base.session()
+    s.set("t.a", "2")  # the session sees t.b = 20
+    base.set("t.b", "a * 100")
+    base.set("t.d", "7")  # unrelated to the session, but new to it
+    report = s.commit()
+    assert report.changed_values == {"t.b": (20, 200), "t.d": (None, 7)}
+
+
+@step3
+@pytest.mark.req("REQ-OVL-008")
+def test_without_a_rebase_nothing_changed_from_what_the_session_saw(base: Store) -> None:
+    s = base.session()
+    s.set("t.a", "2")
+    assert s.commit().changed_values == {}
+
+
+@step3
+@pytest.mark.req("REQ-OVL-008")
+def test_the_report_shows_what_theirs_dropped(base: Store) -> None:
+    s = base.session()
+    s.set("t.a", "2")
+    base.set("t.a", "3")
+    report = s.commit(on_conflict="theirs")
+    assert report.changed_values == {"t.a": (2, 3), "t.b": (20, 30)}
