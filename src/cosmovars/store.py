@@ -135,6 +135,14 @@ def _table_order(key: TableKey) -> tuple[bool, str, str]:
     return (key[0] is not None, key[0] or "", key[1])
 
 
+def _fold(text: str) -> str:
+    """``text`` without case or accents, for searching: ``"Presión"`` → ``"presion"``."""
+    import unicodedata  # only when searching
+
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
+
+
 def _qualified(key: TableKey) -> str:
     return f"{key[0]}.{key[1]}" if key[0] else key[1]
 
@@ -703,6 +711,29 @@ class Store(ParameterSpace):
         if found is None:
             raise ModelError(f"no table {name!r}")
         return found
+
+    def find(self, text: str | None = None, *, tags: Iterable[str] = ()) -> list[str]:
+        """Qualified references of the parameters that match every criterion (REQ-TAB-004).
+
+        ``text`` is split into words, and each word must appear in the qualified reference
+        or in the description, ignoring case and accents (``"presion"`` finds
+        ``"presión"``). Every tag of ``tags`` must be one of the parameter's, exactly.
+        Without criteria, every parameter. Sorted like references (root namespace first).
+        """
+        if isinstance(tags, str):
+            raise TypeError(f"tags must be a collection of tags, not the text {tags!r}")
+        wanted = frozenset(tags)
+        words = _fold(text).split() if text else []
+        found = []
+        for ref, param in self._published.params.flat().items():
+            if not wanted <= param.tags:
+                continue
+            if words:
+                haystack = _fold(f"{ref} {param.description}")
+                if not all(word in haystack for word in words):
+                    continue
+            found.append(ref)
+        return [str(ref) for ref in sorted(found)]
 
     # --- tables --------------------------------------------------------------------------
     @_locked

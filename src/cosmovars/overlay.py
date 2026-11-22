@@ -145,8 +145,10 @@ class ParameterSpace:
         planned("M3", "parameter")
 
     def find(self, text: str | None = None, *, tags: Iterable[str] = ()) -> list[str]:
-        """Search parameters by name, description and tags (REQ-TAB-004)."""
-        planned("M2", "find")
+        """Qualified references of the parameters whose reference or description holds
+        every word of ``text`` (ignoring case and accents) and that have every tag of
+        ``tags`` (REQ-TAB-004). Without criteria, every parameter."""
+        planned("M3", "find")
 
     def snapshot(self) -> Snapshot:
         """Current immutable snapshot of resolved values."""

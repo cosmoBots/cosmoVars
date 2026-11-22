@@ -29,6 +29,7 @@ from cosmovars.store import Store
 COMMANDS: dict[str, tuple[str, str]] = {
     "check": ("M2", "validate a store: syntax, units, cycles, unresolved references"),
     "eval": ("M2", "evaluate and print parameters"),
+    "find": ("M2", "search parameters by reference, description and tags"),
     "set": ("M2", "set a parameter directly (one revision per call, REQ-OVL-007)"),
     "export": ("M2", "export definitions or values to json/csv/ods/xlsx/yaml"),
     "import": ("M2", "import definitions from json/csv/ods/xlsx/yaml (--on-conflict for sheets)"),
@@ -66,6 +67,13 @@ def build_parser() -> argparse.ArgumentParser:
             )
             if name == "eval":
                 cmd.add_argument("ref", nargs="?", help="parameter to print (default: all)")
+            elif name == "find":
+                cmd.add_argument(
+                    "text", nargs="?", help="words to find in references and descriptions"
+                )
+                cmd.add_argument(
+                    "--tag", action="append", default=[], help="required tag (repeatable)"
+                )
             elif name == "set":
                 _add_set_arguments(cmd)
             elif name == "export":
@@ -162,6 +170,16 @@ def _eval(ns: argparse.Namespace) -> int:
     return IN_ERROR if any(e.error is not None for _, e in entries) else OK
 
 
+def _find(ns: argparse.Namespace) -> int:
+    """``ref = value unit`` for every match, like ``eval``; exit 1 if any is in error."""
+    store = _open(ns.store)
+    by_ref = store.snapshot().by_ref()
+    entries = [(ref, by_ref[Ref.parse(ref)]) for ref in store.find(ns.text, tags=ns.tag)]
+    for ref, entry in entries:
+        print(f"{ref} = {_format(entry)}")
+    return IN_ERROR if any(e.error is not None for _, e in entries) else OK
+
+
 def _set(ns: argparse.Namespace) -> int:
     """Write one parameter as a revision and print it; exit 1 if it ends in error.
 
@@ -231,6 +249,7 @@ def _run_server(app: object, host: str, port: int) -> None:
 _HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "check": _check,
     "eval": _eval,
+    "find": _find,
     "set": _set,
     "export": _export,
     "import": _import,

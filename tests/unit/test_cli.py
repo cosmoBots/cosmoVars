@@ -63,6 +63,22 @@ def test_commands_work_on_sqlite_stores(tmp_path: Path, capsys: pytest.CaptureFi
     assert capsys.readouterr().out.strip() == "t.a = 2000 mm"
 
 
+@pytest.mark.milestone("M2", step=3)
+@pytest.mark.req("REQ-TAB-004")
+def test_find_prints_matches_like_eval(
+    store_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    s = Store.open(store_path)
+    s.set("t.b", "a * 2", description="Doble de A", tags={"x"})
+    s.set("t.c", "nope", description="doble roto", tags={"x"})
+    assert main(["find", str(store_path), "doble", "--tag", "x"]) == 1  # t.c is in error
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "t.b = 4000 mm"
+    assert out[1].startswith("t.c = ")
+    assert main(["find", str(store_path), "b", "--tag", "x", "--tag", "y"]) == 0
+    assert capsys.readouterr().out == ""
+
+
 @pytest.mark.milestone("M0")
 def test_sessions_have_no_command() -> None:
     """Sessions live in memory and would not survive between invocations (ADR-0007)."""

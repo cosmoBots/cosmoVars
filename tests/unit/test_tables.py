@@ -103,7 +103,7 @@ def test_creating_a_table_retargets_relative_references_with_warning() -> None:
     assert s.value("ns.geo.m") == 1
 
 
-@pytest.mark.milestone("M2")
+@pytest.mark.milestone("M2", step=3)
 @pytest.mark.req("REQ-TAB-004")
 def test_list_and_find(store: Store) -> None:
     store.create_table("u")
@@ -113,3 +113,55 @@ def test_list_and_find(store: Store) -> None:
     assert store.find(tags={"geom"}) == ["t.ancho"]
     assert store.find("panel") == ["t.ancho"]
     assert store.find("masa") == ["u.masa"]
+
+
+@pytest.fixture
+def catalogue() -> Store:
+    s = Store()
+    for table in ("geom", "mass", "ligero.geom"):
+        s.create_table(table)
+    s.set("geom.ancho", "120[mm]", description="ancho del panel", tags={"geom"})
+    s.set("geom.ancho_total", "ancho * 2")
+    s.set("mass.masa", "2[kg]", description="Masa del Panel", tags={"mass", "calc"})
+    s.set("ligero.geom.presion", "1[bar]", description="presión de prueba")
+    return s
+
+
+@pytest.mark.milestone("M2", step=3)
+@pytest.mark.req("REQ-TAB-004")
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("geom", ["geom.ancho", "geom.ancho_total", "ligero.geom.presion"]),  # the table too
+        ("ancho", ["geom.ancho", "geom.ancho_total"]),
+        ("PANEL", ["geom.ancho", "mass.masa"]),  # any case
+        ("presion", ["ligero.geom.presion"]),  # any accent, both ways
+        ("PRESIÓN", ["ligero.geom.presion"]),
+        ("masa panel", ["mass.masa"]),  # every word, in any order
+        ("panel masa", ["mass.masa"]),
+        ("geom.anc", ["geom.ancho", "geom.ancho_total"]),  # one table, by its prefix
+        ("nada", []),
+    ],
+)
+def test_find_by_text(catalogue: Store, text: str, found: list[str]) -> None:
+    assert catalogue.find(text) == found
+
+
+@pytest.mark.milestone("M2", step=3)
+@pytest.mark.req("REQ-TAB-004")
+def test_find_by_tags_and_text(catalogue: Store) -> None:
+    assert catalogue.find(tags={"mass", "calc"}) == ["mass.masa"]  # every tag
+    assert catalogue.find(tags={"geom", "calc"}) == []
+    assert catalogue.find(tags={"Mass"}) == []  # tags are exact
+    assert catalogue.find("panel", tags={"geom"}) == ["geom.ancho"]
+    with pytest.raises(TypeError, match="collection of tags"):
+        catalogue.find(tags="geom")
+
+
+@pytest.mark.milestone("M2", step=3)
+@pytest.mark.req("REQ-TAB-004")
+def test_find_without_criteria_lists_everything_in_reference_order(catalogue: Store) -> None:
+    everything = ["geom.ancho", "geom.ancho_total", "mass.masa", "ligero.geom.presion"]
+    assert catalogue.find() == catalogue.find("") == catalogue.find(" ") == everything
+    catalogue.delete("geom.ancho_total")
+    assert "geom.ancho_total" not in catalogue.find()
