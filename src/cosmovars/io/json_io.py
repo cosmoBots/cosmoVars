@@ -37,7 +37,18 @@ def export(
 ) -> None:
     """Write the parameters of ``store`` (or of ``tables``) to ``path`` in canonical form.
 
-    In ``definitions`` mode the tables without parameters are written too. Raises
+    See :func:`document`.
+    """
+    text = dumps(document(store, mode=mode, tables=tables))
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def document(
+    store: Store, *, mode: Mode = "definitions", tables: list[str] | None = None
+) -> dict[str, Any]:
+    """The exported content as plain data: ``{"mode": …, "tables": {…}}``.
+
+    In ``definitions`` mode the tables without parameters are included too. Raises
     :class:`~cosmovars.errors.ModelError` for a table that does not exist.
     """
     by_ref = store.snapshot().by_ref()
@@ -52,7 +63,7 @@ def export(
     else:
         for ref in refs:
             content.setdefault(table_of(ref), {})[ref.name] = _value_to_json(by_ref[ref])
-    path.write_text(dumps({"mode": mode, "tables": content}), encoding="utf-8", newline="\n")
+    return {"mode": mode, "tables": content}
 
 
 def import_(store: Store, path: Path, *, message: str = "") -> None:
@@ -75,7 +86,12 @@ def read_definitions(path: Path) -> tuple[dict[str, str], list[Definition]]:
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:
         raise ModelError(f"{where}: not UTF-8 text ({exc.reason})") from None
-    top = _object(loads(text, where), where)
+    return definitions_from(loads(text, where), where)
+
+
+def definitions_from(data: Any, where: str) -> tuple[dict[str, str], list[Definition]]:
+    """Table descriptions and parameters of a parsed ``definitions`` document."""
+    top = _object(data, where)
     _warn_unknown(top, _TOP_FIELDS, where)
     mode = top.get("mode", "definitions")
     if mode == "values":

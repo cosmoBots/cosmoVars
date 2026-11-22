@@ -101,6 +101,7 @@ def test_xlsx_import_reads_expressions(sample: Store, tmp_path: Path) -> None:
     assert definitions(loaded) == definitions(sample)
 
 
+@pytest.mark.milestone("M2", step=3)
 @pytest.mark.req("REQ-IO-006")
 def test_yaml_round_trip(sample: Store, tmp_path: Path) -> None:
     pytest.importorskip("yaml")
