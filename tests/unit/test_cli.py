@@ -40,7 +40,7 @@ def test_eval_prints_value(store_path: Path, capsys: pytest.CaptureFixture[str])
     assert capsys.readouterr().out.strip() == "t.a = 2000 mm"
 
 
-@pytest.mark.milestone("M2", any_failure=True)  # the CLI exits with 2, no exception
+@pytest.mark.milestone("M2", step=3)
 @pytest.mark.req("REQ-OVL-007")
 def test_set_is_a_direct_write(store_path: Path) -> None:
     head = Store.open(store_path).head
@@ -123,3 +123,75 @@ def test_load_warnings_go_to_stderr(store_path: Path, capsys: pytest.CaptureFixt
     out, err = capsys.readouterr()
     assert out == "1 parameters in 1 tables, 0 in error\n"
     assert "warning: tables/t.json: parameter 'a': unknown field(s) colour" in err
+
+
+@pytest.mark.milestone("M2", step=3)
+def test_set_prints_the_value_and_keeps_unset_fields(
+    store_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["set", str(store_path), "t.a", "3[m]"]) == 0
+    assert capsys.readouterr().out.strip() == "t.a = 3000 mm"  # the unit is kept
+    assert main(["set", str(store_path), "t.n", "4", "--type", "int", "--unit", ""]) == 0
+    param = Store.open(store_path).parameter("t.n")
+    assert (param.type, param.unit) == (ParamType.INT, None)
+
+
+@pytest.mark.milestone("M2", step=3)
+def test_set_of_a_value_in_error_is_written_and_exits_1(store_path: Path) -> None:
+    assert main(["set", str(store_path), "t.b", "missing * 2"]) == 1
+    assert Store.open(store_path).parameter("t.b").expression == "missing * 2"
+
+
+@pytest.mark.milestone("M2", step=3)
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["u.x", "1"], "no table 'u'"),  # never creates tables
+        (["t.b", "1 +"], "t.b: invalid syntax"),
+        (["t.b", "1[furlongs]"], "furlongs"),  # unknown unit
+        (["t.a", "a + 1"], "cycle"),  # rejected by the store
+    ],
+)
+def test_set_that_cannot_be_written_exits_2(
+    store_path: Path, capsys: pytest.CaptureFixture[str], args: list[str], message: str
+) -> None:
+    head = Store.open(store_path).head
+    assert main(["set", str(store_path), *args]) == 2
+    assert message in capsys.readouterr().err
+    assert Store.open(store_path).head == head
+
+
+@pytest.mark.milestone("M2", step=3)
+@pytest.mark.req("REQ-IO-004")
+def test_export_values_to_csv(store_path: Path, tmp_path: Path) -> None:
+    s = Store.open(store_path)
+    s.create_table("ns.u")
+    s.set("ns.u.r", "t.a / 4", unit="m")
+    out = tmp_path / "values.csv"
+    assert main(["export", str(store_path), str(out), "--mode", "values"]) == 0
+    lines = out.read_text(encoding="utf-8").splitlines()
+    assert lines[0].startswith("table,name,value,unit,status,")
+    assert lines[1].startswith("t,a,2000,mm,ok,")
+    assert lines[2].startswith("ns.u,r,0.5,m,ok,")
+
+
+@pytest.mark.milestone("M2", step=3)
+def test_export_selected_tables_and_exit_1_on_errors(store_path: Path, tmp_path: Path) -> None:
+    s = Store.open(store_path)
+    s.create_table("u")
+    s.set("u.bad", "missing * 2")
+    out = tmp_path / "t.csv"
+    assert main(["export", str(store_path), str(out), "--table", "t"]) == 0
+    assert "bad" not in out.read_text(encoding="utf-8")
+    assert main(["export", str(store_path), str(out), "--mode", "values"]) == 1
+    assert "u,bad,,,error,," in out.read_text(encoding="utf-8")  # written anyway
+
+
+@pytest.mark.milestone("M2", step=3)
+def test_export_that_cannot_run_exits_2(
+    store_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["export", str(store_path), str(tmp_path / "x.txt")]) == 2
+    assert "no format registered for '.txt'" in capsys.readouterr().err
+    assert main(["export", str(store_path), str(tmp_path / "x.csv"), "--table", "nope"]) == 2
+    assert "no table 'nope'" in capsys.readouterr().err

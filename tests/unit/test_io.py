@@ -50,6 +50,7 @@ def test_definitions_round_trip(sample: Store, tmp_path: Path, suffix: str) -> N
     assert definitions(loaded) == definitions(sample)
 
 
+@pytest.mark.milestone("M2", step=3)
 @pytest.mark.req("REQ-IO-004")
 def test_csv_values_export(sample: Store, tmp_path: Path) -> None:
     path = tmp_path / "geom.csv"
@@ -59,6 +60,7 @@ def test_csv_values_export(sample: Store, tmp_path: Path) -> None:
     assert rows["alto"]["unit"] == "mm"
 
 
+@pytest.mark.milestone("M2", step=3)
 @pytest.mark.req("REQ-IO-014")
 def test_csv_values_include_tolerances_bounds_and_warnings(sample: Store, tmp_path: Path) -> None:
     sample.set("geom.alto", "ancho * 2", unit="mm", max="200[mm]")  # 240 > 200: warning

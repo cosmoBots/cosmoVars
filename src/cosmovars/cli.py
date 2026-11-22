@@ -17,7 +17,9 @@ from cosmovars._features import require
 from cosmovars._planned import planned
 from cosmovars._version import __version__
 from cosmovars.errors import CosmovarsError, FeatureNotInstalledError
-from cosmovars.model import Ref, ResolvedValue
+from cosmovars.io import FORMATS
+from cosmovars.io import export as export_file
+from cosmovars.model import ParamType, Ref, ResolvedValue
 from cosmovars.service.app import create_app
 from cosmovars.store import Store
 
@@ -58,9 +60,41 @@ def build_parser() -> argparse.ArgumentParser:
             cmd.add_argument("store", help="path of the store (a *.cvstore directory)")
             if name == "eval":
                 cmd.add_argument("ref", nargs="?", help="parameter to print (default: all)")
+            elif name == "set":
+                _add_set_arguments(cmd)
+            elif name == "export":
+                _add_export_arguments(cmd)
         else:
             cmd.add_argument("args", nargs=argparse.REMAINDER)
     return parser
+
+
+def _add_set_arguments(cmd: argparse.ArgumentParser) -> None:
+    cmd.add_argument("ref", help="parameter to set (table.name or ns.table.name)")
+    cmd.add_argument("expression", help="its expression, e.g. '120[mm]' or 'width * 2'")
+    cmd.add_argument("--unit", help="declared unit; '' removes it (default: keep)")
+    cmd.add_argument(
+        "--type", choices=[t.value for t in ParamType], help="data type (default: keep)"
+    )
+    cmd.add_argument("-m", "--message", default="", help="message of the revision")
+
+
+def _add_export_arguments(cmd: argparse.ArgumentParser) -> None:
+    cmd.add_argument("file", help="file to write; its suffix picks the format")
+    cmd.add_argument("--format", choices=list(FORMATS), help="format (default: by suffix)")
+    cmd.add_argument(
+        "--mode",
+        choices=["definitions", "values"],
+        default="definitions",
+        help="expressions or evaluated values (default: %(default)s)",
+    )
+    cmd.add_argument(
+        "--table",
+        action="append",
+        dest="tables",
+        metavar="TABLE",
+        help="qualified table to export; repeatable (default: all)",
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -114,6 +148,35 @@ def _eval(ns: argparse.Namespace) -> int:
     return IN_ERROR if any(e.error is not None for _, e in entries) else OK
 
 
+def _set(ns: argparse.Namespace) -> int:
+    """Write one parameter as a revision and print it; exit 1 if it ends in error.
+
+    Never creates tables: a typo in the table name exits with 2.
+    """
+    store = _open(ns.store)
+    kind = None if ns.type is None else ParamType(ns.type)
+    try:
+        with store.transaction(ns.message):
+            store.set(ns.ref, ns.expression, unit=ns.unit, type=kind)
+    except CosmovarsError as exc:
+        raise _CannotRunError(f"{ns.ref}: {exc}") from None
+    entry = store.snapshot()[ns.ref]
+    print(f"{ns.ref} = {_format(entry)}")
+    return IN_ERROR if entry.error is not None else OK
+
+
+def _export(ns: argparse.Namespace) -> int:
+    """Write a file; exit 1 if any exported value is in error (the file is written anyway)."""
+    store = _open(ns.store)
+    try:
+        export_file(store, ns.file, mode=ns.mode, format=ns.format, tables=ns.tables)
+    except (CosmovarsError, OSError) as exc:
+        raise _CannotRunError(str(exc)) from None
+    wanted = None if ns.tables is None else set(ns.tables)
+    exported = [e for ref, e in _entries(store) if wanted is None or _table(ref) in wanted]
+    return IN_ERROR if any(e.error is not None for e in exported) else OK
+
+
 def _serve(ns: argparse.Namespace) -> int:
     """Run the service on every store of a directory until interrupted (ADR-0011).
 
@@ -138,6 +201,8 @@ def _run_server(app: object, host: str, port: int) -> None:
 _HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "check": _check,
     "eval": _eval,
+    "set": _set,
+    "export": _export,
     "serve": _serve,
 }
 
@@ -163,6 +228,11 @@ def _entries(store: Store) -> list[tuple[str, ResolvedValue]]:
     """Every resolved value, in reference order (root namespace first)."""
     by_ref: dict[Ref, ResolvedValue] = dict(store.snapshot().by_ref())
     return [(str(ref), by_ref[ref]) for ref in sorted(by_ref)]
+
+
+def _table(ref: str) -> str:
+    """Qualified table of a reference text: everything before the last dot."""
+    return ref.rpartition(".")[0]
 
 
 def _format(entry: ResolvedValue) -> str:
