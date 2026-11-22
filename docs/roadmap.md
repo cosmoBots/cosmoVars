@@ -34,10 +34,15 @@ Se hace en tres pasos (acordado el 2026-11-21): primero lo mínimo para guardar 
 - Backend `jsonfile` (formato canónico).
 - CLI mínima para probarlo: `cosmovars check <file>` y `cosmovars eval <file> [ref]`.
 
-**Paso 2 — corte vertical hacia cosmoSys** (lado de cosmovars hecho el 2026-11-21; falta el plugin): el caso de uso que origina el proyecto se valida pronto, antes de sesiones, variantes y montajes, para comprobar con uso real el modelo de tablas, las referencias y las unidades.
+**Paso 2 — corte vertical hacia cosmoSys** (hecho el 2026-11-22): el caso de uso que origina el proyecto se valida pronto, antes de sesiones, variantes y montajes, para comprobar con uso real el modelo de tablas, las referencias y las unidades.
 - Un `GET` de solo lectura del snapshot (adelanto mínimo de M5; sin ACL, sesiones de servicio ni escritura). Antes de implementarlo se fija solo lo que pide de ADR-0011 y ADR-0013.
 - Referencias `${cv:…}` en el plugin Redmine `cosmosys_vars` (adelanto mínimo de M6, repo aparte).
 - Lo que salga del uso se registra antes del paso 3 y puede reordenar lo que queda.
+- Aprendido (2026-11-22), con un store de demostración en una instancia de pruebas de cosmoSys; falta uso real:
+  - Tablas, referencias con namespace y unidades bastan para el caso de uso; nada obliga a reordenar el paso 3.
+  - Las referencias se resuelven en vistas, informes y exportaciones mediante el registro de textos de presentación de cosmoSys, sin parches.
+  - Las baselines de presentación aprobada de cosmoSys no incluyen `${cv:…}`: un cambio de valor no marca un item aprobado. Necesita un cambio en cosmoSys; pasa a M6.
+  - Con el servicio caído, las referencias se muestran sin resolver. Guardar en cosmoSys el último valor conocido (caché o espejo) pasa a M6.
 
 **Paso 3 — el resto**
 - Backend `sqlite`.
@@ -70,6 +75,8 @@ Se hace en tres pasos (acordado el 2026-11-21): primero lo mínimo para guardar 
 ## M6 — UI e integración cosmoSys
 - UI web de tablas (ver/buscar/filtrar/editar/crear) servida por el servicio.
 - Plugin Redmine `cosmosys_vars` (repo aparte): settings, referencias `${cv:…}` (primera versión en el paso 2 de M2), pestaña.
+- Valores de cosmovars en las baselines de presentación aprobada de cosmoSys (cambio en cosmoSys).
+- Último valor conocido guardado en cosmoSys para cuando el servicio no responde: caché de lectura o espejo sincronizado por revisión. Se decide junto con una posible consolidación con los datos de proyecto de cosmoSys (csDatum).
 - `compose.cosmovars.yml` + opción en `cosmoSys_deploy`.
 
 ## Futuro / backlog
