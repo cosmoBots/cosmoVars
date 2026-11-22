@@ -8,23 +8,28 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 ## [Unreleased]
 
 ### Added
-- Service: `cosmovars serve <directory>` serves every `<name>.cvstore` of a directory (extra `service`; no authentication yet, it listens on `127.0.0.1` by default). `GET /v1/stores/{store}/snapshot?refs=a.b,ns.c.d` returns the resolved values of several references in one read-only request; references that do not exist are listed under `missing`. Stores open on first use and reopen when their files change.
+- Service: `cosmovars serve <directory>` serves every `<name>.cvstore` and `<name>.sqlite3` store of a directory (extra `service`; no authentication yet, it listens on `127.0.0.1` by default). `GET /v1/stores/{store}/snapshot?refs=a.b,ns.c.d` returns the resolved values of several references in one read-only request; references that do not exist are listed under `missing`. Stores open on first use and reopen when their files change.
 - `jsonfile` backend: `Store.open("project.cvstore")` saves a store as a directory with `store.json` and one JSON file per table, written in a canonical, diff-friendly form. Hand edits load as long as they are valid JSON; unknown fields raise `UnknownFieldWarning`. Writes are compare-and-swap against the head and a fingerprint of the files (`HeadMovedError`).
 - `Store.header`.
 - `sqlite` backend: `Store.open("project.sqlite3")` keeps the definitions and the full history in one SQLite file (WAL mode; keep it on a local volume, never on NFS/SMB). Writes are compare-and-swap against the head (`HeadMovedError`) and roll back as a whole. The service also serves `<name>.sqlite3` stores, and the CLI opens them.
 - Search: `Store.find(text, tags=…)` returns the parameters whose reference or description holds every word of `text`, ignoring case and accents, and that have every given tag. `cosmovars find <store> [text] [--tag T]` prints the matches like `eval`.
 - CLI: `cosmovars check <store>` lists parameters in error and notices, and `cosmovars eval <store> [ref]` prints `ref = value unit`. Exit code 0 if everything resolves, 1 if some parameter is in error, 2 if the command cannot run.
 - CLI: `cosmovars set <store> <ref> <expression> [--unit U] [--type T] [-m message]` writes one parameter as a revision and prints it; it never creates tables. `cosmovars export <store> <file> [--mode definitions|values] [--table T]` writes a file in the format of its suffix. Both exit with 1 if a written or exported value is in error.
+- CLI: `cosmovars import <store> <file> [--format F] [-m message]` imports definitions in one revision; it exits with 1 if a value of the store is in error afterwards.
+- `Store.table_description()` and `Store.set_table_description()`.
 - Readable computed units when a parameter declares none: related dimensions merge (`1000[kg/m**3] * 2[L]` gives `2 kg`), units that cancel out leave none (`50[Hz] * 2[s]` gives `100`), and `rpm` expands when that cancels a term (`1000[rpm] * 2[min]` gives `2000 rev`). SI derived units are never introduced or expanded (`kW*h` stays).
-- CSV export in `definitions` and `values` mode (`cosmovars.io.export`). One file holds several tables: the first column, `table`, has the qualified table name.
+- Import and export of tables (`cosmovars.io.export`, `cosmovars.io.import_`; the format comes from the file suffix). `definitions` mode carries what you write and can be imported back; `values` mode carries the evaluated snapshot and is export-only. An import is one revision: it creates missing tables, keeps the parameters the file does not mention and skips rows equal to the current definition.
+- CSV: one file holds several tables, with the qualified table name in the first column, `table`.
+- JSON: `{"mode", "tables"}` with each table in the form of a `jsonfile` table file. YAML (extra `yaml`) is the same document, read with YAML 1.2 rules (`no` stays text).
+- ODS spreadsheets with the standard library, and XLSX (extra `xlsx`) with the same layout: one sheet per table with the expression as text and the evaluated `value` and `value_unit` next to it, never native formulas; a `cosmovars` manifest sheet and a hidden `cosmovars_base` sheet. Importing a sheet applies it when the store has not changed since the export (or is empty).
 - Notices for fields that contradict themselves: `inverted_tolerance` (upper deviation below the lower one), `inconsistent_bounds` (`min` above `max`) and `negative_uncertainty`. They were accepted silently.
 - pyodide check: `tests/pyodide` runs the core test suite inside pyodide 314 (Node, Docker: `docker compose --profile pyodide run --build --rm pyodide`), and a CI `pyodide` job gates the merge (REQ-NFR-005, now in M2).
-- Example notebooks in `examples/`: getting started, mechanics and structures, mechatronics, and optical systems, each with several related tables; `tests/examples` runs them in the default suite without Jupyter and refreshes their stored outputs.
+- Example notebooks in `examples/`: getting started, mechanics and structures, mechatronics, optical systems, and files, exchange and the command line, each with several related tables; `tests/examples` runs them in the default suite without Jupyter and refreshes their stored outputs.
 - `README.md` in English, like the rest of the user-facing documentation (the design documentation stays in Spanish).
 - Design documentation: spec analysis, requirements catalogue, glossary, architecture, ADRs 0001–0019, roadmap, trade-offs, testing strategy, and development workflow.
 - Project skeleton: packaging (`uv`, hatchling), lint/format (ruff), type checking (mypy), tests (pytest + hypothesis), pre-commit hooks, GitHub Actions CI, Docker service stub.
 - Public API outline of the core (model, units port, expressions, graph, engine, overlays, store, backends, io, CLI, service) with milestone-gated tests traceable to requirement IDs.
-- ODS as reference spreadsheet format (stdlib), XLSX with the same layout, three-way sheet import (`cosmovars.io.sheets`).
+- Spreadsheet layout shared by ODS and XLSX (`cosmovars.io.sheets`).
 - `TableView`: table-relative parameter names (`store.table("chasis").set("largo", …)`).
 - Parameter fields `tolerance` (signed deviations), `uncertainty` (1σ) and `min`/`max`, with non-blocking `ValueWarning`s.
 - Store-level `strict` policy, explicit `lock()`/`unlock()`, structured `Origin` for mounted values, `CommitError` base class.
