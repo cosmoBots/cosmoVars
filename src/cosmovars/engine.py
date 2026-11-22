@@ -272,9 +272,9 @@ class _Run:
 
     # --- pass 1: nominals ------------------------------------------------------------
     def _nominals(self, dirty: Collection[Ref]) -> None:
-        order = self.graph.topological_order(dirty)
+        order, cycles = self.graph.plan(dirty)
         in_order = set(order)
-        for cycle in self.graph.cycles(dirty):
+        for cycle in cycles:
             path = [str(node) for node in cycle]
             for node in cycle:
                 if isinstance(node, Ref) and node in self.parameters:

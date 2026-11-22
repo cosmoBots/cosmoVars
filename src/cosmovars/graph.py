@@ -96,36 +96,27 @@ class DependencyGraph:
         One path per strongly connected component that loops; ``nodes`` restricts the
         search to a subset (a cycle only contains transitive dependents of its members).
         """
-        scope = self._scope(nodes)
-        result: list[Sequence[Node]] = []
-        for component in self._components(scope):
-            if len(component) > 1 or component[0] in self.dependencies(component[0]):
-                result.append(self._walk(component))
-        return result
+        return self.plan(nodes)[1]
 
     def topological_order(self, nodes: Iterable[Node] | None = None) -> list[Node]:
         """Evaluation order of ``nodes`` (default: all), excluding nodes in cycles."""
-        scope = self._scope(nodes)
-        cyclic = {n for c in self._components(scope) if self._loops(c) for n in c}
-        remaining: dict[Node, int] = {}
-        users: dict[Node, list[Node]] = {}
-        for node in scope:
-            if node in cyclic:
-                continue
-            inside = [d for d in self._deps[node] if d in scope and d not in cyclic]
-            remaining[node] = len(inside)
-            for dep in inside:
-                users.setdefault(dep, []).append(node)
-        ready = [n for n, count in remaining.items() if count == 0]
+        return self.plan(nodes)[0]
+
+    def plan(self, nodes: Iterable[Node] | None = None) -> tuple[list[Node], list[Sequence[Node]]]:
+        """:meth:`topological_order` and :meth:`cycles` of ``nodes`` in one pass.
+
+        Edges point from a node to its dependencies, and Tarjan's algorithm closes a
+        component only after every component it reaches: the components come out in
+        evaluation order, so no second sort is needed.
+        """
         order: list[Node] = []
-        while ready:
-            node = ready.pop()
-            order.append(node)
-            for user in users.get(node, ()):
-                remaining[user] -= 1
-                if remaining[user] == 0:
-                    ready.append(user)
-        return order
+        cycles: list[Sequence[Node]] = []
+        for component in self._components(self._scope(nodes)):
+            if self._loops(component):
+                cycles.append(self._walk(component))
+            else:
+                order.append(component[0])
+        return order, cycles
 
     # --- internals -------------------------------------------------------------------
     def _scope(self, nodes: Iterable[Node] | None) -> dict[Node, None]:

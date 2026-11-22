@@ -47,6 +47,19 @@ def test_topological_order() -> None:
     assert order.index(A) < order.index(B) < order.index(C)
 
 
+@pytest.mark.req("REQ-DEP-003")
+@pytest.mark.milestone("M2")
+@pytest.mark.parametrize("given", ["all", "dependents first"])
+def test_plan_orders_dependencies_first_and_leaves_cycles_out(given: str) -> None:
+    """Order and cycles from one pass; a dependent of a cycle is still evaluated."""
+    y = Ref(None, "u", "y")
+    g = graph({A: set(), B: {A}, C: {A, B}, X: {y}, y: {X}, D: {C, X}})
+    order, cycles = g.plan(None if given == "all" else [D, C, B, A, X, y])
+    assert order.index(A) < order.index(B) < order.index(C) < order.index(D)
+    assert not {X, y} & set(order)
+    assert [set(c) for c in cycles] == [{X, y}]
+
+
 @pytest.mark.req("REQ-DEP-008")
 def test_dependencies_and_dependents() -> None:
     g = graph({B: {A}, C: {B}, D: {A}})
