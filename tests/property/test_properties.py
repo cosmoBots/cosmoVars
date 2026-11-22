@@ -13,6 +13,7 @@ from cosmovars.engine import evaluate_all
 from cosmovars.expr import parse
 from cosmovars.graph import DependencyGraph
 from cosmovars.units import get_unit_system
+from tests.support import examples
 
 pytestmark = pytest.mark.milestone("M1")
 
@@ -30,7 +31,7 @@ def dag_store(draw: st.DrawFn) -> tuple[list[tuple[str, str]], int, str]:
 
 
 @pytest.mark.req("REQ-DEP-005")
-@settings(max_examples=50, deadline=None)
+@settings(max_examples=examples(50), deadline=None)
 @given(dag_store())
 def test_incremental_equals_full_evaluation(case: tuple[list[tuple[str, str]], int, str]) -> None:
     defs, changed, new_expr = case
@@ -57,7 +58,7 @@ def test_incremental_equals_full_evaluation(case: tuple[list[tuple[str, str]], i
 
 
 @pytest.mark.req("REQ-EXP-006")
-@settings(max_examples=300, deadline=None)
+@settings(max_examples=examples(300), deadline=None)
 @given(st.text(max_size=80))
 def test_parser_only_raises_expression_errors(text: str) -> None:
     with contextlib.suppress(ExpressionError):

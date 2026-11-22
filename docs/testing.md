@@ -35,7 +35,7 @@ def test_self_reference_is_reported_as_cycle(): ...
 | `tests/service/` | API con cliente de test; contrato OpenAPI; auth y ACL | M5 |
 | `tests/golden/` | Valores de referencia por versión de semántica: stores de ejemplo con valores esperados; cualquier cambio no intencionado falla (ADR-0016). Incluye tests de migración desde ficheros de formatos anteriores | M1–M2 |
 | `tests/examples/` | Los notebooks de [`examples/`](../examples/README.md) se ejecutan sin errores (sin Jupyter; `python -m tests.examples.notebooks` regenera sus salidas) | M1 |
-| `tests/pyodide/` | Arnés que ejecuta en pyodide (Docker, Node) `unit`, `golden`, `property`, `versioning` y `examples`; quedan fuera hilos (`concurrency`), subprocesos (`architecture`), el servicio y el rendimiento, y los extras se saltan. `run_tests.py` dice qué corre (REQ-NFR-005) | M2 |
+| `tests/pyodide/` | Arnés que ejecuta en pyodide (Docker, Node) `unit`, `golden`, `property`, `versioning` y `examples`; quedan fuera hilos (`concurrency`), subprocesos (`architecture`), el servicio y el rendimiento, y los extras se saltan; los tests de propiedades usan la quinta parte de sus ejemplos (`COSMOVARS_EXAMPLES_SCALE`). `run_tests.py` dice qué corre (REQ-NFR-005) | M2 |
 | `tests/performance/` | Presupuestos de [tradeoffs](tradeoffs.md) (cadena de 200 y store denso), huella de `import`; validación de los generadores sintéticos (suite por defecto) | M0–M1 (`perf`) |
 
 ## Casos clave por área (resumen)
