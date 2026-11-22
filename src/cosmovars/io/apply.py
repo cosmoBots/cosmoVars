@@ -33,12 +33,18 @@ class Definition:
     where: str  # location for error messages, e.g. ``geom.csv, line 3``
 
 
-def apply_definitions(store: Store, definitions: Sequence[Definition], message: str = "") -> None:
+def apply_definitions(
+    store: Store,
+    definitions: Sequence[Definition],
+    message: str = "",
+    tables: Mapping[str, str] | None = None,
+) -> None:
     """Write ``definitions`` into ``store`` as a single revision, or nothing at all.
 
-    Missing tables are created; parameters of the store that the file does not mention
-    are kept. A row equal to the current definition is skipped, so importing an unchanged
-    export of a locked parameter is not an error. Raises
+    Missing tables are created, also those of ``tables`` (qualified name -> description,
+    used only when the table is new) that have no definitions. Parameters of the store
+    that the file does not mention are kept. A row equal to the current definition is
+    skipped, so importing an unchanged export of a locked parameter is not an error. Raises
     :class:`~cosmovars.errors.ModelError` with the location of the first bad row.
     """
     seen: set[tuple[str, str]] = set()
@@ -48,6 +54,13 @@ def apply_definitions(store: Store, definitions: Sequence[Definition], message: 
         seen.add((row.table, row.name))
     with store.transaction(message):
         known = set(store.tables())
+        for table, description in (tables or {}).items():
+            if table not in known:
+                try:
+                    store.create_table(table, description=description)
+                except CosmovarsError as exc:
+                    raise ModelError(f"table {table!r}: {exc}") from exc
+                known.add(table)
         for row in definitions:
             ref = f"{row.table}.{row.name}"
             try:
@@ -88,7 +101,7 @@ def _unchanged(existing: Parameter, row: Definition) -> bool:
             uncertainty=_text(fields, "uncertainty", existing.uncertainty),
             min=_text(fields, "min", existing.min),
             max=_text(fields, "max", existing.max),
-            meta=existing.meta,
+            meta=fields.get("meta", existing.meta),
         )
     except CosmovarsError:
         return False  # not a valid definition: let set() report it

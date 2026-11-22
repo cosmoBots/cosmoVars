@@ -129,3 +129,7 @@ Alternativas descartadas:
   - Una columna ausente conserva el valor del campo y una celda vacía lo borra (`type` no se borra: vacío lo conserva). Una fila igual a la definición actual se salta, así que reimportar un export sin cambios no choca con un parámetro bloqueado ni crea revisión.
   - Un CSV en modo `values` se rechaza. Las columnas desconocidas dan `UnknownFieldWarning`; `value`, `status` y `notices` se ignoran en silencio. `tol_upper` y `tol_lower` van juntas.
   - La CLI `import` sale con 1 si algún valor del store queda en error tras importar, y con 2 si no puede ejecutarse (nada escrito).
+- 2026-11-22: JSON de import/export (M2, paso 3):
+  - Un fichero con cualquier número de tablas: `{"mode": "definitions", "tables": {"ns.tabla": {"description": …, "parameters": {…}}}}`, cada tabla con la misma forma que un fichero de tabla de `jsonfile` (reutiliza su serializador, forma canónica). Se eligió frente a una lista de filas como el CSV.
+  - En `definitions` se exportan también las tablas vacías. Al importar, un parámetro se sustituye entero (un campo ausente toma su valor por defecto, porque la forma canónica omite los valores por defecto), y la descripción solo se usa al crear la tabla. Nuevo `Store.table_description(nombre)` para leerla.
+  - En `values`, cada parámetro da `value` (`null` en error), `unit` y `status`, y además `tolerance`, `uncertainty`, `min`, `max`, `notices` (códigos) y `error` (`code`, `message`) cuando los hay. No se puede importar.

@@ -181,9 +181,9 @@ class JsonFileBackend:
             state = StoreState(header, revision.id, state.tables, state.default_units)
             # Serialise everything before writing anything: a value JSON cannot hold
             # fails here and leaves the files as they were.
-            texts = {key: _dumps(_table_to_json(state.tables[key])) for key in touched
+            texts = {key: dumps(_table_to_json(state.tables[key])) for key in touched
                      if key in state.tables}  # fmt: skip
-            header_text = _dumps(_header_to_json(header, revision.id, state.default_units))
+            header_text = dumps(_header_to_json(header, revision.id, state.default_units))
             for key in sorted(touched, key=_sort_key):
                 file = self._table_file(key)
                 if key in texts:
@@ -331,7 +331,7 @@ def _header_from_json(data: Any) -> tuple[StoreHeader, int | None, tuple[str, ..
 def _table_to_json(table: Table) -> dict[str, Any]:
     return {
         "description": table.description,
-        "parameters": {name: _parameter_to_json(p) for name, p in table.parameters.items()},
+        "parameters": {name: parameter_to_json(p) for name, p in table.parameters.items()},
     }
 
 
@@ -343,13 +343,13 @@ def _table_from_json(key: TableKey, data: Any, where: str) -> Table:
         raise ModelError(f"{where}: description must be text")
     params = _object(obj.get("parameters", {}), f"{where}: parameters")
     parameters = {
-        name: _parameter_from_json(name, value, f"{where}: parameter {name!r}")
+        name: parameter_from_json(name, value, f"{where}: parameter {name!r}")
         for name, value in params.items()
     }
     return Table(key[1], key[0], description, parameters)
 
 
-def _parameter_to_json(param: Parameter) -> dict[str, Any]:
+def parameter_to_json(param: Parameter) -> dict[str, Any]:
     """Only the fields that differ from their default, besides the expression."""
     data: dict[str, Any] = {"expression": param.expression}
     if param.type is not ParamType.FLOAT:
@@ -373,7 +373,8 @@ def _parameter_to_json(param: Parameter) -> dict[str, Any]:
     return data
 
 
-def _parameter_from_json(name: str, data: Any, where: str) -> Parameter:
+def parameter_from_json(name: str, data: Any, where: str) -> Parameter:
+    """A parameter from its JSON object; absent fields take their default."""
     obj = _object(data, where)
     _warn_unknown(obj, _PARAMETER_FIELDS, where)
     if "expression" not in obj:
@@ -462,6 +463,11 @@ def _read_json(file: Path, root: Path) -> Any:
         text = file.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:
         raise ModelError(f"{where}: not UTF-8 text ({exc.reason})") from None
+    return loads(text, where)
+
+
+def loads(text: str, where: str) -> Any:
+    """Parse JSON text, rejecting duplicate keys; :class:`ModelError` names ``where``."""
     try:
         return json.loads(text, object_pairs_hook=_no_duplicates)
     except json.JSONDecodeError as exc:
@@ -484,7 +490,7 @@ def _no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def _dumps(data: Any) -> str:
+def dumps(data: Any) -> str:
     """Canonical form: sorted keys, two-space indentation, final newline."""
     try:
         return json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
@@ -493,7 +499,7 @@ def _dumps(data: Any) -> str:
 
 
 def _write_json(file: Path, data: Any) -> None:
-    _replace(file, _dumps(data))
+    _replace(file, dumps(data))
 
 
 def _replace(file: Path, text: str) -> None:

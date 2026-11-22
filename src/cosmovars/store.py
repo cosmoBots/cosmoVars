@@ -697,6 +697,13 @@ class Store(ParameterSpace):
         """Qualified names of all tables (REQ-TAB-004)."""
         return sorted(_qualified(key) for key in self._published.tables)
 
+    def table_description(self, name: str) -> str:
+        """Description of the table ``name`` (``table`` or ``ns.table``)."""
+        found = self._published.tables.get(_split_table(name))
+        if found is None:
+            raise ModelError(f"no table {name!r}")
+        return found
+
     # --- tables --------------------------------------------------------------------------
     @_locked
     def create_table(self, name: str, *, description: str = "") -> TableView:

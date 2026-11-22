@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import sys
 import types
 from pathlib import Path
@@ -41,9 +42,8 @@ def definitions(store: Store) -> dict[str, Any]:
 
 
 @pytest.mark.req("REQ-IO-003", "REQ-IO-001", "REQ-IO-014")
-@pytest.mark.parametrize(
-    "suffix", [".json", pytest.param(".csv", marks=pytest.mark.milestone("M2", step=3))]
-)
+@pytest.mark.milestone("M2", step=3)
+@pytest.mark.parametrize("suffix", [".json", ".csv"])
 def test_definitions_round_trip(sample: Store, tmp_path: Path, suffix: str) -> None:
     path = tmp_path / f"geom{suffix}"
     cvio.export(sample, path, mode="definitions")
@@ -225,3 +225,105 @@ def test_csv_import_of_a_locked_parameter(sample: Store, tmp_path: Path) -> None
     with pytest.raises(ModelError, match="locked"):
         cvio.import_(sample, write_csv(path, text))
     assert sample.parameter("geom.ancho").expression == "120[mm]"
+
+
+# --- JSON (M2 step 3) -----------------------------------------------------------------
+@pytest.mark.milestone("M2", step=3)
+@pytest.mark.req("REQ-IO-001", "REQ-IO-014")
+def test_json_round_trip_keeps_tables_and_metadata(sample: Store, tmp_path: Path) -> None:
+    sample.create_table("ns.empty", description="nothing yet")
+    sample.set("geom.ancho", "120[mm]", meta={"source": "drawing 7"})
+    path = tmp_path / "all.json"
+    cvio.export(sample, path)
+    loaded = Store()
+    cvio.import_(loaded, path)
+    assert loaded.tables() == ["geom", "ns.empty"]
+    assert loaded.table_description("ns.empty") == "nothing yet"
+    assert definitions(loaded) == definitions(sample)
+    assert loaded.parameter("geom.ancho").meta == {"source": "drawing 7"}
+
+
+@pytest.mark.milestone("M2", step=3)
+def test_json_export_is_canonical(sample: Store, tmp_path: Path) -> None:
+    path = tmp_path / "geom.json"
+    cvio.export(sample, path, tables=["geom"])
+    text = path.read_text(encoding="utf-8")
+    data = json.loads(text)
+    assert data["mode"] == "definitions"
+    assert data["tables"]["geom"]["parameters"]["alto"] == {"expression": "ancho * 2", "unit": "mm"}
+    assert text.endswith("}\n")
+    assert "\r" not in text
+    assert text == json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+
+@pytest.mark.milestone("M2", step=3)
+@pytest.mark.req("REQ-IO-014")
+def test_json_values_export(sample: Store, tmp_path: Path) -> None:
+    sample.set("geom.roto", "falta * 2")
+    path = tmp_path / "v.json"
+    cvio.export(sample, path, mode="values")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["mode"] == "values"
+    geom = data["tables"]["geom"]
+    assert geom["alto"] == {"value": 240, "unit": "mm", "status": "ok"}
+    assert geom["ancho"]["tolerance"] == {"upper": 0.2, "lower": -0.1}
+    assert geom["roto"]["value"] is None
+    assert geom["roto"]["error"]["code"] == "unresolved_reference"
+    with pytest.raises(ModelError, match="values export cannot be imported"):
+        cvio.import_(sample, path)
+
+
+@pytest.mark.milestone("M2", step=3)
+def test_json_import_replaces_a_parameter_as_a_whole(sample: Store, tmp_path: Path) -> None:
+    path = tmp_path / "in.json"
+    doc = {"tables": {"geom": {"parameters": {"ancho": {"expression": "130[mm]"}}}}}
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    cvio.import_(sample, path)
+    param = sample.parameter("geom.ancho")
+    assert (param.expression, param.unit, param.description, param.tolerance) == (
+        "130[mm]", None, "", None
+    )  # fmt: skip
+    assert sample.parameter("geom.alto").expression == "ancho * 2"  # not in the file: kept
+
+
+@pytest.mark.milestone("M2", step=3)
+@pytest.mark.parametrize(
+    ("doc", "message"),
+    [
+        ("[]", "must be a JSON object"),
+        ('{"mode": "x"}', "mode must be 'definitions'"),
+        ('{"tables": {"geom": {"parameters": {"a": {}}}}}', "parameter 'a': missing expression"),
+        ('{"tables": {"geom": {"description": 3}}}', "description must be text"),
+        ('{"tables": {"bad name": {}}}', "table 'bad name'"),
+        ('{"tables": {"geom": {"parameters": {"a": {"expression": "1 +"}}}}}', "geom.a"),
+        ('{"tables": {}, "tables": {}}', "duplicate key 'tables'"),
+    ],
+)
+def test_json_import_rejects_malformed_files(
+    sample: Store, tmp_path: Path, doc: str, message: str
+) -> None:
+    path = tmp_path / "in.json"
+    path.write_text(doc, encoding="utf-8")
+    head = sample.head
+    with pytest.raises(ModelError, match=message):
+        cvio.import_(sample, path)
+    assert sample.head == head
+
+
+@pytest.mark.milestone("M2", step=3)
+def test_json_import_warns_on_unknown_fields(sample: Store, tmp_path: Path) -> None:
+    path = tmp_path / "in.json"
+    path.write_text('{"author": "x", "tables": {"geom": {"colour": 1}}}', encoding="utf-8")
+    with pytest.warns(UnknownFieldWarning) as caught:
+        cvio.import_(sample, path)
+    assert [str(w.message).split(":")[0] for w in caught] == ["in.json", "in.json"]
+
+
+@pytest.mark.milestone("M2", step=3)
+def test_table_description(sample: Store) -> None:
+    sample.create_table("ns.mat", description="materials")
+    assert (sample.table_description("ns.mat"), sample.table_description("geom")) == (
+        "materials", ""
+    )  # fmt: skip
+    with pytest.raises(ModelError, match="no table 'nope'"):
+        sample.table_description("nope")
