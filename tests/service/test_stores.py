@@ -93,3 +93,26 @@ def test_parse_refs() -> None:
             parse_refs(text)
     with pytest.raises(ValueError, match="too many"):
         parse_refs(",".join(f"t.p{i}" for i in range(MAX_REFS + 1)))
+
+
+@pytest.mark.milestone("M2", step=3)
+def test_sqlite_stores_are_served_and_reopened(root: Path) -> None:
+    Store.open(root / "plant.sqlite3").create_table("t")
+    registry = StoreRegistry(root)
+    assert registry.names() == ["plant", "proj"]
+    first = registry.get("plant")
+    assert registry.get("plant") is first
+    Store.open(root / "plant.sqlite3").set("t.a", "2")  # e.g. the CLI
+    again = registry.get("plant")
+    assert again is not first
+    assert again.value("t.a") == 2
+    with pytest.raises(UnknownStoreError):
+        registry.get("nope")
+    assert not (root / "nope.sqlite3").exists()  # a read never creates a store
+
+
+@pytest.mark.milestone("M2", step=3)
+def test_a_name_with_two_stores_is_an_error(root: Path) -> None:
+    Store.open(root / "proj.sqlite3")
+    with pytest.raises(ModelError, match=r"proj.cvstore and proj.sqlite3"):
+        StoreRegistry(root).get("proj")

@@ -55,11 +55,15 @@ def build_parser() -> argparse.ArgumentParser:
     for name, (_, help_text) in COMMANDS.items():
         cmd = sub.add_parser(name, help=help_text)
         if name == "serve":
-            cmd.add_argument("directory", help="directory with the <name>.cvstore stores")
+            cmd.add_argument(
+                "directory", help="directory with the <name>.cvstore and <name>.sqlite3 stores"
+            )
             cmd.add_argument("--host", default="127.0.0.1", help="default: %(default)s")
             cmd.add_argument("--port", type=int, default=8000, help="default: %(default)s")
         elif name in _HANDLERS:
-            cmd.add_argument("store", help="path of the store (a *.cvstore directory)")
+            cmd.add_argument(
+                "store", help="path of the store (a *.cvstore directory or a *.sqlite3 file)"
+            )
             if name == "eval":
                 cmd.add_argument("ref", nargs="?", help="parameter to print (default: all)")
             elif name == "set":
@@ -238,8 +242,8 @@ _HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
 def _open(path_text: str) -> Store:
     """Open an existing store; never create one (a typo would make an empty store)."""
     path = Path(path_text)
-    if not path.is_dir():
-        raise _CannotRunError(f"{path} is not a store directory")
+    if not (path.is_file() if path.suffix == ".sqlite3" else path.is_dir()):
+        raise _CannotRunError(f"{path} is not a store (a *.cvstore directory or *.sqlite3 file)")
     with _warnings_to_stderr():
         try:
             return Store.open(path)

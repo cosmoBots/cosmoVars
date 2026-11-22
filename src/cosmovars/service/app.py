@@ -36,8 +36,9 @@ def health_payload() -> dict[str, Any]:
 def create_app(stores: str | Path | None = None) -> Any:
     """Build the Starlette app.
 
-    ``stores`` is the directory whose ``<name>.cvstore`` stores are served (default: the
-    ``COSMOVARS_STORES`` environment variable). Without one, only ``/health`` exists.
+    ``stores`` is the directory whose ``<name>.cvstore`` and ``<name>.sqlite3`` stores are
+    served (default: the ``COSMOVARS_STORES`` environment variable). Without one, only
+    ``/health`` exists.
     """
     applications = require("starlette.applications", extra="service", feature="the service")
     responses = require("starlette.responses", extra="service", feature="the service")

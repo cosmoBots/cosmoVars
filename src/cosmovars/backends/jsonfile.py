@@ -112,13 +112,13 @@ class JsonFileBackend:
             raise ModelError(
                 f"cannot create the store {self.path}: its parent does not exist"
             ) from None
-        _write_json(self.path / HEADER_FILE, _header_to_json(StoreHeader(), None, ()))
+        _write_json(self.path / HEADER_FILE, header_to_json(StoreHeader(), None, ()))
 
     def _read(self) -> StoreState:
         header_path = self.path / HEADER_FILE
         if not header_path.is_file():
             raise ModelError(f"{self.path} is not a cosmovars store: it has no {HEADER_FILE}")
-        header, head, default_units = _header_from_json(_read_json(header_path, self.path))
+        header, head, default_units = header_from_json(_read_json(header_path, self.path))
         tables: dict[TableKey, Table] = {}
         tables_dir = self.path / TABLES_DIR
         if tables_dir.is_dir():
@@ -161,7 +161,7 @@ class JsonFileBackend:
             self.load()
         assert self._state is not None
         with _Lock(self.path / LOCK_FILE, expected_head):
-            current = _header_from_json(_read_json(self.path / HEADER_FILE, self.path))[1]
+            current = header_from_json(_read_json(self.path / HEADER_FILE, self.path))[1]
             if current != expected_head:
                 raise HeadMovedError(expected_head, current)
             if self._files_fingerprint() != self._fingerprint:
@@ -183,7 +183,7 @@ class JsonFileBackend:
             # fails here and leaves the files as they were.
             texts = {key: dumps(_table_to_json(state.tables[key])) for key in touched
                      if key in state.tables}  # fmt: skip
-            header_text = dumps(_header_to_json(header, revision.id, state.default_units))
+            header_text = dumps(header_to_json(header, revision.id, state.default_units))
             for key in sorted(touched, key=_sort_key):
                 file = self._table_file(key)
                 if key in texts:
@@ -275,9 +275,10 @@ def _valid_name(name: str) -> bool:
 
 
 # --- JSON <-> model -------------------------------------------------------------------
-def _header_to_json(
+def header_to_json(
     header: StoreHeader, head: int | None, default_units: Sequence[str]
 ) -> dict[str, Any]:
+    """The header fields of ``store.json`` (also the ``meta`` table of SQLite stores)."""
     data: dict[str, Any] = {
         "format_version": header.format_version,
         "semantics": {
@@ -294,8 +295,10 @@ def _header_to_json(
     return data
 
 
-def _header_from_json(data: Any) -> tuple[StoreHeader, int | None, tuple[str, ...]]:
-    where = HEADER_FILE
+def header_from_json(
+    data: Any, where: str = HEADER_FILE
+) -> tuple[StoreHeader, int | None, tuple[str, ...]]:
+    """Header, head and default units, checking the format version; errors name ``where``."""
     obj = _object(data, where)
     version = obj.get("format_version")
     if not isinstance(version, int) or isinstance(version, bool):

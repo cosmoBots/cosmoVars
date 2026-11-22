@@ -1,9 +1,11 @@
-"""The stores a service instance serves: every ``<name>.cvstore`` of one directory.
+"""The stores a service instance serves: every ``<name>.cvstore`` directory and every
+``<name>.sqlite3`` file of one directory.
 
 One instance serves many stores (ADR-0011, 2026-11-21): a new Redmine project only needs
 its directory, not a new deployment. A store is opened the first time it is asked for
 and reopened when its files change (a CLI write, a manual edit, ``git pull``), so
-readers always see what is on disk.
+readers always see what is on disk. A name with both a directory and a file is an error:
+the service never picks one of them silently.
 """
 
 from __future__ import annotations
@@ -15,7 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from cosmovars.backends.jsonfile import JsonFileBackend
-from cosmovars.errors import CosmovarsError
+from cosmovars.backends.sqlite import SQLiteBackend
+from cosmovars.errors import CosmovarsError, ModelError
 from cosmovars.model import Ref
 from cosmovars.store import Store
 
@@ -26,6 +29,7 @@ STORE_NAME = re.compile(r"[A-Za-z0-9_-]+")
 MAX_REFS = 1000
 
 STORE_SUFFIX = ".cvstore"
+SQLITE_SUFFIX = ".sqlite3"
 
 
 class UnknownStoreError(CosmovarsError, LookupError):
@@ -49,30 +53,50 @@ class StoreRegistry:
         """
         if not STORE_NAME.fullmatch(name):
             raise UnknownStoreError(f"invalid store name {name!r}")
-        path = self.root / f"{name}{STORE_SUFFIX}"
         with self._lock:
             store = self._stores.get(name)
             if store is not None and not _changed(store):
                 return store
             self._stores.pop(name, None)
-            if not (path / "store.json").is_file():  # never create a store on a read
+            paths = self._paths(name)  # never create a store on a read
+            if not paths:
                 raise UnknownStoreError(f"no store {name!r}")
-            store = self._stores[name] = Store.open(path)
+            if len(paths) > 1:
+                raise ModelError(
+                    f"store {name!r} is both {paths[0].name} and {paths[1].name}; "
+                    "keep only one of them"
+                )
+            store = self._stores[name] = Store.open(paths[0])
             return store
 
     def names(self) -> list[str]:
         """Names of the stores in the directory, whether opened or not."""
-        return sorted(
-            p.name.removesuffix(STORE_SUFFIX)
-            for p in self.root.glob(f"*{STORE_SUFFIX}")
-            if STORE_NAME.fullmatch(p.name.removesuffix(STORE_SUFFIX))
-            and (p / "store.json").is_file()
-        )
+        names = {
+            p.name.removesuffix(p.suffix)
+            for suffix in (STORE_SUFFIX, SQLITE_SUFFIX)
+            for p in self.root.glob(f"*{suffix}")
+        }
+        return sorted(n for n in names if STORE_NAME.fullmatch(n) and self._paths(n))
+
+    def _paths(self, name: str) -> list[Path]:
+        """The existing stores called ``name``: normally one, none or two otherwise."""
+        directory = self.root / f"{name}{STORE_SUFFIX}"
+        file = self.root / f"{name}{SQLITE_SUFFIX}"
+        return [
+            path
+            for path, exists in (
+                (directory, (directory / "store.json").is_file()),
+                (file, file.is_file()),
+            )
+            if exists
+        ]
 
 
 def _changed(store: Store) -> bool:
     backend = store.backend
-    return not isinstance(backend, JsonFileBackend) or backend.changed_on_disk()
+    if isinstance(backend, JsonFileBackend | SQLiteBackend):
+        return backend.changed_on_disk()
+    return True
 
 
 def snapshot_payload(store: Store, refs: Sequence[str]) -> dict[str, Any]:

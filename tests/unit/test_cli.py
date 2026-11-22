@@ -51,6 +51,18 @@ def test_set_is_a_direct_write(store_path: Path) -> None:
     assert reopened.head == head + 1
 
 
+@pytest.mark.milestone("M2", step=3)
+def test_commands_work_on_sqlite_stores(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "p.sqlite3"
+    assert main(["check", str(path)]) == 2  # never creates a store
+    assert not path.exists()
+    Store.open(path).create_table("t")
+    assert main(["set", str(path), "t.a", "2[m]", "--unit", "mm"]) == 0
+    capsys.readouterr()
+    assert main(["eval", str(path), "t.a"]) == 0
+    assert capsys.readouterr().out.strip() == "t.a = 2000 mm"
+
+
 @pytest.mark.milestone("M0")
 def test_sessions_have_no_command() -> None:
     """Sessions live in memory and would not survive between invocations (ADR-0007)."""

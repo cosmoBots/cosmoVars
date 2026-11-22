@@ -23,10 +23,12 @@ BACKENDS: dict[str, Callable[[Path], Backend]] = {
     "jsonfile": lambda tmp: JsonFileBackend(tmp / "p.cvstore"),
     "sqlite": lambda tmp: SQLiteBackend(tmp / "p.sqlite3"),
 }
-#: Step 1 of M2 (docs/roadmap.md) covers ``jsonfile``; the rest waits for its milestone.
+#: Steps of M2 (docs/roadmap.md): ``jsonfile`` in step 1, ``sqlite`` in step 3; the
+#: in-memory backend has no step (its ``load()`` with history is planned for M4).
 STEP_1 = pytest.mark.milestone("M2", step=1)
-ALL = [pytest.param(kind, marks=STEP_1) if kind == "jsonfile" else kind for kind in BACKENDS]
-PERSISTENT = [pytest.param("jsonfile", marks=STEP_1), "sqlite"]
+STEP_3 = pytest.mark.milestone("M2", step=3)
+ALL = ["memory", pytest.param("jsonfile", marks=STEP_1), pytest.param("sqlite", marks=STEP_3)]
+PERSISTENT = [pytest.param("jsonfile", marks=STEP_1), pytest.param("sqlite", marks=STEP_3)]
 
 
 def revision(id: int, parent: int | None) -> Revision:
@@ -90,6 +92,7 @@ def test_jsonfile_detects_external_edits(tmp_path: Path) -> None:
         backend.read(0)
 
 
+@STEP_3
 @pytest.mark.req("REQ-IO-007")
 def test_sqlite_write_is_transactional(tmp_path: Path) -> None:
     backend = SQLiteBackend(tmp_path / "p.sqlite3")
@@ -124,6 +127,7 @@ def test_newer_format_is_rejected(tmp_path: Path) -> None:
         open_store("jsonfile", tmp_path).tables()
 
 
+@STEP_3
 @pytest.mark.req("REQ-SEM-005")
 def test_store_keeps_its_pinned_semantics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A newer engine reads ``ENGINE_SEMANTICS`` at call time (``current_semantics``)."""
