@@ -62,7 +62,7 @@ LibreOffice es la herramienta de hoja de cálculo del ecosistema cosmoSys, que y
 
 - **ODS en el núcleo, solo stdlib**: un `.ods` es un zip con XML; se escribe y lee con `zipfile` y `xml.etree`. Sin extra, compatible con pyodide.
 - **Layout común ODS/XLSX**:
-  - Una hoja por tabla (nombre cualificado `ns.tabla`), columnas `name`, `expression`, `unit`, `type`, `tol_upper`, `tol_lower`, `uncertainty`, `min`, `max`, `description`, `tags`, `locked` y, solo informativas, `value`, `status` y `notices` (`DEFINITION_COLUMNS`/`VALUE_COLUMNS` en `io/sheets.py`).
+  - Una hoja por tabla (nombre cualificado `ns.tabla`), columnas `name`, `expression`, `unit`, `type`, `tol_upper`, `tol_lower`, `uncertainty`, `min`, `max`, `description`, `tags`, `locked` y, solo informativas, `value`, `value_unit` (añadida el 2026-11-22), `status` y `notices` (`DEFINITION_COLUMNS`/`VALUE_COLUMNS` en `io/sheets.py`).
   - Hoja `cosmovars` (manifiesto): `format` (`cosmovars-sheet-v1`), `store_id`, `base_head`, `semantics`, `export_id`, `exported_at`, `written_by`.
   - Hoja de control `cosmovars_base` (oculta): definición base de cada fila en el momento de exportar.
   - Nunca fórmulas nativas: las celdas se escriben como texto o número (ver Consecuencias).
@@ -140,3 +140,4 @@ Alternativas descartadas:
   - Todas las hojas menos `cosmovars` y `cosmovars_base` son tablas; una tabla con alguno de esos nombres da `SheetError` al exportar. Las tablas vacías salen como una hoja con solo la cabecera. Las hojas no llevan la descripción de la tabla: el import la conserva.
   - Manifiesto: una fila `clave, valor` por clave; `semantics` como JSON; `base_head` vacío si el store no tiene revisiones.
   - Lector y escritor con la stdlib (`zipfile`, `xml.etree`); el escritor pone una fecha fija en el zip (ficheros iguales para libros iguales). Probado con LibreOffice 6.0 en modo headless (abrir y guardar conserva la hoja oculta, los espacios dobles y los saltos de línea).
+  - Columna informativa `value_unit` tras `value`, con la unidad del valor resuelto, siempre rellena (vacía si no tiene unidad o está en error). Sin ella, un parámetro sin unidad declarada (`alto = ancho * 2`) mostraba `240` sin unidad visible. Se descartaron `value` como texto (`"240 mm"`, deja de ser un número), un formato de número con sufijo (estilos por unidad en ODS y XLSX, frágil entre versiones) y rellenar `unit` con la unidad calculada (al reimportar cambiaría la definición).

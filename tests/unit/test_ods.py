@@ -125,6 +125,18 @@ def test_export_layout(store: Store, tmp_path: Path) -> None:
     assert book.sheets[BASE_SHEET][1][:3] == ["geom", "alto", "ancho * 2"]
 
 
+def test_value_unit_shows_the_unit_of_the_value(store: Store, tmp_path: Path) -> None:
+    store.set("geom.doble", "ancho * 2")  # no declared unit
+    store.set("geom.roto", "falta * 2", unit="mm")
+    cvio.export(store, tmp_path / "p.ods")
+    header, *rows = ods_io.read_workbook(tmp_path / "p.ods").sheets["geom"]
+    cells = {row[0]: dict(zip(header, row, strict=False)) for row in rows}
+    assert (cells["doble"]["unit"], cells["doble"]["value"]) == (None, 240)
+    assert cells["doble"]["value_unit"] == "mm"
+    assert cells["ancho"]["value_unit"] == "mm"  # always filled, also when declared
+    assert cells["roto"].get("value_unit") is None  # in error: no value, no unit
+
+
 def test_sheets_have_no_values_mode(store: Store, tmp_path: Path) -> None:
     with pytest.raises(FormatNotSupportedError, match="'ods' has no 'values' mode"):
         cvio.export(store, tmp_path / "p.ods", mode="values")

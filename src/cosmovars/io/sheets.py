@@ -35,12 +35,13 @@ MANIFEST_SHEET = "cosmovars"
 BASE_SHEET = "cosmovars_base"  # hidden control sheet with the base definitions
 
 #: Editable columns, in order; tolerance, uncertainty and bounds are expressions
-#: (ADR-0017). ``value``, ``status`` and ``notices`` are informative only.
+#: (ADR-0017). The value columns are informative only: ``value_unit`` is the unit of
+#: ``value``, which ``unit`` (the declared one) does not show when it is empty.
 DEFINITION_COLUMNS = (
     "name", "expression", "unit", "type", "tol_upper", "tol_lower", "uncertainty", "min", "max",
     "description", "tags", "locked",
 )  # fmt: skip
-VALUE_COLUMNS = ("value", "status", "notices")
+VALUE_COLUMNS = ("value", "value_unit", "status", "notices")
 MANIFEST_KEYS = (
     "format", "store_id", "base_head", "semantics", "export_id", "exported_at", "written_by",
 )  # fmt: skip
@@ -155,7 +156,7 @@ def cell_text(value: object) -> str:
 
 
 def _value_cells(entry: ResolvedValue) -> list[Any]:
-    """``value`` (a number cell when numeric, empty in error), ``status`` and ``notices``."""
+    """Cells in :data:`VALUE_COLUMNS` order; ``value`` is a number cell when numeric."""
     value = entry.value
     if entry.error is not None:
         cell: Any = ""
@@ -163,7 +164,9 @@ def _value_cells(entry: ResolvedValue) -> list[Any]:
         cell = value
     else:
         cell = cell_text(value)
-    return [cell, entry.status.value, "; ".join(n.code.value for n in entry.notices)]
+    notices = "; ".join(n.code.value for n in entry.notices)
+    unit = "" if entry.error is not None else entry.unit or ""
+    return [cell, unit, entry.status.value, notices]
 
 
 def _semantics(store: Store) -> dict[str, Any]:
