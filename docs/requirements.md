@@ -120,7 +120,7 @@
 | REQ-VER-005 | Varias escrituras se pueden agrupar en una sola revisión (`update`, `transaction`). | SHOULD | M1 | test | ADR-0008 |
 | REQ-VER-006 | `revert` deshace una revisión creando una nueva; el historial nunca se reescribe. | SHOULD | M4 | test | ADR-0008 |
 | REQ-VER-007 | Los tags son inmutables y congelan valores resueltos, semántica y versión del paquete. | SHOULD | M4 | test | ADR-0008, ADR-0016 |
-| REQ-VER-008 | Se puede reconstruir cualquier revisión sin reproducir todo el historial (estados completos periódicos). | SHOULD | M4 | test | ADR-0008 |
+| REQ-VER-008 | Se puede reconstruir cualquier revisión sin reproducir todo el historial (estados completos según el volumen de cambios, ADR-0008). | SHOULD | M4 | test | ADR-0008 |
 
 ## Stores y montajes (STO)
 

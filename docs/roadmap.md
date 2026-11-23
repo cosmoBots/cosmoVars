@@ -83,7 +83,7 @@ Notebook de ejemplo de sesiones (`examples/06-sessions.ipynb`).
 
 Se hace en pasos pequeños (acordado el 2026-11-23):
 0. **Árbol de namespaces** (ADR-0020): namespaces anidados, referencias absolutas con `root.`, sin caída implícita a la raíz.
-1. **Historial**: `log()`, lectura de revisiones con estados completos periódicos, `at()`, `diff()`, `revert()`.
+1. **Historial**: `log()`, lectura de revisiones desde el estado completo más cercano, `at()`, `diff()`, `revert()`.
 2. **Tags**: inmutables, con valores, semántica y versión del paquete congelados.
 3. **Semántica**: cabecera con la semántica completa y `adopt_semantics`.
 4. **Variantes, base**: crear, persistir, seguir el head o anclarse, leer.

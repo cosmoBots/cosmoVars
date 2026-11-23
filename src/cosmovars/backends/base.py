@@ -102,9 +102,13 @@ class StoreState:
     default_units: tuple[str, ...] = ()  # ADR-0018
 
 
-#: Revisions between two full states of the definitions kept for :meth:`Backend.read`
-#: (REQ-VER-008): revision ids that are multiples of it get one.
-CHECKPOINT_INTERVAL = 50
+#: A backend that keeps full states of the definitions for :meth:`Backend.read`
+#: (REQ-VER-008) writes one when the changes since the last one reach the number of
+#: parameters of the store, and at least this many. A full state costs about as much as
+#: that many changes, so each write pays a bounded share of it on average and the states
+#: at most double the history, while a read replays at most about one state's worth of
+#: changes. The floor spares small stores a state every few writes.
+CHECKPOINT_MIN_CHANGES = 1000
 
 
 def apply_changes(

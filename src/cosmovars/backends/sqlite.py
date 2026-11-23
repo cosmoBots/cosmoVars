@@ -12,9 +12,11 @@ Tables:
   ``definition`` is the canonical JSON of a jsonfile parameter.
 - ``revisions`` and ``changes``: every revision and its changes (``before``/``after`` as
   JSON).
-- ``checkpoints(revision, state)``: the full definitions every ``CHECKPOINT_INTERVAL``
-  revisions, as JSON (``{"tables": {qualified name: jsonfile table}, "default_units"}``),
-  so ``read()`` applies at most that many revisions (REQ-VER-008).
+- ``checkpoints(revision, state)``: full definitions, as JSON (``{"tables": {qualified
+  name: jsonfile table}, "default_units"}``), written when the changes since the last one
+  reach ``CHECKPOINT_MIN_CHANGES`` or the number of parameters, whichever is larger.
+  ``read()`` starts from the closest of the checkpoint before the revision and the head,
+  so it replays about one state's worth of changes at most (REQ-VER-008).
 
 One connection per operation, closed at its end, so no file stays open between writes.
 WAL mode. Compare-and-swap (ADR-0009): ``BEGIN IMMEDIATE`` → read head → compare →
@@ -35,7 +37,7 @@ from typing import TYPE_CHECKING, Any
 from cosmovars._planned import planned
 from cosmovars._version import __version__
 from cosmovars.backends.base import (
-    CHECKPOINT_INTERVAL,
+    CHECKPOINT_MIN_CHANGES,
     Change,
     Entity,
     Operation,
@@ -189,28 +191,35 @@ class SQLiteBackend:
         return tuple(self._revision(row, changes.get(row[0], [])) for row in rows)
 
     def read(self, revision: int) -> StoreState:
-        """Definitions at ``revision``: the closest full state before it, moved forward."""
+        """Definitions at ``revision``, from the closest full state: the checkpoint before
+        it (or the empty store) moved forward, or the head moved back, whichever has fewer
+        changes in between."""
         with self._connect() as db:
             db.execute("BEGIN")  # one consistent read
             header, head, default_units = self._header(db)
             if head is None or not 1 <= revision <= head:
                 db.execute("COMMIT")
                 raise ModelError(f"no revision r{revision}")
-            if revision == head:
-                tables = self._head_tables(db)
-                db.execute("COMMIT")
-                return StoreState(header, head, tables, default_units)
-            found = db.execute(
-                "SELECT revision, state FROM checkpoints WHERE revision <= ? "
-                "ORDER BY revision DESC LIMIT 1",
+            start = db.execute(
+                "SELECT COALESCE(MAX(revision), 0) FROM checkpoints WHERE revision <= ?",
                 (revision,),
-            ).fetchone()
-            start = found[0] if found else 0
-            by_revision = self._changes(db, start, revision)
+            ).fetchone()[0]
+            if _count_changes(db, revision, head) <= _count_changes(db, start, revision):
+                state = StoreState(header, head, self._head_tables(db), default_units)
+                by_revision = self._changes(db, revision, head)
+                forward = False
+            else:
+                state = StoreState(header, None, {})
+                if start:
+                    text = db.execute(
+                        "SELECT state FROM checkpoints WHERE revision = ?", (start,)
+                    ).fetchone()[0]
+                    state = self._checkpoint(header, start, text)
+                by_revision = self._changes(db, start, revision)
+                forward = True
             db.execute("COMMIT")
-        state = self._checkpoint(header, start, found[1]) if found else StoreState(header, None, {})
         changes = [c for rev in sorted(by_revision) for c in by_revision[rev]]
-        return apply_changes(state, changes, revision)[0]
+        return apply_changes(state, changes, revision, reverse=not forward)[0]
 
     def _changes(self, db: sqlite3.Connection, after: int, until: int) -> dict[int, list[Change]]:
         """The changes of the revisions in ``(after, until]``, by revision, in order."""
@@ -294,7 +303,7 @@ class SQLiteBackend:
                         (revision.id, seq, change.entity.value, key, before, after),
                     )
                     default_units = _apply(db, change, default_units)
-                if revision.id % CHECKPOINT_INTERVAL == 0:
+                if _checkpoint_due(db):
                     state = {
                         "tables": {
                             qualified_table(key): table_to_json(table)
@@ -390,6 +399,25 @@ def _change_row(change: Change) -> tuple[str, str | None, str | None]:
         raise ModelError(f"the sqlite backend cannot store {change.entity} {change.key!r}")
     before, after = (None if v is None else _dumps(v) for v in values)
     return key, before, after
+
+
+def _count_changes(db: sqlite3.Connection, after: int, until: int) -> int:
+    """Number of changes of the revisions in ``(after, until]``."""
+    found: int = db.execute(
+        "SELECT COUNT(*) FROM changes WHERE revision > ? AND revision <= ?", (after, until)
+    ).fetchone()[0]
+    return found
+
+
+def _checkpoint_due(db: sqlite3.Connection) -> bool:
+    """Whether the changes since the last checkpoint call for a new one (with the changes
+    of the revision being written already inserted)."""
+    last = db.execute("SELECT COALESCE(MAX(revision), 0) FROM checkpoints").fetchone()[0]
+    since = _count_changes(db, last, _NO_LIMIT)
+    if since < CHECKPOINT_MIN_CHANGES:
+        return False
+    params: int = db.execute("SELECT COUNT(*) FROM parameters").fetchone()[0]
+    return since >= params
 
 
 def _change_from_row(

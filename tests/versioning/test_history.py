@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,9 @@ from cosmovars import (
     Store,
 )
 from cosmovars._version import __version__
-from cosmovars.backends.base import CHECKPOINT_INTERVAL, OperationKind
+from cosmovars.backends import sqlite as sqlite_backend
+from cosmovars.backends.base import OperationKind
+from cosmovars.backends.sqlite import SQLiteBackend
 from cosmovars.semantics import Semantics
 from cosmovars.units import get_unit_system
 
@@ -266,17 +269,46 @@ def test_revert_refused_inside_a_transaction(history: tuple[Store, list[int]]) -
 
 
 # --- checkpoints ---------------------------------------------------------------------------
+def sqlite_checkpoints(store: Store) -> list[int]:
+    assert isinstance(store.backend, SQLiteBackend)
+    with sqlite3.connect(store.backend.path) as db:
+        return [r for (r,) in db.execute("SELECT revision FROM checkpoints ORDER BY revision")]
+
+
 @step1
 @pytest.mark.req("REQ-VER-008")
-def test_old_revisions_are_reconstructed_from_checkpoints(any_store: Store) -> None:
-    for i in range(3 * CHECKPOINT_INTERVAL + 7):
+def test_any_revision_reads_the_same_from_any_starting_point(
+    any_store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sqlite_backend, "CHECKPOINT_MIN_CHANGES", 5)
+    for i in range(40):
         any_store.set("t.a", str(i))
-    log = any_store.log()
-    first = log[-1]  # created t
-    assert any_store.backend.read(first.id).head == first.id
-    for back in (0, 1, CHECKPOINT_INTERVAL, CHECKPOINT_INTERVAL + 1, 2 * CHECKPOINT_INTERVAL):
-        revision = log[back].id
-        assert any_store.at(revision).value("t.a") == revision - 2  # r2 set t.a = 0
+    first = any_store.log()[-1].id  # created t
+    if isinstance(any_store.backend, SQLiteBackend):
+        assert len(sqlite_checkpoints(any_store)) == 8  # every 5 changes
+    for revision in range(first + 1, (any_store.head or 0) + 1):
+        assert any_store.at(revision).value("t.a") == revision - first - 1
+    assert any_store.backend.read(first).head == first
+    assert any_store.at(first).find("t.a") == []
+
+
+@step1
+@pytest.mark.req("REQ-VER-008")
+def test_sqlite_checkpoints_follow_the_volume_of_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sqlite_backend, "CHECKPOINT_MIN_CHANGES", 5)
+    store = Store.open(tmp_path / "s.sqlite3")
+    store.create_table("t")
+    with store.transaction():
+        for i in range(20):
+            store.set(f"t.p{i}", str(i))
+    assert sqlite_checkpoints(store) == [store.head]  # 21 changes >= 20 parameters
+    for i in range(19):
+        store.set("t.p0", str(100 + i))
+    assert len(sqlite_checkpoints(store)) == 1  # fewer changes than parameters
+    store.set("t.p0", "0")
+    assert sqlite_checkpoints(store)[-1] == store.head
 
 
 @step1
