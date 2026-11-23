@@ -82,7 +82,12 @@ class Revision:
 
 @dataclass(frozen=True, slots=True)
 class Tag:
-    """Immutable name for a revision, with frozen values (REQ-VER-007)."""
+    """Immutable name for a revision, with frozen values (REQ-VER-007).
+
+    ``values`` are the resolved values when the tag was made, ``semantics`` and
+    ``package_version`` what computed them (ADR-0016). A frozen value keeps everything but
+    its ``depends_on``, which the definitions give, and its ``origin``.
+    """
 
     name: str
     revision: int
@@ -90,6 +95,9 @@ class Tag:
     values: Mapping[Ref, ResolvedValue]
     semantics: Semantics
     package_version: str
+    created: datetime
+    author: str = ""
+    message: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,7 +188,8 @@ class Backend(Protocol):
         ...
 
     def save_tag(self, tag: Tag) -> None:
-        """Persist an immutable tag."""
+        """Persist a new tag. Raises :class:`~cosmovars.errors.ModelError` if a tag of
+        that name exists, ignoring case: tags are never replaced."""
         ...
 
     def tags(self) -> Mapping[str, Tag]:

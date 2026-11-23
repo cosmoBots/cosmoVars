@@ -16,6 +16,7 @@ from typing import Any, Concatenate, Literal
 
 from cosmovars._layered import Layered
 from cosmovars._planned import planned
+from cosmovars._version import __version__
 from cosmovars.backends.base import (
     Backend,
     Change,
@@ -60,6 +61,7 @@ from cosmovars.model import (
     split_table,
     tolerance_pair,
     validate_table_name,
+    validate_tag_name,
 )
 from cosmovars.mounts import Mount
 from cosmovars.overlay import (
@@ -236,7 +238,8 @@ class Store(ParameterSpace):
         self._head: int | None = state.head
         self._snapshot = Snapshot({}, state.head)
         self._default_units: tuple[str, ...] = tuple(state.default_units)
-        self._load(state.tables)
+        frozen = self.backend.frozen if isinstance(self.backend, _StateBackend) else None
+        self._load(state.tables, frozen)
         self._published = _Published(
             Layered(self._params),
             dict(self._tables),
@@ -252,8 +255,11 @@ class Store(ParameterSpace):
                 )
             self.set_default_units(initial)
 
-    def _load(self, tables: Mapping[TableKey, Any]) -> None:
-        """Start from the tables a backend holds (none for an in-memory store)."""
+    def _load(self, tables: Mapping[TableKey, Any], frozen: Snapshot | None = None) -> None:
+        """Start from the tables a backend holds (none for an in-memory store), evaluated,
+        or with the ``frozen`` values of a tag."""
+        if frozen is not None:
+            self._snapshot = frozen
         if not tables:
             return
         work = _Work()
@@ -266,6 +272,8 @@ class Store(ParameterSpace):
                     self._put(work, ref, param)
                 except CosmovarsError as exc:  # e.g. a hand-edited expression
                     raise ModelError(f"{ref}: {exc}") from exc
+        if frozen is not None:
+            return
         self._snapshot = evaluate_incremental(
             self._snapshot,
             self._params,
@@ -1395,13 +1403,20 @@ class Store(ParameterSpace):
     def at(self, revision: int | str) -> RevisionView:
         """Read-only view of the store at a revision id or tag name (REQ-VER-002).
 
-        Definitions come from the backend (from its closest full state, REQ-VER-008) and
-        are evaluated with the current semantics. Raises
-        :class:`~cosmovars.errors.ModelError` for a revision the backend does not have
-        (a jsonfile store has only its head).
+        Definitions come from the backend (from its closest full state, REQ-VER-008). A
+        revision is evaluated with the current semantics; a tag shows its frozen values,
+        not evaluated again (REQ-VER-007): ``at(tag.revision)`` evaluates them. Raises
+        :class:`~cosmovars.errors.ModelError` for an unknown tag or a revision the backend
+        does not have (a jsonfile store has only its head and the revisions of its tags).
         """
         if isinstance(revision, str):
-            planned("M4", "Store.at of a tag")
+            tag = self.backend.tags().get(revision)
+            if tag is None:
+                raise ModelError(f"no tag {revision!r}")
+            frozen = Snapshot(tag.values, tag.revision)
+            state = self.backend.read(tag.revision)
+            store = Store(_StateBackend(state, frozen), units=self._unit_system(), strict=False)
+            return RevisionView(store, tag.revision, tag=tag.name)
         with self._lock:
             if revision == self._published.head and self._work is None:
                 return RevisionView(self._fork(), revision)  # values already evaluated
@@ -1488,17 +1503,53 @@ class Store(ParameterSpace):
             new_errors=new_errors,
         )
 
-    def tag(self, name: str, *, revision: int | None = None, variant: str | None = None) -> Tag:
-        """Create an immutable tag freezing values and semantics (REQ-VER-007).
+    def tag(
+        self,
+        name: str,
+        *,
+        revision: int | None = None,
+        message: str = "",
+        author: str | None = None,
+        variant: str | None = None,
+    ) -> Tag:
+        """Name a revision (the head by default) and freeze its resolved values, with the
+        semantics and the package version that computed them (REQ-VER-003, REQ-VER-007).
 
-        Raises :class:`~cosmovars.errors.ModelError` if the tag already exists or its name
-        looks like a revision id (``r<n>``, how the CLI and REST API write revisions).
+        The values of the head are the published ones; an older revision is evaluated
+        with the current semantics, as :meth:`at` does. A tag is not a revision: the head
+        does not move. Tags are immutable: they cannot be replaced or deleted.
+
+        Raises :class:`~cosmovars.errors.ModelError` for an invalid name (letters, digits,
+        ``.``, ``_`` and ``-``; never like a revision id, ``r42``), a name taken by
+        another tag (ignoring case), an empty store or an unknown revision.
         """
-        planned("M4", "Store.tag")
+        if variant is not None:
+            planned("M4", "tags of a variant")
+        validate_tag_name(name)
+        published = self._published
+        if published.head is None:
+            raise ModelError("the store has no revision to tag")
+        if revision is None or revision == published.head:
+            number, snapshot = published.head, published.snapshot
+        else:
+            number, snapshot = revision, self.at(revision)._store._published.snapshot
+        tag = Tag(
+            name=name,
+            revision=number,
+            variant=None,
+            values={ref: _frozen(v) for ref, v in snapshot.by_ref().items()},
+            semantics=self._current_semantics(),
+            package_version=__version__,
+            created=datetime.now(UTC),
+            author=author or "",
+            message=message,
+        )
+        self.backend.save_tag(tag)
+        return tag
 
     def tags(self) -> Mapping[str, Tag]:
-        """All tags."""
-        planned("M4", "Store.tags")
+        """All tags by name, sorted."""
+        return dict(sorted(self.backend.tags().items()))
 
     # --- mounts (ADR-0015) ---------------------------------------------------------------
     def mount(
@@ -1540,13 +1591,16 @@ class RevisionView(ParameterSpace):
     Reads work as on the store; writes raise :class:`~cosmovars.errors.ModelError`.
     """
 
-    def __init__(self, store: Store, revision: int) -> None:
+    def __init__(self, store: Store, revision: int, *, tag: str | None = None) -> None:
         self._store = store
         #: The revision this view shows.
         self.revision = revision
+        #: The tag it was read by, whose frozen values it shows; ``None`` for a revision.
+        self.tag = tag
 
     def __repr__(self) -> str:
-        return f"<RevisionView r{self.revision}>"
+        name = f" {self.tag!r}" if self.tag is not None else ""
+        return f"<RevisionView r{self.revision}{name}>"
 
     def _read_only(self) -> ModelError:
         return ModelError(f"r{self.revision} is a revision of the history: it is read-only")
@@ -1636,17 +1690,27 @@ class RevisionView(ParameterSpace):
 
 
 class _StateBackend(MemoryBackend):
-    """Hands a store the definitions of one revision, for :class:`RevisionView`."""
+    """Hands a store the definitions of one revision, for :class:`RevisionView`, and the
+    ``frozen`` values of a tag, which the store shows instead of evaluating."""
 
-    def __init__(self, state: StoreState) -> None:
+    def __init__(self, state: StoreState, frozen: Snapshot | None = None) -> None:
         super().__init__()
         self._state = state
+        self.frozen = frozen
 
     def load(self) -> StoreState:
         return self._state
 
     def append_revision(self, expected_head: int | None, revision: Revision) -> None:
         raise ModelError("a revision of the history is read-only")
+
+
+def _frozen(value: ResolvedValue) -> ResolvedValue:
+    """A value as a tag keeps it: without ``depends_on`` (the definitions give it) and
+    ``origin``, so it reads back from any backend equal to what was frozen."""
+    if not value.depends_on and value.origin is None:
+        return value
+    return dataclasses.replace(value, depends_on=frozenset(), origin=None)
 
 
 def _table_changes(

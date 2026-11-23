@@ -28,7 +28,7 @@ proyA.cvstore/
 │       └── chasis.json
 ├── mounts/corp.json        # referencia fijada + copia de definiciones + overrides (ADR-0015)
 ├── variants/ligero.json    # overlay de la variante (ADR-0007)
-└── tags/v1.0-PDR.json      # revisión + valores congelados + semántica (ADR-0008)
+└── tags/v1.0-PDR.json      # revisión + valores congelados + semántica + definiciones (ADR-0008)
 ```
 Diffs y conflictos de git quedan localizados por tabla. Un fichero JSON único sigue disponible como **formato de export/intercambio**.
 

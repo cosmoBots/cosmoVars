@@ -22,6 +22,8 @@ def test_adopting_new_semantics_is_an_explicit_commit(store: Store) -> None:
     assert hasattr(report, "changed_values")
 
 
+# pytest.warns turns the NotImplementedError of adopt_semantics into "did not warn".
+@pytest.mark.milestone("M4", step=3, any_failure=True)
 @pytest.mark.req("REQ-SEM-007")
 def test_unavailable_semantics_warns_and_checks_tags(store: Store) -> None:
     store.set("t.a", "1")

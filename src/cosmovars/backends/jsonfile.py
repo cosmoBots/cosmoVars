@@ -25,11 +25,11 @@ from __future__ import annotations
 import os
 import warnings
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from cosmovars._names import MAX_NAMESPACE_DEPTH, RESERVED_NAMES
-from cosmovars._planned import planned
 from cosmovars._version import __version__
 from cosmovars.backends.base import (
     Change,
@@ -41,11 +41,27 @@ from cosmovars.backends.base import (
     apply_changes,
 )
 from cosmovars.errors import FormatVersionError, HeadMovedError, ModelError, UnknownFieldWarning
-from cosmovars.model import IDENTIFIER, Parameter, ParamType, Table, qualified_table
+from cosmovars.model import (
+    IDENTIFIER,
+    TAG_NAME,
+    ErrorCode,
+    ErrorInfo,
+    Notice,
+    NoticeCode,
+    Parameter,
+    ParamType,
+    Ref,
+    ResolvedValue,
+    Status,
+    Table,
+    qualified_table,
+    split_table,
+)
 from cosmovars.semantics import FORMAT_VERSION, Semantics, StoreHeader
 
 HEADER_FILE = "store.json"
 TABLES_DIR = "tables"
+TAGS_DIR = "tags"
 LOCK_FILE = ".lock"
 
 _HEADER_FIELDS = {"format_version", "semantics", "store_id", "written_by", "head", "default_units"}
@@ -65,6 +81,30 @@ _PARAMETER_FIELDS = {
     "meta",
 }
 _TOLERANCE_FIELDS = {"upper", "lower"}
+_TAG_FIELDS = {
+    "revision",
+    "created",
+    "author",
+    "message",
+    "semantics",
+    "package_version",
+    "values",
+    "definitions",
+}
+_STATE_FIELDS = {"tables", "default_units"}
+_VALUE_FIELDS = {
+    "value",
+    "unit",
+    "status",
+    "tolerance",
+    "uncertainty",
+    "min",
+    "max",
+    "notices",
+    "error",
+}
+_NOTICE_FIELDS = {"code", "message"}
+_ERROR_FIELDS = {"code", "message", "ref", "path", "field", "position"}
 
 
 class JsonFileBackend:
@@ -96,14 +136,20 @@ class JsonFileBackend:
         )
 
     def read(self, revision: int) -> StoreState:
-        """Only the head: any other revision raises :class:`~cosmovars.errors.ModelError`."""
+        """The head, or a revision a tag points to (its file keeps the definitions); any
+        other revision raises :class:`~cosmovars.errors.ModelError`."""
         state = self._read()
-        if revision != state.head:
-            raise ModelError(
-                f"revision {revision} is not available: a jsonfile store keeps only its "
-                f"head (r{state.head}); use git for older versions"
-            )
-        return state
+        if revision == state.head:
+            return state
+        for file in self._tag_files():
+            data = _object(_read_json(file, self.path), self._rel(file))
+            if data.get("revision") == revision:
+                definitions = data.get("definitions")
+                return state_from_json(state.header, revision, definitions, self._rel(file))
+        raise ModelError(
+            f"revision {revision} is not available: a jsonfile store keeps only its "
+            f"head (r{state.head}) and the revisions of its tags; use git for older versions"
+        )
 
     def changed_on_disk(self) -> bool:
         """Whether the files differ from what this backend last loaded or wrote (another
@@ -222,12 +268,38 @@ class JsonFileBackend:
             folder.rmdir()
             folder = folder.parent
 
-    # --- tags (M4) --------------------------------------------------------------------
+    # --- tags -------------------------------------------------------------------------
     def save_tag(self, tag: Tag) -> None:
-        planned("M4", "JsonFileBackend.save_tag")
+        """Write ``tags/<name>.json`` with the frozen values and the definitions of its
+        revision, which must be the head on disk or have a tag already. The file is
+        created exclusively: an existing tag, ignoring case, raises ModelError."""
+        data = tag_to_json(tag)
+        data["definitions"] = state_to_json(self.read(tag.revision))
+        text = dumps(data)
+        folder = self.path / TAGS_DIR
+        folder.mkdir(exist_ok=True)
+        for file in self._tag_files():
+            if file.stem.casefold() == tag.name.casefold():
+                raise ModelError(f"tag {file.stem!r} exists")
+        try:
+            with open(folder / f"{tag.name}.json", "x", encoding="utf-8", newline="\n") as out:
+                out.write(text)
+        except FileExistsError:  # created meanwhile, or the same name in another case
+            raise ModelError(f"tag {tag.name!r} exists") from None
 
     def tags(self) -> Mapping[str, Tag]:
-        planned("M4", "JsonFileBackend.tags")
+        """All tags by name, read from ``tags/``."""
+        found = {}
+        for file in self._tag_files():
+            if not TAG_NAME.fullmatch(file.stem):
+                raise ModelError(f"{self._rel(file)}: unexpected file; tags are tags/<name>.json")
+            data = _read_json(file, self.path)
+            found[file.stem] = tag_from_json(file.stem, data, self._rel(file))
+        return found
+
+    def _tag_files(self) -> list[Path]:
+        folder = self.path / TAGS_DIR
+        return sorted(folder.glob("*.json")) if folder.is_dir() else []
 
 
 # --- applying a revision --------------------------------------------------------------
@@ -283,11 +355,7 @@ def header_to_json(
     """The header fields of ``store.json`` (also the ``meta`` table of SQLite stores)."""
     data: dict[str, Any] = {
         "format_version": header.format_version,
-        "semantics": {
-            "engine": header.semantics.engine,
-            "constants": header.semantics.constants,
-            "units": header.semantics.units,
-        },
+        "semantics": semantics_to_json(header.semantics),
         "store_id": header.store_id,
         "written_by": header.written_by,
         "head": head,
@@ -313,13 +381,7 @@ def header_from_json(
             + f" (supported: {FORMAT_VERSION})"
         )
     _warn_unknown(obj, _HEADER_FIELDS, where)
-    sem = _object(obj.get("semantics"), f"{where}: semantics")
-    _warn_unknown(sem, _SEMANTICS_FIELDS, f"{where}: semantics")
-    semantics = Semantics(
-        engine=_typed(sem, "engine", int, f"{where}: semantics"),
-        constants=_typed(sem, "constants", str, f"{where}: semantics"),
-        units=_typed(sem, "units", str, f"{where}: semantics"),
-    )
+    semantics = semantics_from_json(obj.get("semantics"), f"{where}: semantics")
     header = StoreHeader(
         format_version=version,
         semantics=semantics,
@@ -415,6 +477,155 @@ def parameter_from_json(name: str, data: Any, where: str) -> Parameter:
         )
     except ModelError as exc:
         raise ModelError(f"{where}: {exc}") from None
+
+
+def state_to_json(state: StoreState) -> dict[str, Any]:
+    """The definitions of a state: ``{"tables": {qualified name: table}, "default_units"}``
+    (SQLite checkpoints and the definitions of a jsonfile tag)."""
+    return {
+        "tables": {qualified_table(key): table_to_json(t) for key, t in state.tables.items()},
+        "default_units": list(state.default_units),
+    }
+
+
+def state_from_json(header: StoreHeader, head: int, data: Any, where: str) -> StoreState:
+    """The inverse of :func:`state_to_json`."""
+    obj = _object(data, where)
+    _warn_unknown(obj, _STATE_FIELDS, where)
+    tables = {}
+    for name, table in _object(obj.get("tables", {}), f"{where}: tables").items():
+        key = split_table(name)
+        tables[key] = table_from_json(key, table, f"{where}: table {name!r}")
+    units = _str_list(obj.get("default_units", []), f"{where}: default_units")
+    return StoreState(header, head, tables, tuple(units))
+
+
+def semantics_to_json(semantics: Semantics) -> dict[str, Any]:
+    return {"engine": semantics.engine, "constants": semantics.constants, "units": semantics.units}
+
+
+def semantics_from_json(data: Any, where: str) -> Semantics:
+    sem = _object(data, where)
+    _warn_unknown(sem, _SEMANTICS_FIELDS, where)
+    return Semantics(
+        engine=_typed(sem, "engine", int, where),
+        constants=_typed(sem, "constants", str, where),
+        units=_typed(sem, "units", str, where),
+    )
+
+
+def tag_to_json(tag: Tag) -> dict[str, Any]:
+    """A tag without its name (the file or row that holds it gives the name)."""
+    return {
+        "revision": tag.revision,
+        "created": tag.created.isoformat(),
+        "author": tag.author,
+        "message": tag.message,
+        "semantics": semantics_to_json(tag.semantics),
+        "package_version": tag.package_version,
+        "values": {str(ref): resolved_to_json(v) for ref, v in sorted(tag.values.items())},
+    }
+
+
+def tag_from_json(name: str, data: Any, where: str) -> Tag:
+    """A tag from :func:`tag_to_json` (``definitions`` are read by the backend)."""
+    obj = _object(data, where)
+    _warn_unknown(obj, _TAG_FIELDS, where)
+    revision = _typed(obj, "revision", int, where)
+    try:
+        created = datetime.fromisoformat(_typed(obj, "created", str, where))
+    except ValueError:
+        raise ModelError(f"{where}: created must be an ISO 8601 date and time") from None
+    values = {}
+    for ref, value in _object(obj.get("values", {}), f"{where}: values").items():
+        values[Ref.parse(ref)] = resolved_from_json(value, f"{where}: value {ref!r}")
+    return Tag(
+        name=name,
+        revision=revision,
+        variant=None,
+        values=values,
+        semantics=semantics_from_json(obj.get("semantics"), f"{where}: semantics"),
+        package_version=_typed(obj, "package_version", str, where),
+        created=created,
+        author=_typed(obj, "author", str, where, ""),
+        message=_typed(obj, "message", str, where, ""),
+    )
+
+
+def resolved_to_json(entry: ResolvedValue) -> dict[str, Any]:
+    """A resolved value without loss, for frozen values: every field but ``depends_on``
+    and ``origin``; the empty ones left out."""
+    data: dict[str, Any] = {"value": entry.value, "status": entry.status.value}
+    if entry.unit is not None:
+        data["unit"] = entry.unit
+    if entry.tolerance is not None:
+        data["tolerance"] = {"upper": entry.tolerance[0], "lower": entry.tolerance[1]}
+    for name in ("uncertainty", "min", "max"):
+        value = getattr(entry, name)
+        if value is not None:
+            data[name] = value
+    if entry.notices:
+        data["notices"] = [{"code": n.code.value, "message": n.message} for n in entry.notices]
+    error = entry.error
+    if error is not None:
+        data["error"] = {"code": error.code.value, "message": error.message}
+        if error.ref is not None:
+            data["error"]["ref"] = error.ref
+        if error.path:
+            data["error"]["path"] = list(error.path)
+        if error.field is not None:
+            data["error"]["field"] = error.field
+        if error.position is not None:
+            data["error"]["position"] = list(error.position)
+    return data
+
+
+def resolved_from_json(data: Any, where: str) -> ResolvedValue:
+    """The inverse of :func:`resolved_to_json`."""
+    obj = _object(data, where)
+    _warn_unknown(obj, _VALUE_FIELDS, where)
+    tolerance = None
+    if "tolerance" in obj:
+        tol = _object(obj["tolerance"], f"{where}: tolerance")
+        _warn_unknown(tol, _TOLERANCE_FIELDS, f"{where}: tolerance")
+        tolerance = (tol.get("upper"), tol.get("lower"))
+    notices = []
+    for item in obj.get("notices", []):
+        notice = _object(item, f"{where}: notices")
+        _warn_unknown(notice, _NOTICE_FIELDS, f"{where}: notices")
+        code = _enum(NoticeCode, _typed(notice, "code", str, f"{where}: notices"), where)
+        notices.append(Notice(code, _typed(notice, "message", str, f"{where}: notices")))
+    error = None
+    if "error" in obj:
+        err = _object(obj["error"], f"{where}: error")
+        _warn_unknown(err, _ERROR_FIELDS, f"{where}: error")
+        position = err.get("position")
+        error = ErrorInfo(
+            code=_enum(ErrorCode, _typed(err, "code", str, f"{where}: error"), where),
+            message=_typed(err, "message", str, f"{where}: error"),
+            ref=_typed(err, "ref", str, f"{where}: error", None),
+            path=tuple(_str_list(err.get("path", []), f"{where}: error path")),
+            field=_typed(err, "field", str, f"{where}: error", None),
+            position=None if position is None else (int(position[0]), int(position[1])),
+        )
+    return ResolvedValue(
+        value=obj.get("value"),
+        unit=_typed(obj, "unit", str, where, None),
+        status=_enum(Status, _typed(obj, "status", str, where), where),
+        error=error,
+        tolerance=tolerance,
+        uncertainty=obj.get("uncertainty"),
+        min=obj.get("min"),
+        max=obj.get("max"),
+        notices=tuple(notices),
+    )
+
+
+def _enum[E: (Status, ErrorCode, NoticeCode)](kind: type[E], value: str, where: str) -> E:
+    try:
+        return kind(value)
+    except ValueError:
+        raise ModelError(f"{where}: unknown {kind.__name__} {value!r}") from None
 
 
 _MISSING: Any = object()

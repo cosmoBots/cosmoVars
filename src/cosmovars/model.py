@@ -28,6 +28,11 @@ from cosmovars.errors import (
 #: :data:`cosmovars._names.RESERVED_NAMES` are refused as well (ADR-0003).
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
+#: A tag name (REQ-VER-003): also a file name, a URL segment and a CLI word.
+TAG_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+#: Revision ids as the CLI and the REST API write them: never a tag name.
+_REVISION_ID = re.compile(r"r[0-9]+")
+
 
 class ParamType(enum.StrEnum):
     """Data type of a parameter (REQ-PAR-002)."""
@@ -385,6 +390,18 @@ def validate_parameter(param: Parameter) -> None:
                 raise ModelError(
                     f"{param.name!r} is {param.type.value}: {field_name} is for numeric parameters"
                 )
+
+
+def validate_tag_name(name: str) -> None:
+    """Check a tag name: letters, digits, ``.``, ``_`` and ``-``, starting with a letter or
+    a digit, at most 100 characters, and not shaped like a revision id (``r42``)."""
+    if not TAG_NAME.fullmatch(name):
+        raise ModelError(
+            f"invalid tag name {name!r}: use letters, digits, '.', '_' and '-', "
+            "starting with a letter or a digit (at most 100 characters)"
+        )
+    if _REVISION_ID.fullmatch(name):
+        raise ModelError(f"invalid tag name {name!r}: it looks like a revision id")
 
 
 def validate_table_name(key: TableKey) -> None:

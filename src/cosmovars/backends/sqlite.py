@@ -34,7 +34,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from cosmovars._planned import planned
 from cosmovars._version import __version__
 from cosmovars.backends.base import (
     CHECKPOINT_MIN_CHANGES,
@@ -54,8 +53,10 @@ from cosmovars.backends.jsonfile import (
     loads,
     parameter_from_json,
     parameter_to_json,
-    table_from_json,
-    table_to_json,
+    state_from_json,
+    state_to_json,
+    tag_from_json,
+    tag_to_json,
 )
 from cosmovars.errors import HeadMovedError, ModelError
 from cosmovars.model import NamespacePath, Parameter, Ref, Table, qualified_table, split_table
@@ -112,6 +113,11 @@ CREATE TABLE changes (
 CREATE TABLE checkpoints (
     revision INTEGER PRIMARY KEY REFERENCES revisions (id),
     state TEXT NOT NULL
+);
+CREATE TABLE tags (
+    name TEXT PRIMARY KEY COLLATE NOCASE,
+    revision INTEGER NOT NULL REFERENCES revisions (id),
+    tag TEXT NOT NULL
 );
 """
 
@@ -254,12 +260,7 @@ class SQLiteBackend:
 
     def _checkpoint(self, header: StoreHeader, revision: int, text: str) -> StoreState:
         where = f"{self.path.name}: checkpoint r{revision}"
-        data = loads(text, where)
-        tables = {}
-        for name, table in data["tables"].items():
-            key = split_table(name)
-            tables[key] = table_from_json(key, table, f"{where}: table {name!r}")
-        return StoreState(header, revision, tables, tuple(data.get("default_units", ())))
+        return state_from_json(header, revision, loads(text, where), where)
 
     # --- writing ----------------------------------------------------------------------
     def append_revision(self, expected_head: int | None, revision: Revision) -> None:
@@ -304,15 +305,10 @@ class SQLiteBackend:
                     )
                     default_units = _apply(db, change, default_units)
                 if _checkpoint_due(db):
-                    state = {
-                        "tables": {
-                            qualified_table(key): table_to_json(table)
-                            for key, table in self._head_tables(db).items()
-                        },
-                        "default_units": list(default_units),
-                    }
+                    state = StoreState(header, revision.id, self._head_tables(db), default_units)
                     db.execute(
-                        "INSERT INTO checkpoints VALUES (?, ?)", (revision.id, _dumps(state))
+                        "INSERT INTO checkpoints VALUES (?, ?)",
+                        (revision.id, _dumps(state_to_json(state))),
                     )
                 header = StoreHeader(
                     format_version=header.format_version,
@@ -328,12 +324,43 @@ class SQLiteBackend:
                 raise
         self._seen = (header.store_id, revision.id)
 
-    # --- tags (M4) --------------------------------------------------------------------
+    # --- tags -------------------------------------------------------------------------
     def save_tag(self, tag: Tag) -> None:
-        planned("M4", "SQLiteBackend.save_tag")
+        """Insert a new tag; one of the same name, ignoring case, raises ModelError."""
+        import sqlite3
+
+        text = _dumps(tag_to_json(tag))
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                found = db.execute("SELECT name FROM tags WHERE name = ?", (tag.name,)).fetchone()
+                if found:
+                    raise ModelError(f"tag {found[0]!r} exists")
+                if not db.execute(
+                    "SELECT 1 FROM revisions WHERE id = ?", (tag.revision,)
+                ).fetchone():
+                    raise ModelError(f"no revision r{tag.revision}")
+                db.execute("INSERT INTO tags VALUES (?, ?, ?)", (tag.name, tag.revision, text))
+                db.execute("COMMIT")
+            except sqlite3.IntegrityError:
+                db.execute("ROLLBACK")
+                raise ModelError(f"tag {tag.name!r} exists") from None
+            except BaseException:
+                if db.in_transaction:
+                    db.execute("ROLLBACK")
+                raise
 
     def tags(self) -> Mapping[str, Tag]:
-        planned("M4", "SQLiteBackend.tags")
+        """All tags by name."""
+        with self._connect() as db:
+            rows = db.execute("SELECT name, tag FROM tags ORDER BY name").fetchall()
+        where = self.path.name
+        return {
+            name: tag_from_json(
+                name, loads(text, f"{where}: tag {name!r}"), f"{where}: tag {name!r}"
+            )
+            for name, text in rows
+        }
 
     # --- the file ---------------------------------------------------------------------
     def _create(self) -> None:

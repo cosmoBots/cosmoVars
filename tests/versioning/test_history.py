@@ -18,11 +18,11 @@ from cosmovars._version import __version__
 from cosmovars.backends import sqlite as sqlite_backend
 from cosmovars.backends.base import OperationKind
 from cosmovars.backends.sqlite import SQLiteBackend
-from cosmovars.semantics import Semantics
 from cosmovars.units import get_unit_system
 
 pytestmark = pytest.mark.milestone("M4")
 step1 = pytest.mark.milestone("M4", step=1)
+step2 = pytest.mark.milestone("M4", step=2)
 
 
 @pytest.fixture
@@ -129,26 +129,164 @@ def test_unknown_revisions_raise(history: tuple[Store, list[int]]) -> None:
             store.at(revision)
 
 
-# --- tags (step 2) -----------------------------------------------------------------------
+# --- tags --------------------------------------------------------------------------------
+@pytest.fixture(params=["sqlite", "jsonfile"])
+def store_file(request: pytest.FixtureRequest, tmp_path: Path) -> Path:
+    """Where a persistent store lives, for each backend that keeps tags on disk."""
+    return tmp_path / ("s.sqlite3" if request.param == "sqlite" else "s.cvstore")
+
+
+@step2
 @pytest.mark.req("REQ-VER-003", "REQ-VER-007", "REQ-SEM-003")
 def test_tags_freeze_values_semantics_and_version(history: tuple[Store, list[int]]) -> None:
     store, revs = history
-    tag = store.tag("v1", revision=revs[1])
+    tag = store.tag("v1", revision=revs[1], message="PDR", author="ana")
     assert store.at("v1").value("t.a") == 2
     assert {str(k): v.value for k, v in tag.values.items()}["t.a"] == 2
-    assert tag.semantics == Semantics()
+    assert tag.semantics == store.log()[0].semantics
     assert tag.package_version == __version__
+    assert (tag.revision, tag.message, tag.author) == (revs[1], "PDR", "ana")
+    assert tag.created.tzinfo is not None
     with pytest.raises(ModelError, match="exists"):
         store.tag("v1")
 
 
+@step2
 @pytest.mark.req("REQ-VER-003")
 def test_tag_names_cannot_look_like_revision_ids(history: tuple[Store, list[int]]) -> None:
     store, revs = history
-    with pytest.raises(ModelError):
+    with pytest.raises(ModelError, match="revision id"):
         store.tag(f"r{revs[0]}")
     store.tag("rc1")
     assert store.at("rc1").value("t.b") == 30
+
+
+@step2
+@pytest.mark.req("REQ-VER-003")
+@pytest.mark.parametrize("name", ["", "has space", "-x", ".x", "a/b", "ñ", "x" * 101])
+def test_invalid_tag_names(store: Store, name: str) -> None:
+    store.set("t.a", "1")
+    with pytest.raises(ModelError, match="invalid tag name"):
+        store.tag(name)
+
+
+@step2
+@pytest.mark.req("REQ-VER-003")
+def test_tag_names_differing_only_in_case_collide(store: Store) -> None:
+    store.set("t.a", "1")
+    store.tag("v1.0-PDR")
+    with pytest.raises(ModelError, match="exists"):
+        store.tag("V1.0-pdr")
+    assert list(store.tags()) == ["v1.0-PDR"]
+
+
+@step2
+@pytest.mark.req("REQ-VER-003")
+def test_a_tag_names_the_head_without_moving_it(history: tuple[Store, list[int]]) -> None:
+    store, _ = history
+    head = store.head
+    tag = store.tag("now")
+    assert tag.revision == head == store.head
+    assert len(store.log()) == head
+    assert store.tags() == {"now": tag}
+
+
+@step2
+@pytest.mark.req("REQ-VER-003")
+def test_tags_need_a_revision(history: tuple[Store, list[int]]) -> None:
+    store, _ = history
+    with pytest.raises(ModelError, match="no revision"):
+        store.tag("future", revision=(store.head or 0) + 1)
+    with pytest.raises(ModelError, match="no revision to tag"):
+        Store().tag("v1")
+    with pytest.raises(ModelError, match="no tag"):
+        store.at("missing")
+    assert store.tags() == {}
+
+
+@step2
+@pytest.mark.req("REQ-VER-007")
+def test_a_tag_shows_its_frozen_values(
+    history: tuple[Store, list[int]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, revs = history
+    store.tag("v1", revision=revs[0])
+    store.tag("v3", revision=revs[2])
+
+    def no_evaluation(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a tag is not evaluated again")
+
+    monkeypatch.setattr("cosmovars.store.evaluate_incremental", no_evaluation)
+    view = store.at("v1")
+    assert (view.revision, view.tag) == (revs[0], "v1")
+    assert view.value("t.a") == 1
+    assert view.parameter("t.a").expression == "1"
+    assert store.diff("v1", "v3").values == {"t.a": (1, 3)}
+    monkeypatch.undo()
+    assert store.at(revs[0]).tag is None  # by number: evaluated again
+    assert store.at(revs[0]).value("t.a") == 1
+
+
+@step2
+@pytest.mark.req("REQ-VER-007")
+def test_frozen_values_keep_errors_and_notices(store_file: Path) -> None:
+    store = Store.open(store_file)
+    store.create_table("t")
+    store.set("t.bad", "1 / 0")
+    store.set("t.low", "5", min="10")
+    frozen = store.tag("v1").values
+    assert {str(r) for r, v in frozen.items() if v.error is not None} == {"t.bad"}
+    assert any(v.notices for v in frozen.values())
+    assert Store.open(store_file).tags()["v1"].values == frozen
+
+
+@step2
+@pytest.mark.req("REQ-VER-003", "REQ-VER-007")
+def test_tags_persist(store_file: Path) -> None:
+    store = Store.open(store_file)
+    store.create_table("t")
+    store.set("t.a", "1[mm]", unit="mm")
+    tag = store.tag("v1", message="first")
+    again = Store.open(store_file)
+    assert again.tags() == {"v1": tag}
+    assert again.at("v1").value("t.a") == 1
+
+
+@step2
+@pytest.mark.req("REQ-VER-007")
+def test_a_jsonfile_tag_keeps_its_definitions(tmp_path: Path) -> None:
+    store = Store.open(tmp_path / "s.cvstore")
+    store.create_table("t")
+    store.set("t.a", "1")
+    tagged = store.head or 0
+    store.tag("v1")
+    store.set("t.a", "2")
+    store.create_table("u")
+    view = store.at("v1")
+    assert view.value("t.a") == 1
+    assert view.tables() == ["t"]
+    assert store.at(tagged).value("t.a") == 1  # the revision of a tag can be read
+    assert (tmp_path / "s.cvstore" / "tags" / "v1.json").is_file()
+
+
+@step2
+@pytest.mark.req("REQ-VER-007")
+def test_two_writers_cannot_take_the_same_tag(store_file: Path) -> None:
+    first = Store.open(store_file)
+    first.create_table("t")
+    first.set("t.a", "1")
+    second = Store.open(store_file)
+    first.tag("v1")
+    with pytest.raises(ModelError, match="exists"):
+        second.tag("v1")
+
+
+@step2
+@pytest.mark.req("REQ-VER-003")
+def test_tags_of_variants_come_later(store: Store) -> None:
+    store.set("t.a", "1")
+    with pytest.raises(NotImplementedError):
+        store.tag("v1", variant="light")
 
 
 # --- diff ----------------------------------------------------------------------------------

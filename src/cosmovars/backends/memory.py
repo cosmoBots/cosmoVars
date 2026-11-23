@@ -21,6 +21,7 @@ class MemoryBackend:
     def __init__(self) -> None:
         self._header = StoreHeader()
         self._revisions: list[Revision] = []
+        self._tags: dict[str, Tag] = {}  # by folded name
 
     def load(self) -> StoreState:
         """The state to start from: an in-memory store always starts empty."""
@@ -48,7 +49,11 @@ class MemoryBackend:
         return apply_changes(StoreState(self._header, None, {}), changes, revision)[0]
 
     def save_tag(self, tag: Tag) -> None:
-        planned("M4", "MemoryBackend.save_tag")
+        """Keep a new tag; one of the same name, ignoring case, raises ModelError."""
+        existing = self._tags.setdefault(tag.name.casefold(), tag)
+        if existing is not tag:
+            raise ModelError(f"tag {existing.name!r} exists")
 
     def tags(self) -> Mapping[str, Tag]:
-        planned("M4", "MemoryBackend.tags")
+        """All tags by name."""
+        return {tag.name: tag for tag in self._tags.values()}
