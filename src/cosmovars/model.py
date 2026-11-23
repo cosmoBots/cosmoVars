@@ -1,16 +1,16 @@
-"""Core data model: parameters, tables and references (ADR-0002, ADR-0003, ADR-0010)."""
+"""Core data model: parameters, tables and references (ADR-0002, ADR-0003, ADR-0020)."""
 
 from __future__ import annotations
 
 import enum
 import functools
 import re
-from collections.abc import Container, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
-from cosmovars._names import CONSTANTS_TABLE, RESERVED_NAMES
+from cosmovars._names import CONSTANTS_TABLE, MAX_NAMESPACE_DEPTH, RESERVED_NAMES
 from cosmovars.errors import (
     CosmovarsError,
     CycleError,
@@ -69,75 +69,101 @@ def tolerance_pair(spec: ToleranceSpec) -> tuple[str, str]:
     return (upper, lower)
 
 
+#: A namespace: the names from the root down, ``()`` for the root (ADR-0020).
+NamespacePath = tuple[str, ...]
+
+#: A table: ``(path, name)``. Tuples sort the root first, then by path and name.
+TableKey = tuple[NamespacePath, str]
+
+
 @functools.total_ordering
 @dataclass(frozen=True, slots=True)
 class Ref:
-    """Fully qualified reference to a parameter: ``[namespace.]table.name``.
+    """Fully qualified reference to a parameter: ``[ns1.ns2.]table.name`` (ADR-0020).
 
-    Ordered by namespace (root first), table and name, so mixed refs sort.
+    ``path`` is the namespace path, ``()`` for the root. Ordered by path (root first),
+    table and name, so mixed refs sort.
     """
 
-    namespace: str | None
+    path: NamespacePath
     table: str
     name: str
     _hash: int = field(init=False, repr=False, compare=False, default=0)
 
     def __post_init__(self) -> None:
         # Refs are dictionary keys everywhere: hash them once.
-        object.__setattr__(self, "_hash", hash((self.namespace, self.table, self.name)))
+        object.__setattr__(self, "_hash", hash((self.path, self.table, self.name)))
 
     def __hash__(self) -> int:
         return self._hash
 
-    def _key(self) -> tuple[bool, str, str, str]:
-        return (self.namespace is not None, self.namespace or "", self.table, self.name)
-
     def __lt__(self, other: object) -> bool:
         if not isinstance(other, Ref):
             return NotImplemented
-        return self._key() < other._key()
+        return (self.path, self.table, self.name) < (other.path, other.table, other.name)
+
+    @property
+    def table_key(self) -> TableKey:
+        """The table of this parameter."""
+        return (self.path, self.table)
 
     @classmethod
     def parse(cls, text: str) -> Ref:
-        """Parse an absolute reference (``table.name`` or ``namespace.table.name``)."""
+        """Parse a qualified reference: the last two segments are table and parameter."""
         return _parse_ref(text)
 
     def __str__(self) -> str:
-        parts = (
-            [self.namespace, self.table, self.name] if self.namespace else [self.table, self.name]
-        )
-        return ".".join(parts)
+        return ".".join((*self.path, self.table, self.name))
 
 
 @functools.lru_cache(maxsize=65536)
 def _parse_ref(text: str) -> Ref:
     parts = text.split(".")
-    if len(parts) not in (2, 3) or not all(IDENTIFIER.fullmatch(part) for part in parts):
-        raise ModelError(f"invalid reference {text!r}: expected table.name or namespace.table.name")
-    return Ref(parts[0] if len(parts) == 3 else None, parts[-2], parts[-1])
+    if len(parts) < 2 or not all(IDENTIFIER.fullmatch(part) for part in parts):
+        raise ModelError(f"invalid reference {text!r}: expected [namespace.]table.name")
+    _check_depth(parts[:-2], text)
+    return Ref(tuple(parts[:-2]), parts[-2], parts[-1])
 
 
-def resolve_reference(text: str, origin: Ref, tables: Container[tuple[str | None, str]]) -> Ref:
-    """Resolve a reference as written in an expression of ``origin`` (ADR-0010).
+def split_table(name: str) -> TableKey:
+    """Parse a qualified table name, ``[ns1.ns2.]table``, into its key."""
+    parts = name.split(".")
+    if not all(parts):
+        raise ModelError(f"invalid table name {name!r}: use [namespace.]table")
+    _check_depth(parts[:-1], name)
+    return (tuple(parts[:-1]), parts[-1])
 
-    ``name`` is in the same table; ``table.name`` looks first for the table in the
-    namespace of ``origin`` and then in the root, deciding by the table's existence;
-    ``namespace.table.name`` is absolute.
+
+def qualified_table(key: TableKey) -> str:
+    """The qualified name of a table: ``table`` or ``ns1.ns2.table``."""
+    return ".".join((*key[0], key[1]))
+
+
+def _check_depth(path: list[str] | NamespacePath, text: str) -> None:
+    if len(path) > MAX_NAMESPACE_DEPTH:
+        raise ModelError(f"{text!r}: at most {MAX_NAMESPACE_DEPTH} nested namespaces")
+
+
+def resolve_reference(text: str, origin: Ref) -> Ref:
+    """Resolve a reference as written in an expression of ``origin`` (ADR-0020).
+
+    ``name`` is in the same table, ``table.name`` in the same namespace and
+    ``root.[ns.]table.name`` absolute. ``const.name`` is the constants table from
+    everywhere. Purely syntactic: whether the target exists is up to the reader.
     """
     parts = text.split(".")
     if len(parts) == 1:
-        return Ref(origin.namespace, origin.table, parts[0])
+        return Ref(origin.path, origin.table, parts[0])
     if len(parts) == 2:
         table, name = parts
-        if origin.namespace is not None and (origin.namespace, table) in tables:
-            return Ref(origin.namespace, table, name)
-        return Ref(None, table, name)
-    return Ref(parts[0], parts[1], parts[2])
+        return Ref((), table, name) if table == CONSTANTS_TABLE else Ref(origin.path, table, name)
+    # The parser only lets longer references through with ROOT as their head.
+    return Ref(tuple(parts[1:-2]), parts[-2], parts[-1])
 
 
 def is_constant(ref: Ref) -> bool:
     """True for ``const.<name>``, the physical constants table (ADR-0003)."""
-    return ref.namespace is None and ref.table == CONSTANTS_TABLE
+    return not ref.path and ref.table == CONSTANTS_TABLE
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,10 +347,10 @@ class Notice:
 
 @dataclass(frozen=True, slots=True)
 class Table:
-    """A named group of parameters, optionally inside a namespace (ADR-0010)."""
+    """A named group of parameters, in the root or in a namespace path (ADR-0020)."""
 
     name: str
-    namespace: str | None = None
+    path: NamespacePath = ()
     description: str = ""
     parameters: Mapping[str, Parameter] = field(default_factory=dict)
 
@@ -361,8 +387,9 @@ def validate_parameter(param: Parameter) -> None:
                 )
 
 
-def validate_table_name(name: str, *, namespace: str | None = None) -> None:
-    """Check a table or namespace name: identifier, not reserved (``const`` included)."""
-    _check_name(name, "table")
-    if namespace is not None:
+def validate_table_name(key: TableKey) -> None:
+    """Check a table key: identifiers, not reserved (``const`` and ``root`` included)."""
+    _check_depth(key[0], qualified_table(key))
+    _check_name(key[1], "table")
+    for namespace in key[0]:
         _check_name(namespace, "namespace")

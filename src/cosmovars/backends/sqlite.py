@@ -7,8 +7,9 @@ Tables:
 - ``meta(key, value)``: the header (ADR-0016), ``head`` and ``default_units``, each value
   as JSON, with the same fields as the ``store.json`` of a jsonfile store.
 - ``tables(namespace, name, description)`` and ``parameters(namespace, tbl, name,
-  definition)``: the definitions at the head, so loading never replays the history. The
-  root namespace is ``''``; ``definition`` is the canonical JSON of a jsonfile parameter.
+  definition)``: the definitions at the head, so loading never replays the history.
+  ``namespace`` is the path with dots (``'aero.sub'``), ``''`` for the root;
+  ``definition`` is the canonical JSON of a jsonfile parameter.
 - ``revisions`` and ``changes``: every revision and its changes (``before``/``after`` as
   JSON), written from the first commit and read from M4 (``revisions()``, ``read()``).
 
@@ -38,7 +39,7 @@ from cosmovars.backends.jsonfile import (
     parameter_to_json,
 )
 from cosmovars.errors import HeadMovedError, ModelError
-from cosmovars.model import Parameter, Ref, Table
+from cosmovars.model import NamespacePath, Parameter, Ref, Table, qualified_table
 from cosmovars.semantics import StoreHeader
 
 if TYPE_CHECKING:
@@ -127,7 +128,7 @@ class SQLiteBackend:
             db.execute("COMMIT")
         tables = {
             key: Table(key[1], key[0], descriptions[key], params[key])
-            for key in sorted(descriptions, key=_sort_key)
+            for key in sorted(descriptions)
         }
         self._seen = (header.store_id, head)
         return StoreState(header=header, head=head, tables=tables, default_units=default_units)
@@ -271,7 +272,7 @@ def _change_row(change: Change) -> tuple[str, str | None, str | None]:
         ]
     elif change.entity is Entity.TABLE:
         assert isinstance(change.key, tuple)
-        key = _qualified(change.key)
+        key = qualified_table(change.key)
         values = [change.before, change.after]
     elif change.entity is Entity.SETTING and change.key == "default_units":
         key = change.key
@@ -289,7 +290,7 @@ def _apply(
     if change.entity is Entity.PARAMETER:
         ref = change.key
         assert isinstance(ref, Ref)
-        where = (ref.namespace or "", ref.table, ref.name)
+        where = (_column(ref.path), ref.table, ref.name)
         if change.after is None:
             db.execute("DELETE FROM parameters WHERE namespace = ? AND tbl = ? AND name = ?", where)
         else:
@@ -299,7 +300,7 @@ def _apply(
             )
     elif change.entity is Entity.TABLE:
         assert isinstance(change.key, tuple)
-        namespace, name = change.key[0] or "", change.key[1]
+        namespace, name = _column(change.key[0]), change.key[1]
         if change.after is None:
             db.execute("DELETE FROM parameters WHERE namespace = ? AND tbl = ?", (namespace, name))
             db.execute("DELETE FROM tables WHERE namespace = ? AND name = ?", (namespace, name))
@@ -348,12 +349,9 @@ def _file_uri(path: Path) -> str:
 
 
 def _key(namespace: str, name: str) -> TableKey:
-    return (namespace or None, name)
+    return (tuple(namespace.split(".")) if namespace else (), name)
 
 
-def _qualified(key: TableKey) -> str:
-    return key[1] if key[0] is None else f"{key[0]}.{key[1]}"
-
-
-def _sort_key(key: TableKey) -> tuple[str, str]:
-    return (key[0] or "", key[1])
+def _column(path: NamespacePath) -> str:
+    """A namespace path as stored in the ``namespace`` columns."""
+    return ".".join(path)

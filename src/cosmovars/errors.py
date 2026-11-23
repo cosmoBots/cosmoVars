@@ -133,10 +133,6 @@ class CosmovarsWarning(UserWarning):
     """Base class of cosmovars warnings."""
 
 
-class ReferenceRetargetedWarning(CosmovarsWarning):
-    """A relative reference now resolves to another table after creating/deleting one."""
-
-
 class SemanticsUnavailableWarning(CosmovarsWarning):
     """The store's pinned semantics is not available; values use the current one (ADR-0016)."""
 

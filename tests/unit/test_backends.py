@@ -38,7 +38,7 @@ PERSISTENT = [pytest.param("jsonfile", marks=STEP_1), pytest.param("sqlite", mar
 
 def revision(id: int, parent: int | None) -> Revision:
     return Revision(id, parent, "test", datetime.now(UTC), "", Semantics(),
-                    [Change(Entity.TABLE, (None, f"t{id}"), None, "")])  # fmt: skip
+                    [Change(Entity.TABLE, ((), f"t{id}"), None, "")])  # fmt: skip
 
 
 def open_store(kind: str, tmp: Path) -> Store:

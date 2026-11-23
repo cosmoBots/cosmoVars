@@ -61,7 +61,7 @@ def test_logic_does_not_hide_an_operand_in_error(store: Store, expression: str) 
     store.set("t.p", expression, type=ParamType.BOOL)
     resolved = store.snapshot()["t.p"]
     assert error_code(resolved) is ErrorCode.UPSTREAM
-    assert Ref(None, "t", "bad") in resolved.depends_on
+    assert Ref((), "t", "bad") in resolved.depends_on
 
 
 @pytest.mark.req("REQ-EXP-005")

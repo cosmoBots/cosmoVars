@@ -9,10 +9,8 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from cosmovars.model import Ref, ResolvedValue, Table
+from cosmovars.model import TableKey as TableKey  # re-exported for the backends
 from cosmovars.semantics import Semantics, StoreHeader
-
-#: A table: ``(namespace, name)``, ``None`` for the root namespace.
-TableKey = tuple[str | None, str]
 
 
 class Entity(enum.StrEnum):
@@ -98,7 +96,7 @@ class StoreState:
 
     header: StoreHeader
     head: int | None
-    tables: Mapping[tuple[str | None, str], Table]
+    tables: Mapping[TableKey, Table]
     default_units: tuple[str, ...] = ()  # ADR-0018
 
 

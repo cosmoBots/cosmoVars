@@ -7,7 +7,6 @@ import dataclasses
 import functools
 import re
 import threading
-import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
@@ -37,7 +36,6 @@ from cosmovars.errors import (
     CycleError,
     LockedParameterError,
     ModelError,
-    ReferenceRetargetedWarning,
     StrictCommitError,
     UnitError,
     UnresolvedReferenceError,
@@ -55,7 +53,9 @@ from cosmovars.model import (
     ResolvedValue,
     ToleranceSpec,
     is_constant,
+    qualified_table,
     resolve_reference,
+    split_table,
     tolerance_pair,
     validate_table_name,
 )
@@ -97,7 +97,6 @@ class _Work:
     #: Parameters whose definition was installed or removed (to publish them).
     defined: dict[Ref, None] = field(default_factory=dict)
     tables_changed: bool = False
-    retargeted: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,28 +154,12 @@ def _locked[**P, R](
     return wrapper
 
 
-def _split_table(name: str) -> TableKey:
-    parts = name.split(".")
-    if len(parts) > 2:
-        raise ModelError(f"invalid table name {name!r}: use table or namespace.table")
-    return (parts[0], parts[1]) if len(parts) == 2 else (None, parts[0])
-
-
-def _table_order(key: TableKey) -> tuple[bool, str, str]:
-    """Root tables first, then by namespace and name (as :class:`Ref` sorts)."""
-    return (key[0] is not None, key[0] or "", key[1])
-
-
 def _fold(text: str) -> str:
     """``text`` without case or accents, for searching: ``"Presión"`` → ``"presion"``."""
     import unicodedata  # only when searching
 
     decomposed = unicodedata.normalize("NFKD", text)
     return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
-
-
-def _qualified(key: TableKey) -> str:
-    return f"{key[0]}.{key[1]}" if key[0] else key[1]
 
 
 def _trimmed[T](text: T) -> T:
@@ -243,7 +226,6 @@ class Store(ParameterSpace):
         self._tables: dict[TableKey, str] = {}
         self._params: dict[Ref, Parameter] = {}
         self._graph = DependencyGraph()
-        self._qualified_refs: set[Ref] = set()  # parameters with table.name references
         self._work: _Work | None = None
         self._overlay: _OverlayLog | None = None  # set only in a session's private store
         self._semantics: Semantics | None = None
@@ -288,7 +270,6 @@ class Store(ParameterSpace):
             self._graph,
             work.changed,
             self._unit_system(),
-            tables=self._tables.keys(),
         )
         self._snapshot.revision = self._head
 
@@ -411,7 +392,7 @@ class Store(ParameterSpace):
         system = self._unit_system()
 
         def resolve(text: str) -> Any:
-            target = resolve_reference(text, origin, self._tables)
+            target = resolve_reference(text, origin)
             if is_constant(target):
                 return system.constant(target.name)
             param = self._params.get(target)
@@ -526,7 +507,6 @@ class Store(ParameterSpace):
                         self._graph,
                         work.changed,
                         self._unit_system(),
-                        tables=self._tables.keys(),
                     )
                     touched = snapshot.touched
                 new_errors = self._check_strict(
@@ -563,12 +543,6 @@ class Store(ParameterSpace):
             self._default_units,
             self._head,
         )
-        if work.retargeted:
-            warnings.warn(
-                "relative references now resolve to another table: " + "; ".join(work.retargeted),
-                ReferenceRetargetedWarning,
-                stacklevel=5,  # the caller of the public method (behind `_locked`)
-            )
         return new_errors
 
     def _settle(self) -> None:
@@ -584,7 +558,6 @@ class Store(ParameterSpace):
                 self._graph,
                 log.pending,
                 self._unit_system(),
-                tables=self._tables.keys(),
             )
             snapshot.revision = None
             log.evaluated.update(snapshot.touched)
@@ -608,7 +581,7 @@ class Store(ParameterSpace):
         ]
         tables: list[Change] = []
         if work.tables_changed:
-            for key in sorted({*published.tables, *self._tables}, key=_table_order):
+            for key in sorted({*published.tables, *self._tables}):
                 before, after = published.tables.get(key), self._tables.get(key)
                 if before != after:
                     tables.append(Change(Entity.TABLE, key, before, after))
@@ -685,7 +658,6 @@ class Store(ParameterSpace):
         """Install (or remove, with ``None``) a definition, with its graph edges."""
         old = self._params.get(ref)
         old_edges = self._edges(ref)
-        was_qualified = ref in self._qualified_refs
 
         def restore() -> None:
             if old is None:
@@ -693,7 +665,6 @@ class Store(ParameterSpace):
             else:
                 self._params[ref] = old
             self._restore_edges(old_edges)
-            (self._qualified_refs.add if was_qualified else self._qualified_refs.discard)(ref)
 
         work.undo.append(restore)
         work.defined[ref] = None
@@ -701,7 +672,6 @@ class Store(ParameterSpace):
             self._params.pop(ref, None)
             for node in old_edges:
                 self._graph.remove(node)
-            self._qualified_refs.discard(ref)
         else:
             self._params[ref] = param
             self._link(ref, param)
@@ -710,50 +680,23 @@ class Store(ParameterSpace):
 
     def _link(self, ref: Ref, param: Parameter) -> None:
         """Compute and store the graph edges of one parameter (nominal and fields)."""
-        deps, qualified = self._references(ref, [param.expression])
-        self._graph.set_dependencies(ref, deps)
+        self._graph.set_dependencies(ref, self._references(ref, [param.expression]))
         for name in FIELDS:
             node = FieldRef(ref, name)
             texts = _field_texts(param, name)
             if texts:
-                field_deps, field_qualified = self._references(ref, texts)
-                qualified = qualified or field_qualified
-                self._graph.set_dependencies(node, field_deps)
+                self._graph.set_dependencies(node, self._references(ref, texts))
             else:
                 self._graph.remove(node)
-        (self._qualified_refs.add if qualified else self._qualified_refs.discard)(ref)
 
-    def _references(self, origin: Ref, texts: Iterable[str]) -> tuple[builtins.set[Ref], bool]:
+    def _references(self, origin: Ref, texts: Iterable[str]) -> builtins.set[Ref]:
         found: builtins.set[Ref] = builtins.set()
-        qualified = False
         for text in texts:
             for span in parse(text).references:
-                qualified = qualified or "." in span.text
-                target = resolve_reference(span.text, origin, self._tables)
+                target = resolve_reference(span.text, origin)
                 if not is_constant(target):
                     found.add(target)
-        return found, qualified
-
-    def _retarget(self, work: _Work) -> None:
-        """After creating or deleting a table: re-link the parameters whose relative
-        references may now resolve elsewhere, and report the ones that do (REQ-TAB-007)."""
-        for ref in sorted(self._qualified_refs):
-            before = self._edges(ref)
-            was_qualified = ref in self._qualified_refs
-            self._link(ref, self._params[ref])
-            after = self._edges(ref)
-            if before == after:
-                continue
-            work.undo.append(self._edge_undo(ref, before, was_qualified))
-            work.changed[ref] = None
-            work.retargeted.append(str(ref))
-
-    def _edge_undo(self, ref: Ref, edges: Edges, was_qualified: bool) -> Callable[[], None]:
-        def undo() -> None:
-            self._restore_edges(edges)
-            (self._qualified_refs.add if was_qualified else self._qualified_refs.discard)(ref)
-
-        return undo
+        return found
 
     # --- reading -------------------------------------------------------------------------
     def snapshot(self) -> Snapshot:
@@ -798,11 +741,11 @@ class Store(ParameterSpace):
 
     def tables(self) -> list[str]:
         """Qualified names of all tables (REQ-TAB-004)."""
-        return sorted(_qualified(key) for key in self._published.tables)
+        return sorted(qualified_table(key) for key in self._published.tables)
 
     def table_description(self, name: str) -> str:
         """Description of the table ``name`` (``table`` or ``ns.table``)."""
-        found = self._published.tables.get(_split_table(name))
+        found = self._published.tables.get(split_table(name))
         if found is None:
             raise ModelError(f"no table {name!r}")
         return found
@@ -813,7 +756,7 @@ class Store(ParameterSpace):
         ``text`` is split into words, and each word must appear in the qualified reference
         or in the description, ignoring case and accents (``"presion"`` finds
         ``"presión"``). Every tag of ``tags`` must be one of the parameter's, exactly.
-        Without criteria, every parameter. Sorted like references (root namespace first).
+        Without criteria, every parameter. Sorted like references (root first).
         """
         if isinstance(tags, str):
             raise TypeError(f"tags must be a collection of tags, not the text {tags!r}")
@@ -833,29 +776,40 @@ class Store(ParameterSpace):
     # --- tables --------------------------------------------------------------------------
     @_locked
     def create_table(self, name: str, *, description: str = "") -> TableView:
-        """Create the table ``name`` (``table`` or ``ns.table``) and return its view."""
-        key = _split_table(name)
-        validate_table_name(key[1], namespace=key[0])
-        if key in self._tables:
-            raise ModelError(f"table {name!r} already exists")
+        """Create the table ``name`` (``table`` or ``ns1.ns2.table``) and return its view."""
+        key = split_table(name)
+        validate_table_name(key)
+        self._check_table_slot(key)
 
         def action(work: _Work) -> None:
             self._tables[key] = description
             work.tables_changed = True
             work.undo.append(lambda: self._tables.__delitem__(key))
             work.operations.append(Operation(OperationKind.CREATE_TABLE, name))
-            self._retarget(work)
 
         self._write(action)
         return TableView(self, name)
 
+    def _check_table_slot(self, key: TableKey) -> None:
+        """A new table must not clash with a table or a namespace (REQ-TAB-007)."""
+        if key in self._tables:
+            raise ModelError(f"table {qualified_table(key)!r} already exists")
+        path, name = key
+        for depth in range(len(path)):
+            if (path[:depth], path[depth]) in self._tables:
+                clash = qualified_table((path[:depth], path[depth]))
+                raise ModelError(f"{clash!r} is a table, not a namespace")
+        inner = (*path, name)
+        if any(other[: len(inner)] == inner for other, _ in self._tables):
+            raise ModelError(f"{qualified_table(key)!r} is a namespace")
+
     @_locked
     def delete_table(self, name: str) -> None:
         """Delete a table with its parameters; their dependents end up in error (REQ-TAB-002)."""
-        key = _split_table(name)
+        key = split_table(name)
         if key not in self._tables:
             raise ModelError(f"no table {name!r}")
-        members = [ref for ref in self._params if (ref.namespace, ref.table) == key]
+        members = [ref for ref in self._params if ref.table_key == key]
         locked = [str(ref) for ref in members if self._params[ref].locked]
         if locked:
             raise LockedParameterError("locked parameters: " + ", ".join(sorted(locked)))
@@ -867,24 +821,22 @@ class Store(ParameterSpace):
             work.tables_changed = True
             work.undo.append(lambda: self._tables.__setitem__(key, description))
             work.operations.append(Operation(OperationKind.DELETE_TABLE, name))
-            self._retarget(work)
 
         self._write(action)
 
     @_locked
     def rename_table(self, name: str, new_name: str) -> None:
         """Rename a table within its namespace, rewriting every reference (REQ-TAB-002)."""
-        key = _split_table(name)
+        key = split_table(name)
         if key not in self._tables:
             raise ModelError(f"no table {name!r}")
-        validate_table_name(new_name, namespace=key[0])
         new_key = (key[0], new_name)
-        if new_key in self._tables:
-            raise ModelError(f"table {_qualified(new_key)!r} already exists")
-        members = [ref for ref in self._params if (ref.namespace, ref.table) == key]
+        validate_table_name(new_key)
+        self._check_table_slot(new_key)
+        members = [ref for ref in self._params if ref.table_key == key]
 
         def retarget(span: ReferenceSpan, target: Ref) -> str | None:
-            if (target.namespace, target.table) != key:
+            if target.table_key != key:
                 return None
             parts = span.text.split(".")
             if len(parts) == 1:
@@ -913,16 +865,15 @@ class Store(ParameterSpace):
                 moved = Ref(key[0], new_name, ref.name)
                 self._put(work, moved, rewritten.get(ref, originals[ref]))
             work.operations.append(
-                Operation(OperationKind.RENAME_TABLE, name, {"to": _qualified(new_key)})
+                Operation(OperationKind.RENAME_TABLE, name, {"to": qualified_table(new_key)})
             )
-            self._retarget(work)
 
         self._write(action)
 
     @_locked
     def set_table_description(self, name: str, description: str) -> None:
         """Replace the description of the table ``name``."""
-        key = _split_table(name)
+        key = split_table(name)
         if key not in self._tables:
             raise ModelError(f"no table {name!r}")
 
@@ -964,8 +915,8 @@ class Store(ParameterSpace):
         :class:`~cosmovars.errors.UnitError` for unknown units (ADR-0002).
         """
         target = Ref.parse(ref)
-        if (target.namespace, target.table) not in self._tables:
-            raise ModelError(f"no table {_qualified((target.namespace, target.table))!r}")
+        if target.table_key not in self._tables:
+            raise ModelError(f"no table {qualified_table(target.table_key)!r}")
         # Texts are stored without the spaces around them (a cell pasted from a sheet).
         expression = _trimmed(expression)
         uncertainty, min, max = _trimmed(uncertainty), _trimmed(min), _trimmed(max)
@@ -1104,7 +1055,7 @@ class Store(ParameterSpace):
             raise ModelError(f"no parameter {ref!r}")
         if existing.locked:
             raise LockedParameterError(f"{ref} is locked: unlock it before renaming")
-        renamed = Ref(target.namespace, target.table, new_name)
+        renamed = Ref(target.path, target.table, new_name)
         if renamed in self._params:
             raise ModelError(f"{renamed} already exists")
         dataclasses.replace(existing, name=new_name)  # validates the new name
@@ -1152,7 +1103,7 @@ class Store(ParameterSpace):
             def edit(text: str, ref: Ref = ref) -> str:
                 return rewrite_references(
                     parse(text),
-                    lambda span: rewrite(span, resolve_reference(span.text, ref, self._tables)),
+                    lambda span: rewrite(span, resolve_reference(span.text, ref)),
                 )
 
             changed = _edit(param, edit)
@@ -1185,7 +1136,6 @@ class Store(ParameterSpace):
         fork._tables = dict(self._tables)
         fork._params = dict(self._params)
         fork._graph = self._graph.copy()
-        fork._qualified_refs = builtins.set(self._qualified_refs)
         fork._work = None
         fork._overlay = _OverlayLog(self._published)
         fork._semantics = self._semantics
@@ -1276,21 +1226,21 @@ class Store(ParameterSpace):
         if head is base:
             return []
         mine = {ref for ref in log.defined if ours.params.get(ref) != base.params.get(ref)}
-        mine_tables = {(ref.namespace, ref.table) for ref in mine}
-        theirs_tables = {(ref.namespace, ref.table) for ref in _changed(base.params, head.params)}
+        mine_tables = {ref.table_key for ref in mine}
+        theirs_tables = {ref.table_key for ref in _changed(base.params, head.params)}
         found: list[Conflict] = []
-        for key in sorted({*base.tables, *ours.tables, *head.tables}, key=_table_order):
+        for key in sorted({*base.tables, *ours.tables, *head.tables}):
             b, s, h = base.tables.get(key), ours.tables.get(key), head.tables.get(key)
             if (
                 (s != b and h != b and s != h)
                 or (b is not None and s is None and h is not None and key in theirs_tables)
                 or (b is not None and h is None and s is not None and key in mine_tables)
             ):
-                found.append(Conflict(Entity.TABLE, _qualified(key), b, s, h))
-        in_conflict = {_split_table(c.ref) for c in found}
+                found.append(Conflict(Entity.TABLE, qualified_table(key), b, s, h))
+        in_conflict = {split_table(c.ref) for c in found}
         for ref in sorted(mine):
             pb, ps, ph = base.params.get(ref), ours.params.get(ref), head.params.get(ref)
-            if ph != pb and ph != ps and (ref.namespace, ref.table) not in in_conflict:
+            if ph != pb and ph != ps and ref.table_key not in in_conflict:
                 found.append(Conflict(Entity.PARAMETER, str(ref), pb, ps, ph))
         return found
 
@@ -1333,9 +1283,9 @@ class Store(ParameterSpace):
             ref = Ref.parse(conflict.ref)
             self._write(lambda work: self._put(work, ref, conflict.theirs))
             return
-        key = _split_table(conflict.ref)
-        refs = {r for r in self._params if (r.namespace, r.table) == key}
-        refs |= {r for r in head.params.flat() if (r.namespace, r.table) == key}
+        key = split_table(conflict.ref)
+        refs = {r for r in self._params if r.table_key == key}
+        refs |= {r for r in head.params.flat() if r.table_key == key}
 
         def action(work: _Work) -> None:
             if conflict.theirs is not None:
@@ -1344,7 +1294,6 @@ class Store(ParameterSpace):
                 self._put(work, ref, head.params.get(ref))
             if conflict.theirs is None:
                 self._set_table(work, key, None)
-            self._retarget(work)
 
         self._write(action)
 
@@ -1366,10 +1315,10 @@ class Store(ParameterSpace):
         the session kept using it).
         """
         base, ours = log.base, fork._published
-        recreate = {_split_table(c.ref) for c in conflicts if c.entity is Entity.TABLE}
-        keep_head_entry = {_split_table(c.ref) for c in dropped if c.entity is Entity.TABLE}
+        recreate = {split_table(c.ref) for c in conflicts if c.entity is Entity.TABLE}
+        keep_head_entry = {split_table(c.ref) for c in dropped if c.entity is Entity.TABLE}
         keep_head_content = {
-            _split_table(c.ref)
+            split_table(c.ref)
             for c in dropped
             if c.entity is Entity.TABLE and (c.ours is None or c.theirs is None)
         }
@@ -1383,17 +1332,15 @@ class Store(ParameterSpace):
             param, before = ours.params.get(ref), base.params.get(ref)
             if param == before or ref in keep_head_params:
                 continue
-            if (ref.namespace, ref.table) in keep_head_content:
+            if ref.table_key in keep_head_content:
                 continue
             self._replace(work, ref, param, before)
         for key in base.tables:
             if key in ours.tables or key in keep_head_entry or key not in self._tables:
                 continue
-            for ref in [r for r in self._params if (r.namespace, r.table) == key]:
+            for ref in [r for r in self._params if r.table_key == key]:
                 self._replace(work, ref, None, base.params.get(ref))
             self._set_table(work, key, None)
-        if work.tables_changed:
-            self._retarget(work)
 
     def _replace(
         self, work: _Work, ref: Ref, param: Parameter | None, base: Parameter | None

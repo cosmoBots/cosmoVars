@@ -139,7 +139,7 @@ classDiagram
   ResolvedValue "1" o-- "0..1" Origin
 ```
 
-- `Ref` = `(namespace | None, table, name)`; textualmente `table.name` o `ns.table.name`. Namespaces de un único nivel con resolución relativa (namespace propio → raíz), ADR-0010. La tabla se decide por existencia (si existe `ns.tabla`, manda aunque le falte el parámetro). `const` es una tabla reservada de la raíz (constantes físicas de la librería), prohibida como nombre en cualquier ámbito, igual que el resto de nombres reservados (ADR-0003).
+- `Ref` = `(path, table, name)`, con `path` la tupla de namespaces (vacía en la raíz); textualmente `table.name` o `ns1.ns2.table.name`: los dos últimos segmentos son tabla y parámetro. Árbol de namespaces de profundidad libre, sin caída implícita a la raíz (ADR-0020). `const` es una tabla reservada (constantes físicas de la librería) visible desde cualquier sitio; `const` y `root` están prohibidos como nombre en cualquier ámbito, igual que el resto de nombres reservados (ADR-0003).
 - `expression` es siempre texto del lenguaje de expresiones; un literal es una expresión sin referencias (`1200[mm]`). `unit` es la unidad declarada, a la que se convierte el resultado.
 - `tolerance` (desviaciones con signo), `uncertainty` (1σ) y `min`/`max` son expresiones opcionales que pueden usar el nominal del propio parámetro; no se propagan (ni sus valores ni sus errores). Las violaciones son avisos (`notices`), no errores (ADR-0017). En el grafo cada campo es un nodo interno `FieldRef` (ADR-0005).
 - Validación (ADR-0002): `Parameter` comprueba solo lo independiente del contexto (nombre no reservado, unidad solo en numéricos, campos solo en numéricos); la sintaxis y las unidades las comprueba `set()`, y los cargadores dejan las definiciones rotas como valores en error.
@@ -160,7 +160,7 @@ cumple_masa = masa < 2[kg]
 etiqueta    = "chasis-" + materiales.nombre
 ```
 
-- Referencias: `Name` (`param`, misma tabla), `Attribute(Name)` (`tabla.param`) o `Attribute(Attribute(Name))` (`ns.tabla.param`), con resolución relativa (ADR-0010). Constantes físicas en la tabla reservada `const` (`const.g0`). No se permite ningún otro acceso a atributos.
+- Referencias: `Name` (`param`, misma tabla), `Attribute(Name)` (`tabla.param`, mismo namespace) o una cadena de atributos con cabeza `root` (`root.tabla.param`, `root.aero.alas.masa`, absoluta), ADR-0020. Constantes físicas en la tabla reservada `const` (`const.g0`). No se permite ningún otro acceso a atributos.
 - Unidades literales: una única forma, `5[mm]` (sintácticamente un `Subscript` sobre una constante; verificado con `ast.parse` en las versiones soportadas, 3.12+).
 - Sin condicionales en v1; sin funciones de usuario (solo las incorporadas).
 - La extracción de referencias se hace sobre el AST, sin evaluar (REQ-EXP-009).
@@ -211,7 +211,7 @@ flowchart LR
 - **Variant**: overlay persistente con nombre; puede seguir la base que evoluciona o anclarse a una revisión (REQ-OVL-005). Se edita mediante una sesión sobre la variante.
 
 ### Varios stores y montajes
-Puede haber varios stores (p.ej. uno por proyecto raíz). Un store puede **montar** otro como namespace de solo lectura fijado a una revisión (`corp@v3`), con overrides locales que son un overlay sobre esa revisión. La evaluación siempre ocurre dentro de un único store. Ver ADR-0015.
+Puede haber varios stores (p.ej. uno por proyecto raíz). Un store puede **montar** otro como namespace de solo lectura de la raíz fijado a una revisión (`corp@v3`), con overrides locales que son un overlay sobre esa revisión. Dentro del montaje, `root` es la raíz del store montado (ADR-0020). La evaluación siempre ocurre dentro de un único store. Ver ADR-0015.
 
 ## 7. Persistencia e import/export
 

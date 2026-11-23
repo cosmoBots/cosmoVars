@@ -13,7 +13,7 @@ Formato basado en MADR ([plantilla](0000-template.md)). Cada ADR nace en estado 
 | [0007](0007-sessions-variants-overlays.md) | Sesiones, variantes, overlays y commit | **Accepted** (2026-11-02), detalles de `materialize()` en M4 |
 | [0008](0008-versioning.md) | Versionado | **Accepted** (2026-11-02) |
 | [0009](0009-persistence-and-formats.md) | Persistencia e import/export | **Accepted** (2026-11-02) |
-| [0010](0010-table-namespacing.md) | Tablas y namespaces | **Accepted** (2026-11-02) |
+| [0010](0010-table-namespacing.md) | Tablas y namespaces | Superseded by [0020](0020-namespace-tree.md) |
 | [0011](0011-service-api.md) | API del servicio | Proposed |
 | [0012](0012-access-control.md) | Autenticación y control de acceso | Proposed |
 | [0013](0013-cosmosys-integration.md) | Integración con cosmoSys | Proposed |
@@ -23,6 +23,7 @@ Formato basado en MADR ([plantilla](0000-template.md)). Cada ADR nace en estado 
 | [0017](0017-tolerances-uncertainty-bounds.md) | Tolerancias, incertidumbre y límites | **Accepted** (2026-11-02) |
 | [0018](0018-default-units.md) | Unidades por defecto | **Accepted** (2026-11-08) |
 | [0019](0019-dependency-rules.md) | Reglas de dependencia entre módulos | **Accepted** (2026-11-17) |
+| [0020](0020-namespace-tree.md) | Árbol de namespaces y referencias explícitas | **Accepted** (2026-11-23) |
 
 ## Proceso
 1. Nuevo ADR: copiar la plantilla con el siguiente número, estado `Proposed`.

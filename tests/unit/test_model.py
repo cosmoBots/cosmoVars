@@ -169,7 +169,7 @@ def test_incompatible_declared_unit_is_an_error(store: Store) -> None:
 @pytest.mark.req("REQ-TAB-005")
 @pytest.mark.parametrize(
     ("text", "ref"),
-    [("geom.ancho", Ref(None, "geom", "ancho")), ("ns.geom.ancho", Ref("ns", "geom", "ancho"))],
+    [("geom.ancho", Ref((), "geom", "ancho")), ("ns.geom.ancho", Ref(("ns",), "geom", "ancho"))],
 )
 def test_ref_parse_and_str_round_trip(text: str, ref: Ref) -> None:
     assert Ref.parse(text) == ref
@@ -179,8 +179,8 @@ def test_ref_parse_and_str_round_trip(text: str, ref: Ref) -> None:
 @pytest.mark.milestone("M0")
 @pytest.mark.req("REQ-TAB-005")
 def test_mixed_refs_sort_root_first() -> None:
-    refs = [Ref("ns", "a", "x"), Ref(None, "b", "y"), Ref(None, "a", "z")]
-    assert sorted(refs) == [Ref(None, "a", "z"), Ref(None, "b", "y"), Ref("ns", "a", "x")]
+    refs = [Ref(("ns",), "a", "x"), Ref((), "b", "y"), Ref((), "a", "z")]
+    assert sorted(refs) == [Ref((), "a", "z"), Ref((), "b", "y"), Ref(("ns",), "a", "x")]
 
 
 @pytest.mark.req("REQ-PAR-005")

@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import warnings
-
 import pytest
 
-from cosmovars import ModelError, ReferenceRetargetedWarning, Store
+from cosmovars import ModelError, Store
 from tests.support import published
 
 pytestmark = pytest.mark.milestone("M1")
@@ -78,17 +76,3 @@ def test_every_kind_of_write_reaches_the_published_definitions(base: Store) -> N
     assert base.tables() == []
     with pytest.raises(ModelError):
         base.parameter("u.c")
-
-
-@pytest.mark.req("REQ-TAB-007")
-def test_retarget_warning_points_at_the_caller() -> None:
-    store = Store()
-    store.create_table("mat")
-    store.create_table("ns.t")
-    store.set("ns.t.a", "mat.rho")
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        store.create_table("ns.mat")
-    (warning,) = caught
-    assert warning.category is ReferenceRetargetedWarning
-    assert warning.filename == __file__

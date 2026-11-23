@@ -16,7 +16,7 @@ No se diseña "por si un día hay 500 usuarios" (spec). Si llega, se abordará e
 - **Expresiones baratas y sin efectos**: sin bucles, sin condicionales en v1, sin funciones de usuario (nunca), sin acceso a I/O. Cálculos costosos se hacen fuera y se introducen como literales.
 - **Unidades con offset** (°C, °F): solo conversión absoluta; sumar/multiplicar temperaturas con offset es error explícito.
 - **Tipos**: `float`, `int`, `str`, `bool`. Sin arrays, structs ni fechas en v1.
-- **Namespaces de un único nivel**, sin jerarquía.
+- **Sin caída implícita entre namespaces** (ADR-0020): fuera de su namespace, una referencia se escribe en absoluto (`root.materiales.densidad`), más larga pero sin sombras.
 - **Montajes de un solo nivel**: un store montado no monta otros.
 - **Conflictos por parámetro**, sin merge 3-way de expresiones.
 - **Versionado propio y simple** (changesets + checkpoints), no un git de datos completo; Dolt descartado por peso operativo.

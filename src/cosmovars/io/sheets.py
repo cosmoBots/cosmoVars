@@ -28,7 +28,7 @@ from cosmovars.io.apply import (
     row_definition,
     write_definitions,
 )
-from cosmovars.model import Parameter, Ref
+from cosmovars.model import Parameter, Ref, qualified_table
 
 if TYPE_CHECKING:
     from cosmovars.model import ResolvedValue
@@ -188,7 +188,7 @@ def _semantics(store: Store) -> dict[str, Any]:
 
 
 def _table_of(ref: Ref) -> str:
-    return ref.table if ref.namespace is None else f"{ref.namespace}.{ref.table}"
+    return qualified_table(ref.table_key)
 
 
 # --- import -----------------------------------------------------------------------------

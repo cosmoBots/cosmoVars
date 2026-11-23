@@ -193,15 +193,9 @@ def evaluate_all(
     parameters: Mapping[Ref, Parameter],
     graph: DependencyGraph,
     units: UnitSystem,
-    *,
-    tables: Collection[tuple[str | None, str]] | None = None,
 ) -> Snapshot:
-    """Full evaluation in topological order; reference implementation for tests.
-
-    ``tables`` lists the existing tables (relative references are resolved by their
-    existence, ADR-0010); by default, those that hold a parameter.
-    """
-    return evaluate_incremental(Snapshot({}), parameters, graph, parameters, units, tables=tables)
+    """Full evaluation in topological order; reference implementation for tests."""
+    return evaluate_incremental(Snapshot({}), parameters, graph, parameters, units)
 
 
 def evaluate_incremental(
@@ -210,12 +204,9 @@ def evaluate_incremental(
     graph: DependencyGraph,
     changed: Iterable[Ref],
     units: UnitSystem,
-    *,
-    tables: Collection[tuple[str | None, str]] | None = None,
 ) -> Snapshot:
     """Re-evaluate only the transitive dependents of ``changed`` (REQ-DEP-004/005)."""
-    table_set = tables if tables is not None else {(ref.namespace, ref.table) for ref in parameters}
-    run = _Run(previous, parameters, graph, units, table_set)
+    run = _Run(previous, parameters, graph, units)
     return run.execute(changed)
 
 
@@ -228,13 +219,11 @@ class _Run:
         parameters: Mapping[Ref, Parameter],
         graph: DependencyGraph,
         units: UnitSystem,
-        tables: Collection[tuple[str | None, str]],
     ) -> None:
         self.values = _Working(previous)
         self.parameters = parameters
         self.graph = graph
         self.units = units
-        self.tables = tables
 
     # --- driver ----------------------------------------------------------------------
     def execute(self, changed: Iterable[Ref]) -> Snapshot:
@@ -305,7 +294,7 @@ class _Run:
         overrides: Mapping[Ref, Any] | None = None,
     ) -> Callable[[str], Any]:
         def resolve(text: str) -> Any:
-            target = resolve_reference(text, origin, self.tables)
+            target = resolve_reference(text, origin)
             if is_constant(target):
                 try:
                     return self.units.constant(target.name)

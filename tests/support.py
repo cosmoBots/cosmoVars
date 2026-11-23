@@ -11,6 +11,7 @@ from typing import Any
 from cosmovars import ErrorCode, ResolvedValue, Store
 from cosmovars.backends import Change, Entity, Revision
 from cosmovars.backends.memory import MemoryBackend
+from cosmovars.model import TableKey, split_table
 
 ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT: dict[str, Any] = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
@@ -73,9 +74,8 @@ def definitions(store: Store) -> Definitions:
     }
 
 
-def _table_key(name: str) -> tuple[str | None, str]:
-    namespace, _, table = name.rpartition(".")
-    return (namespace or None, table)
+def _table_key(name: str) -> TableKey:
+    return split_table(name)
 
 
 def apply_changes(state: Definitions, changes: Iterable[Change]) -> Definitions:

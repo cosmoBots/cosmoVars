@@ -176,6 +176,29 @@ def test_deleting_tables_removes_files_and_empty_namespaces(root: Path) -> None:
     assert Store.open(root).tables() == ["c"]
 
 
+@pytest.mark.req("REQ-TAB-005")
+def test_nested_namespaces_are_nested_folders(root: Path) -> None:
+    s = Store.open(root)
+    s.create_table("aero.alas")
+    s.create_table("aero.sub.perfil")
+    s.set("aero.sub.perfil.cl", "1.2")
+    s.set("aero.alas.cl", "root.aero.sub.perfil.cl * 2")
+    assert (root / "tables" / "aero" / "sub" / "perfil.json").is_file()
+    again = Store.open(root)
+    assert again.tables() == ["aero.alas", "aero.sub.perfil"]
+    assert again.value("aero.alas.cl") == pytest.approx(2.4)
+    s.delete_table("aero.sub.perfil")
+    assert not (root / "tables" / "aero" / "sub").exists()
+    assert (root / "tables" / "aero" / "alas.json").is_file()
+
+
+def test_namespace_folders_differing_only_in_case_are_refused(root: Path) -> None:
+    s = Store.open(root)
+    s.create_table("aero.alas")
+    with pytest.raises(ModelError, match="only in case"):
+        s.create_table("Aero.perfil")
+
+
 def test_tables_differing_only_in_case_are_refused(root: Path) -> None:
     s = Store.open(root)
     s.create_table("geom")

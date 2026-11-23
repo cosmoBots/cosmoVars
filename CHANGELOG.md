@@ -56,6 +56,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Default units per store (ADR-0018, REQ-UNI-010): `Store(default_units=…)`, `default_units()`/`set_default_units()` (versioned), presets `SI_DEFAULTS` and `ENGINEERING_DEFAULTS`; on save, bare literals added to, subtracted from or compared with a quantity take the default unit of its dimension, and literal arguments of `sin`/`cos`/`tan` the default angle unit.
 
 ### Changed
+- Namespaces nest (`aero.sub.perfil`, up to 8 levels) and references never fall back to another namespace: `table.param` is a table of the same namespace, and anything else is written from the root, `root.materials.density` or `root.aero.wings.mass`. `root` is a reserved name. A table and a namespace cannot share a name in the same namespace. `Ref.namespace` and `Table.namespace` become `Ref.path` and `Table.path`, a tuple of names (`()` for the root). A jsonfile store keeps nested namespaces as nested folders, and the SQLite `namespace` columns hold the path with dots.
 - `Store.unit()` and `TableView.unit()` raise the error of a value in error, like `value()`, instead of returning `""`.
 - `and` and `or` evaluate every operand, without short-circuit: an operand in error makes the result an error whatever its position (`True or bad` was `True`, `bad or True` an error), and `depends_on` lists every reference.
 - A revision records the net difference of definitions (`Change(entity, key, before, after)` for each parameter, table and setting it touches) and, for the history only, the operations asked for (`Revision.operations`). Renames now record the definitions before and after, `rename_table` the parameters it moves and the references it rewrites inside the table, and tables their description. `ChangeKind` is replaced by `Entity` and `OperationKind`.
@@ -63,11 +64,10 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - `ResolvedValue.error` is an immutable `ErrorInfo` (`code`, `message`, and `ref`, `path`, `field`, `position` where they apply) instead of the exception instance: resolved values compare by value and errors can be serialised. `value()` raises a new exception built from it each time (`ErrorInfo.exception()`), of the same classes as before. `CommitReport.new_errors` holds `ErrorInfo` too. Check the kind with `error.code is ErrorCode.UNIT` instead of `isinstance`.
 - Built-in functions have a single table, `cosmovars._names.FUNCTIONS`, with the number of arguments each one takes; a wrong count says so (`round() takes 1 or 2 arguments, got 3`).
 - The package version lives only in `src/cosmovars/_version.py` (read by hatch at build time) instead of being read from the distribution metadata at import: `import cosmovars` no longer loads `importlib.metadata` (~60 % faster import, less than half the modules).
-- Exceptions renamed with an `Error` suffix and warnings with `Warning` (`UnresolvedReferenceError`, `HeadMovedError`, `FeatureNotInstalledError`, `ReferenceRetargetedWarning`…).
-- Table operations take qualified names (`"ligero.chasis"`) instead of a `namespace=` argument.
+- Exceptions renamed with an `Error` suffix and warnings with `Warning` (`UnresolvedReferenceError`, `HeadMovedError`, `FeatureNotInstalledError`, `SemanticsUnavailableWarning`…).
+- Table operations take qualified names (`"light.chassis"`) instead of a `namespace=` argument.
 - `ValueWarning`, `WarningCode` and `ResolvedValue.warnings` renamed to `Notice`, `NoticeCode` and `ResolvedValue.notices`.
 - Unknown or export-only formats raise `FormatNotSupportedError` instead of `ValueError`.
-- Relative references resolve by table existence; creating or deleting the table emits `ReferenceRetargetedWarning`.
 - `CommitReport.warnings` replaced by `CommitReport.new_errors` (ref -> error).
 - `Variant.promote(message, *, on_conflict, strict, author)` mirrors `Session.commit`; `Store.update_mount` and `Store.adopt_semantics` return a `CommitReport`; `Store.open` accepts `units=`.
 - `UpstreamError.cause` holds the qualified name of the parameter in error (`"table.name"`).

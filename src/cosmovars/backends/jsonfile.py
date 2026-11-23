@@ -3,7 +3,7 @@
 ```text
 proyA.cvstore/
 ├── store.json            header (ADR-0016), head counter and default units
-├── tables/<table>.json   and tables/<namespace>/<table>.json
+├── tables/<table>.json   and tables/<ns1>/<ns2>/<table>.json in a namespace
 ├── mounts/<name>.json    pinned reference + copied definitions + overrides (M4)
 ├── variants/<name>.json  variant overlay (M4)
 └── tags/<name>.json      revision + frozen values + semantics (M4)
@@ -28,12 +28,12 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from cosmovars._names import RESERVED_NAMES
+from cosmovars._names import MAX_NAMESPACE_DEPTH, RESERVED_NAMES
 from cosmovars._planned import planned
 from cosmovars._version import __version__
 from cosmovars.backends.base import Change, Entity, Revision, StoreState, TableKey, Tag
 from cosmovars.errors import FormatVersionError, HeadMovedError, ModelError, UnknownFieldWarning
-from cosmovars.model import IDENTIFIER, Parameter, ParamType, Ref, Table
+from cosmovars.model import IDENTIFIER, Parameter, ParamType, Ref, Table, qualified_table
 from cosmovars.semantics import FORMAT_VERSION, Semantics, StoreHeader
 
 HEADER_FILE = "store.json"
@@ -130,12 +130,16 @@ class JsonFileBackend:
     def _table_key(self, file: Path) -> TableKey:
         parts = file.relative_to(self.path / TABLES_DIR).parts
         names = [*parts[:-1], file.stem]
-        if file.suffix != ".json" or len(names) > 2 or not all(map(_valid_name, names)):
+        if (
+            file.suffix != ".json"
+            or len(names) > MAX_NAMESPACE_DEPTH + 1
+            or not all(map(_valid_name, names))
+        ):
             raise ModelError(
                 f"{self._rel(file)}: unexpected file; tables are tables/<table>.json "
-                "or tables/<namespace>/<table>.json"
+                "or tables/<namespace>/.../<table>.json"
             )
-        return (names[0], names[1]) if len(names) == 2 else (None, names[0])
+        return (tuple(names[:-1]), names[-1])
 
     def _rel(self, file: Path) -> str:
         return file.relative_to(self.path).as_posix()
@@ -184,22 +188,27 @@ class JsonFileBackend:
             texts = {key: dumps(_table_to_json(state.tables[key])) for key in touched
                      if key in state.tables}  # fmt: skip
             header_text = dumps(header_to_json(header, revision.id, state.default_units))
-            for key in sorted(touched, key=_sort_key):
+            for key in sorted(touched):
                 file = self._table_file(key)
                 if key in texts:
                     file.parent.mkdir(parents=True, exist_ok=True)
                     _replace(file, texts[key])
                 else:
                     file.unlink(missing_ok=True)
-                    if key[0] is not None and not any(file.parent.iterdir()):
-                        file.parent.rmdir()
+                    self._remove_empty_folders(file.parent)
             _replace(self.path / HEADER_FILE, header_text)
             self._state, self._fingerprint = state, self._files_fingerprint()
 
     def _table_file(self, key: TableKey) -> Path:
-        namespace, name = key
-        folder = self.path / TABLES_DIR
-        return (folder if namespace is None else folder / namespace) / f"{name}.json"
+        path, name = key
+        return self.path.joinpath(TABLES_DIR, *path, f"{name}.json")
+
+    def _remove_empty_folders(self, folder: Path) -> None:
+        """Remove the namespace folders left empty, from ``folder`` up to ``tables/``."""
+        top = self.path / TABLES_DIR
+        while folder != top and not any(folder.iterdir()):
+            folder.rmdir()
+            folder = folder.parent
 
     # --- tags (M4) --------------------------------------------------------------------
     def save_tag(self, tag: Tag) -> None:
@@ -220,7 +229,7 @@ def _apply(state: StoreState, changes: Sequence[Change]) -> tuple[StoreState, se
         if change.entity is Entity.PARAMETER:
             ref = change.key
             assert isinstance(ref, Ref)
-            key = (ref.namespace, ref.table)
+            key = ref.table_key
             if change.after is None:
                 tables[key].pop(ref.name, None)
             else:
@@ -248,26 +257,27 @@ def _apply(state: StoreState, changes: Sequence[Change]) -> tuple[StoreState, se
 
 
 def _check_case_collision(key: TableKey, existing: Mapping[TableKey, str]) -> None:
-    """Two files whose names differ only in case are one file on Windows and macOS."""
-    folded = _fold(key)
+    """Two files or folders whose names differ only in case are one on Windows and macOS."""
+    mine = _entries(key)
     for other in existing:
-        if other != key and _fold(other) == folded:
-            raise ModelError(
-                f"table {_qualified(key)!r} differs from {_qualified(other)!r} only in case: "
-                "a jsonfile store cannot hold both"
-            )
+        for entry in _entries(other):
+            for own in mine:
+                if entry != own and _fold(entry) == _fold(own):
+                    raise ModelError(
+                        f"table {qualified_table(key)!r} differs from "
+                        f"{qualified_table(other)!r} only in case: "
+                        "a jsonfile store cannot hold both"
+                    )
 
 
-def _fold(key: TableKey) -> tuple[str, str]:
-    return ((key[0] or "").casefold(), key[1].casefold())
+def _entries(key: TableKey) -> list[tuple[str, ...]]:
+    """The namespace folders and the file of a table, as paths below ``tables/``."""
+    path, name = key
+    return [path[: depth + 1] for depth in range(len(path))] + [(*path, f"{name}.json")]
 
 
-def _qualified(key: TableKey) -> str:
-    return key[1] if key[0] is None else f"{key[0]}.{key[1]}"
-
-
-def _sort_key(key: TableKey) -> tuple[str, str]:
-    return (key[0] or "", key[1])
+def _fold(entry: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(part.casefold() for part in entry)
 
 
 def _valid_name(name: str) -> bool:

@@ -67,3 +67,4 @@ store "corp"                       store "proyA"
 ## Historial de acuerdos
 - 2026-11-02: procedencia estructurada (`Origin`) en lugar de texto libre.
 - 2026-11-03: `mount()`/`update_mount()` usan `track=` con el tipo `Track` de las variantes (sustituye a `at=`/`track_head=`).
+- 2026-11-23 (inicio de M4): el montaje encaja en el árbol de namespaces de ADR-0020: es un namespace de la raíz; dentro de él, `root` es la raíz del store montado y ninguna referencia sale del montaje; el store montado puede tener namespaces propios.

@@ -152,13 +152,12 @@ class _Slot:
         return f"{prefix}{self.table}.{self.name}"
 
     def text_from(self, here: _Slot) -> str:
-        """How an expression in ``here`` writes a reference to this slot (ADR-0010)."""
+        """How an expression in ``here`` writes a reference to this slot (ADR-0020)."""
         if (self.namespace, self.table) == (here.namespace, here.table):
             return self.name
-        if self.namespace in ("", here.namespace):
-            # Table names are unique, so `table.name` cannot be shadowed inside a namespace.
+        if self.namespace == here.namespace:
             return f"{self.table}.{self.name}"
-        return self.ref
+        return f"root.{self.ref}"
 
 
 def dense(

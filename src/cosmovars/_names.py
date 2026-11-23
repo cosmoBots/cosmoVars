@@ -28,11 +28,18 @@ ALLOWED_FUNCTIONS: frozenset[str] = frozenset(FUNCTIONS)
 
 MATH_CONSTANTS: frozenset[str] = frozenset({"pi", "e", "tau"})
 
-#: Root table with the physical constants provided by the library (ADR-0003, ADR-0010).
+#: Table with the physical constants provided by the library, visible from every
+#: namespace (ADR-0003, ADR-0020).
 CONSTANTS_TABLE = "const"
+
+#: Head of an absolute reference in an expression: ``root.aero.alas.masa`` (ADR-0020).
+ROOT = "root"
+
+#: Deepest namespace path of a table (ADR-0020): a bound for sanity, not a design limit.
+MAX_NAMESPACE_DEPTH = 8
 
 #: Names no parameter, table or namespace may take (REQ-PAR-001). Python keywords include
 #: ``True``/``False``/``None``; soft keywords (``match``, ``type``…) stay valid names.
 RESERVED_NAMES: frozenset[str] = (
-    frozenset(keyword.kwlist) | ALLOWED_FUNCTIONS | MATH_CONSTANTS | {CONSTANTS_TABLE}
+    frozenset(keyword.kwlist) | ALLOWED_FUNCTIONS | MATH_CONSTANTS | {CONSTANTS_TABLE, ROOT}
 )

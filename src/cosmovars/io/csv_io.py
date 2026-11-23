@@ -14,7 +14,7 @@ from cosmovars.errors import ModelError
 from cosmovars.io.apply import Definition, apply_definitions, check_columns, row_definition
 from cosmovars.io.registry import Mode
 from cosmovars.io.sheets import DEFINITION_COLUMNS, VALUE_COLUMNS, cell_text, definition_cells
-from cosmovars.model import Ref
+from cosmovars.model import Ref, qualified_table
 
 if TYPE_CHECKING:
     from cosmovars.model import ResolvedValue
@@ -96,8 +96,8 @@ def selected(store: Store, refs: Any, tables: list[str] | None) -> list[Ref]:
 
 
 def table_of(ref: Ref) -> str:
-    """Qualified name of the table of ``ref`` (``ns.table`` or ``table``)."""
-    return ref.table if ref.namespace is None else f"{ref.namespace}.{ref.table}"
+    """Qualified name of the table of ``ref`` (``table`` or ``ns1.ns2.table``)."""
+    return qualified_table(ref.table_key)
 
 
 def _value_row(ref: Ref, entry: ResolvedValue) -> list[Any]:

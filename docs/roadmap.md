@@ -76,10 +76,21 @@ Notebook de ejemplo de sesiones (`examples/06-sessions.ipynb`).
 
 ## M4 — Versionado
 - Revisiones con changesets, historial, lectura en revisión, tags.
-- Variantes persistentes (seguir base / anclar a revisión), `promote`, `materialize` (detalles multi-tabla a decidir al empezar M4).
+- Variantes persistentes (seguir base / anclar a revisión), `promote`, `materialize` (tablas afectadas, conservando su ruta; ADR-0007, ADR-0020).
 - Montajes de stores compartidos con overrides locales (ADR-0015).
 - CLI: `cosmovars variant …`, `mount …`, `log`, `tag`.
 - Comparación entre revisiones.
+
+Se hace en pasos pequeños (acordado el 2026-11-23):
+0. **Árbol de namespaces** (ADR-0020): namespaces anidados, referencias absolutas con `root.`, sin caída implícita a la raíz.
+1. **Historial**: `log()`, lectura de revisiones con estados completos periódicos, `at()`, `diff()`, `revert()`.
+2. **Tags**: inmutables, con valores, semántica y versión del paquete congelados.
+3. **Semántica**: cabecera con la semántica completa y `adopt_semantics`.
+4. **Variantes, base**: crear, persistir, seguir el head o anclarse, leer.
+5. **Variantes, edición**: `variant.session()`, `save_as_variant`, historial propio, huérfanos.
+6. **`promote()` y `materialize()`**.
+7. **Montajes**: fijados o siguiendo el head, overrides salvo `locked`, procedencia, anfitrión autocontenido.
+8. **CLI** (`log`, `tag`, `variant`, `mount`) y notebook de ejemplo.
 
 ## M5 — Servicio
 - API REST + OpenAPI (el `GET` de solo lectura del snapshot ya llega en el paso 2 de M2), sesiones de servicio con TTL.

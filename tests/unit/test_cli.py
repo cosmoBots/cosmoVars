@@ -194,7 +194,7 @@ def test_set_that_cannot_be_written_exits_2(
 def test_export_values_to_csv(store_path: Path, tmp_path: Path) -> None:
     s = Store.open(store_path)
     s.create_table("ns.u")
-    s.set("ns.u.r", "t.a / 4", unit="m")
+    s.set("ns.u.r", "root.t.a / 4", unit="m")
     out = tmp_path / "values.csv"
     assert main(["export", str(store_path), str(out), "--mode", "values"]) == 0
     lines = out.read_text(encoding="utf-8").splitlines()

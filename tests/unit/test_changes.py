@@ -32,7 +32,7 @@ def keys(revision: Revision) -> list[str]:
 
 def test_a_table_keeps_its_description(store: Store, backend: RecordingBackend) -> None:
     store.create_table("geo", description="Geometry")
-    assert last(backend).changes == (Change(Entity.TABLE, (None, "geo"), None, "Geometry"),)
+    assert last(backend).changes == (Change(Entity.TABLE, ((), "geo"), None, "Geometry"),)
     assert last(backend).operations == (Operation(OperationKind.CREATE_TABLE, "geo"),)
 
 
@@ -42,11 +42,11 @@ def test_rename_records_the_definitions(store: Store, backend: RecordingBackend)
     store.set("t.b", "a * 2")
     store.rename("t.a", "x")
     changes = {c.key: c for c in last(backend).changes}
-    assert set(changes) == {Ref(None, "t", "a"), Ref(None, "t", "x"), Ref(None, "t", "b")}
+    assert set(changes) == {Ref((), "t", "a"), Ref((), "t", "x"), Ref((), "t", "b")}
     gone, new, referrer = (
-        changes[Ref(None, "t", "a")],
-        changes[Ref(None, "t", "x")],
-        changes[Ref(None, "t", "b")],
+        changes[Ref((), "t", "a")],
+        changes[Ref((), "t", "x")],
+        changes[Ref((), "t", "b")],
     )
     assert gone.after is None
     assert gone.before.expression == "1"
@@ -67,18 +67,18 @@ def test_rename_table_records_members_and_their_rewrites(
     store.rename_table("t", "geo")
     revision = last(backend)
     assert keys(revision) == [
-        "table:(None, 'geo')",
+        "table:((), 'geo')",
         "parameter:geo.c",
         "parameter:geo.x",
         "parameter:t.c",
         "parameter:t.x",
         "parameter:u.d",
-        "table:(None, 't')",
+        "table:((), 't')",
     ]
     changes = {c.key: c for c in revision.changes}
-    assert changes[(None, "geo")].after == "Geometry"
-    assert changes[Ref(None, "geo", "c")].after.expression == "geo.x + 1"
-    assert changes[Ref(None, "u", "d")].after.expression == "geo.x * 2"
+    assert changes[((), "geo")].after == "Geometry"
+    assert changes[Ref((), "geo", "c")].after.expression == "geo.x + 1"
+    assert changes[Ref((), "u", "d")].after.expression == "geo.x * 2"
 
 
 def test_writes_that_change_nothing_make_no_revision(

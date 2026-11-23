@@ -13,7 +13,7 @@
 
 | ID | Requisito | Prioridad | Hito | Verificación | Origen |
 |---|---|---|---|---|---|
-| REQ-PAR-001 | Un parámetro tiene un nombre que es un identificador válido (`[A-Za-z_][A-Za-z0-9_]*`), único dentro de su tabla y distinto de los nombres reservados del lenguaje (palabras clave, `True`/`False`/`None`, `pi`/`e`/`tau`, funciones incorporadas, `const`); lo mismo aplica a tablas y namespaces. | MUST | M1 | test | Features |
+| REQ-PAR-001 | Un parámetro tiene un nombre que es un identificador válido (`[A-Za-z_][A-Za-z0-9_]*`), único dentro de su tabla y distinto de los nombres reservados del lenguaje (palabras clave, `True`/`False`/`None`, `pi`/`e`/`tau`, funciones incorporadas, `const`, `root`); lo mismo aplica a tablas y namespaces. | MUST | M1 | test | Features |
 | REQ-PAR-002 | Un parámetro tiene un tipo de dato entre `float`, `int`, `str`, `bool`. | MUST | M1 | test | Features |
 | REQ-PAR-003 | Un parámetro numérico puede tener una unidad; `str` y `bool` no. | MUST | M1 | test | Features |
 | REQ-PAR-004 | Un parámetro se define siempre mediante una expresión; un literal es una expresión sin referencias, con la misma sintaxis (`1200[mm]`). | MUST | M1 | test | Features, ADR-0003 |
@@ -33,7 +33,7 @@
 |---|---|---|---|---|---|
 | REQ-EXP-001 | Las expresiones admiten aritmética (`+ - * / **` con números y cantidades; `//` y `%` solo entre números sin unidad), paréntesis y signo. | MUST | M1 | test | Features |
 | REQ-EXP-002 | Las expresiones admiten funciones matemáticas (trigonométricas, `sqrt`, `exp`, `log`, `abs`, `min`, `max`, `round`, `floor`, `ceil`…) de una lista blanca. | MUST | M1 | test | Features |
-| REQ-EXP-003 | Las expresiones referencian parámetros de la misma tabla por nombre y de otras tablas como `tabla.param`. | MUST | M1 | test | Features |
+| REQ-EXP-003 | Las expresiones referencian parámetros de la misma tabla por nombre, de otra tabla del mismo namespace como `tabla.param` y de cualquier tabla en forma absoluta, `root.[ruta.]tabla.param`. | MUST | M1 | test | Features, ADR-0020 |
 | REQ-EXP-004 | Las expresiones admiten literales con unidad, con una única sintaxis. | MUST | M1 | test | Features, ADR-0003 |
 | REQ-EXP-005 | Las expresiones admiten comparaciones y operadores lógicos (resultado `bool`); `and`/`or` evalúan todos sus operandos (sin cortocircuito). El condicional `a if c else b` no se admite en v1. | SHOULD | M1 | test | Análisis 3.2, ADR-0003 |
 | REQ-EXP-006 | La evaluación de expresiones es segura: no permite acceso a atributos, imports, llamadas fuera de la lista blanca, lambdas, comprehensions ni ejecución de código arbitrario. | MUST | M1 | test | Análisis 5 |
@@ -74,7 +74,7 @@
 | REQ-DEP-007 | Una referencia a un parámetro inexistente es un error del parámetro que la contiene. | MUST | M1 | test | Análisis 3.4 |
 | REQ-DEP-008 | Se puede consultar el grafo: dependencias y dependientes de un parámetro. | SHOULD | M1 | test | Features |
 | REQ-DEP-009 | El commit aplica una política `strict`, la del store salvo que se indique otra: por defecto (`"cycles"`) rechaza ciclos nuevos y permite otros errores nuevos con aviso; `True` rechaza cualquier error nuevo; `False` permite todo con aviso. | MUST | M3 | test | ADR-0005 |
-| REQ-DEP-010 | Las referencias relativas afectadas se recalculan al crear o borrar tablas. | SHOULD | M1 | test | ADR-0005, ADR-0010 |
+| REQ-DEP-010 | Al crear o borrar una tabla, las referencias a ella se resuelven o quedan en error, y sus dependientes se reevalúan. | SHOULD | M1 | test | ADR-0005, ADR-0020 |
 | REQ-DEP-011 | Los campos de un parámetro (tolerancia, incertidumbre, límites) son nodos del grafo; su autorreferencia al nominal no es un ciclo, ni lo son los límites cruzados entre parámetros (`a.max = b`, `b.min = a`). | SHOULD | M1 | test | ADR-0017 |
 | REQ-DEP-012 | Las escrituras directas aplican la política `strict` del store: con `"cycles"` (por defecto) un ciclo nuevo se rechaza y otros errores nuevos se aceptan sin aviso. | MUST | M1 | test | ADR-0005 |
 
@@ -86,9 +86,9 @@
 | REQ-TAB-002 | Se pueden crear, renombrar y eliminar tablas y parámetros. | MUST | M1 | test | Features |
 | REQ-TAB-003 | Renombrar un parámetro reescribe automáticamente todas las referencias del store conservando el formato; borrar un parámetro referenciado deja a sus dependientes en error y lo informa. | SHOULD | M1 | test | ADR-0005 |
 | REQ-TAB-004 | Las tablas se pueden listar, y sus parámetros buscar/filtrar por nombre, tag y descripción. | SHOULD | M2 | test | cosmoSys |
-| REQ-TAB-005 | Las tablas pueden agruparse en namespaces de un único nivel; las referencias admiten `ns.tabla.param`. | SHOULD | M1 | test | ADR-0010 |
-| REQ-TAB-006 | Dentro de un namespace, `tabla.param` se resuelve primero en el namespace y después en la raíz, según exista la tabla (no el parámetro). | SHOULD | M1 | test | ADR-0010 |
-| REQ-TAB-007 | Se avisa al crear o borrar una tabla cuando una referencia relativa cambia por ello de tabla destino. | SHOULD | M1 | test | ADR-0010 |
+| REQ-TAB-005 | Las tablas se agrupan en un árbol de namespaces de profundidad libre; el nombre cualificado de una tabla es su ruta más su nombre (`aero.alas`). | SHOULD | M1 | test | ADR-0020 |
+| REQ-TAB-006 | `tabla.param` se resuelve solo en el namespace de la tabla que la contiene, sin caer a la raíz; si la tabla no existe allí, la referencia queda en error. | SHOULD | M1 | test | ADR-0020 |
+| REQ-TAB-007 | Una tabla y un namespace no pueden tener el mismo nombre dentro del mismo namespace. | SHOULD | M1 | test | ADR-0020 |
 
 ## Sesiones, variantes y overlays (OVL)
 
@@ -106,7 +106,7 @@
 | REQ-OVL-010 | Una variante puede seguir la base (`track="head"`, por defecto) o anclarse a una revisión/tag. | SHOULD | M4 | test | ADR-0007 |
 | REQ-OVL-011 | Si la base borra un parámetro que la variante sobrescribe, el override se conserva y se marca como huérfano. | SHOULD | M4 | test | ADR-0007 |
 | REQ-OVL-012 | Una variante se puede promover a la línea principal (`promote`) con las reglas de conflicto del commit. | SHOULD | M4 | test | ADR-0007 |
-| REQ-OVL-013 | Una variante se puede materializar como tablas nuevas en un namespace, independientes de la variante (`materialize`). | SHOULD | M4 | test | ADR-0007 |
+| REQ-OVL-013 | Una variante se puede materializar como tablas nuevas en un namespace, independientes de la variante (`materialize`): copias de las tablas afectadas que conservan su ruta, con las referencias reescritas. | SHOULD | M4 | test | ADR-0007, ADR-0020 |
 | REQ-OVL-014 | Cada variante tiene su propio historial de revisiones. | SHOULD | M4 | test | ADR-0007, ADR-0008 |
 
 ## Versionado (VER)

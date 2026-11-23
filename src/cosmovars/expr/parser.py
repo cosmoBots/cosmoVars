@@ -12,7 +12,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 
-from cosmovars._names import ALLOWED_FUNCTIONS, CONSTANTS_TABLE, MATH_CONSTANTS, RESERVED_NAMES
+from cosmovars._names import (
+    ALLOWED_FUNCTIONS,
+    CONSTANTS_TABLE,
+    MATH_CONSTANTS,
+    MAX_NAMESPACE_DEPTH,
+    RESERVED_NAMES,
+    ROOT,
+)
 from cosmovars.errors import (
     ExpressionNotAllowedError,
     ExpressionSyntaxError,
@@ -82,7 +89,7 @@ _UNARY_OPS = (ast.UAdd, ast.USub, ast.Not)
 _COMPARE_OPS = (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 _UNIT_OPS = (ast.Mult, ast.Div, ast.Pow)
 _CONSTANT_TYPES = (bool, int, float, str)
-_MAX_REFERENCE_SEGMENTS = 3  # ns.table.param
+_MAX_REFERENCE_SEGMENTS = MAX_NAMESPACE_DEPTH + 3  # root.<path>.table.param
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 
@@ -162,14 +169,21 @@ def _unit_text(node: ast.expr) -> str:
 
 
 def _check_reference(text: str) -> None:
+    """``name``, ``table.name``, ``const.name`` or ``root.[path.]table.name`` (ADR-0020)."""
     segments = text.split(".")
     if len(segments) > _MAX_REFERENCE_SEGMENTS:
-        raise _not_allowed(f"reference '{text}' (at most ns.table.param)")
+        raise _not_allowed(f"reference '{text}' (at most {MAX_NAMESPACE_DEPTH} namespaces)")
+    absolute = len(segments) > 2 or segments[0] == ROOT
+    if absolute and (segments[0] != ROOT or len(segments) < 3):
+        raise _not_allowed(
+            f"reference '{text}' (another namespace is written root.namespace.table.name, "
+            "a root table root.table.name)"
+        )
     for index, segment in enumerate(segments):
         if segment.startswith("__"):
             raise _not_allowed(f"name '{segment}'")
-        is_const_table = index == 0 and len(segments) > 1 and segment == CONSTANTS_TABLE
-        if segment in RESERVED_NAMES and not is_const_table:
+        allowed_head = index == 0 and len(segments) > 1 and segment in (CONSTANTS_TABLE, ROOT)
+        if segment in RESERVED_NAMES and not allowed_head:
             raise _not_allowed(f"reserved name '{segment}' as a reference")
 
 
