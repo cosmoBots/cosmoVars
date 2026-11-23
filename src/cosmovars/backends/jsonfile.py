@@ -31,9 +31,17 @@ from typing import Any
 from cosmovars._names import MAX_NAMESPACE_DEPTH, RESERVED_NAMES
 from cosmovars._planned import planned
 from cosmovars._version import __version__
-from cosmovars.backends.base import Change, Entity, Revision, StoreState, TableKey, Tag
+from cosmovars.backends.base import (
+    Change,
+    Entity,
+    Revision,
+    StoreState,
+    TableKey,
+    Tag,
+    apply_changes,
+)
 from cosmovars.errors import FormatVersionError, HeadMovedError, ModelError, UnknownFieldWarning
-from cosmovars.model import IDENTIFIER, Parameter, ParamType, Ref, Table, qualified_table
+from cosmovars.model import IDENTIFIER, Parameter, ParamType, Table, qualified_table
 from cosmovars.semantics import FORMAT_VERSION, Semantics, StoreHeader
 
 HEADER_FILE = "store.json"
@@ -80,8 +88,12 @@ class JsonFileBackend:
         self._state, self._fingerprint = state, self._files_fingerprint()
         return state
 
-    def revisions(self, since: int | None = None) -> Sequence[Revision]:
-        return ()  # history lives in the user's git repository
+    def revisions(self, since: int | None = None, until: int | None = None) -> Sequence[Revision]:
+        """Not kept: the history of a jsonfile store lives in git (ModelError)."""
+        raise ModelError(
+            f"{self.path.name} keeps no history: a jsonfile store has only its head; "
+            "use git for older versions"
+        )
 
     def read(self, revision: int) -> StoreState:
         """Only the head: any other revision raises :class:`~cosmovars.errors.ModelError`."""
@@ -124,7 +136,7 @@ class JsonFileBackend:
                 if file.is_dir():
                     continue
                 key = self._table_key(file)
-                tables[key] = _table_from_json(key, _read_json(file, self.path), self._rel(file))
+                tables[key] = table_from_json(key, _read_json(file, self.path), self._rel(file))
         return StoreState(header=header, head=head, tables=tables, default_units=default_units)
 
     def _table_key(self, file: Path) -> TableKey:
@@ -185,7 +197,7 @@ class JsonFileBackend:
             state = StoreState(header, revision.id, state.tables, state.default_units)
             # Serialise everything before writing anything: a value JSON cannot hold
             # fails here and leaves the files as they were.
-            texts = {key: dumps(_table_to_json(state.tables[key])) for key in touched
+            texts = {key: dumps(table_to_json(state.tables[key])) for key in touched
                      if key in state.tables}  # fmt: skip
             header_text = dumps(header_to_json(header, revision.id, state.default_units))
             for key in sorted(touched):
@@ -221,39 +233,19 @@ class JsonFileBackend:
 # --- applying a revision --------------------------------------------------------------
 def _apply(state: StoreState, changes: Sequence[Change]) -> tuple[StoreState, set[TableKey]]:
     """The state after ``changes`` and the tables whose file must be rewritten."""
-    tables = {key: dict(table.parameters) for key, table in state.tables.items()}
     descriptions = {key: table.description for key, table in state.tables.items()}
-    default_units = state.default_units
-    touched: set[TableKey] = set()
     for change in changes:
-        if change.entity is Entity.PARAMETER:
-            ref = change.key
-            assert isinstance(ref, Ref)
-            key = ref.table_key
-            if change.after is None:
-                tables[key].pop(ref.name, None)
-            else:
-                tables[key][ref.name] = change.after
-            touched.add(key)
-        elif change.entity is Entity.TABLE:
-            key = change.key  # type: ignore[assignment]
-            if change.after is None:
-                tables.pop(key, None)
-                descriptions.pop(key, None)
-            else:
-                if change.before is None:
-                    _check_case_collision(key, descriptions)
-                tables.setdefault(key, {})
-                descriptions[key] = change.after
-            touched.add(key)
-        elif change.entity is Entity.SETTING and change.key == "default_units":
-            default_units = tuple(change.after)
+        if change.entity is not Entity.TABLE:
+            continue
+        key = change.key
+        assert isinstance(key, tuple)
+        if change.after is None:
+            descriptions.pop(key, None)
         else:
-            raise ModelError(f"the jsonfile backend cannot store {change.entity} {change.key!r}")
-    new_tables = {
-        key: Table(key[1], key[0], descriptions[key], params) for key, params in tables.items()
-    }
-    return StoreState(state.header, state.head, new_tables, default_units), touched
+            if change.before is None:
+                _check_case_collision(key, descriptions)
+            descriptions[key] = change.after
+    return apply_changes(state, changes, state.head)
 
 
 def _check_case_collision(key: TableKey, existing: Mapping[TableKey, str]) -> None:
@@ -341,14 +333,14 @@ def header_from_json(
     return header, head, tuple(default_units)
 
 
-def _table_to_json(table: Table) -> dict[str, Any]:
+def table_to_json(table: Table) -> dict[str, Any]:
     return {
         "description": table.description,
         "parameters": {name: parameter_to_json(p) for name, p in table.parameters.items()},
     }
 
 
-def _table_from_json(key: TableKey, data: Any, where: str) -> Table:
+def table_from_json(key: TableKey, data: Any, where: str) -> Table:
     obj = _object(data, where)
     _warn_unknown(obj, _TABLE_FIELDS, where)
     description = obj.get("description", "")

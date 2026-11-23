@@ -46,12 +46,17 @@ class Conflict:
 
 @dataclass(frozen=True, slots=True)
 class Diff:
-    """Differences of definitions and values against a base."""
+    """Differences of definitions and values against a base.
+
+    Each entry is ``(before, after)``, ``None`` where it does not exist: parameters by
+    reference, tables by qualified name (their description), values by reference.
+    """
 
     definitions: Mapping[str, tuple[Parameter | None, Parameter | None]] = field(
         default_factory=dict
     )
     values: Mapping[str, tuple[Any, Any]] = field(default_factory=dict)
+    tables: Mapping[str, tuple[str | None, str | None]] = field(default_factory=dict)
     orphans: tuple[str, ...] = ()
 
 

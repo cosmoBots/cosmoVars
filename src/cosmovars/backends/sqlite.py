@@ -11,7 +11,10 @@ Tables:
   ``namespace`` is the path with dots (``'aero.sub'``), ``''`` for the root;
   ``definition`` is the canonical JSON of a jsonfile parameter.
 - ``revisions`` and ``changes``: every revision and its changes (``before``/``after`` as
-  JSON), written from the first commit and read from M4 (``revisions()``, ``read()``).
+  JSON).
+- ``checkpoints(revision, state)``: the full definitions every ``CHECKPOINT_INTERVAL``
+  revisions, as JSON (``{"tables": {qualified name: jsonfile table}, "default_units"}``),
+  so ``read()`` applies at most that many revisions (REQ-VER-008).
 
 One connection per operation, closed at its end, so no file stays open between writes.
 WAL mode. Compare-and-swap (ADR-0009): ``BEGIN IMMEDIATE`` → read head → compare →
@@ -25,25 +28,42 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from cosmovars._planned import planned
 from cosmovars._version import __version__
-from cosmovars.backends.base import Change, Entity, Revision, StoreState, TableKey, Tag
+from cosmovars.backends.base import (
+    CHECKPOINT_INTERVAL,
+    Change,
+    Entity,
+    Operation,
+    OperationKind,
+    Revision,
+    StoreState,
+    TableKey,
+    Tag,
+    apply_changes,
+)
 from cosmovars.backends.jsonfile import (
     header_from_json,
     header_to_json,
     loads,
     parameter_from_json,
     parameter_to_json,
+    table_from_json,
+    table_to_json,
 )
 from cosmovars.errors import HeadMovedError, ModelError
-from cosmovars.model import NamespacePath, Parameter, Ref, Table, qualified_table
-from cosmovars.semantics import StoreHeader
+from cosmovars.model import NamespacePath, Parameter, Ref, Table, qualified_table, split_table
+from cosmovars.semantics import Semantics, StoreHeader
 
 if TYPE_CHECKING:
     import sqlite3
+
+#: Larger than any revision id, for "up to the head" in queries.
+_NO_LIMIT = 2**62
 
 #: ``PRAGMA application_id`` of cosmovars stores ("cvar" in ASCII).
 APPLICATION_ID = 0x63766172
@@ -87,6 +107,10 @@ CREATE TABLE changes (
     after TEXT,
     PRIMARY KEY (revision, seq)
 );
+CREATE TABLE checkpoints (
+    revision INTEGER PRIMARY KEY REFERENCES revisions (id),
+    state TEXT NOT NULL
+);
 """
 
 
@@ -109,29 +133,31 @@ class SQLiteBackend:
         with self._connect() as db:
             db.execute("BEGIN")  # one consistent read
             header, head, default_units = self._header(db)
-            descriptions = {
-                _key(ns, name): description
-                for ns, name, description in db.execute(
-                    "SELECT namespace, name, description FROM tables"
-                )
-            }
-            params: dict[TableKey, dict[str, Parameter]] = {key: {} for key in descriptions}
-            for ns, tbl, name, definition in db.execute(
-                "SELECT namespace, tbl, name, definition FROM parameters "
-                "ORDER BY namespace, tbl, name"
-            ):
-                key = _key(ns, tbl)
-                where = f"{self.path.name}: parameter {Ref(key[0], key[1], name)}"
-                if key not in params:
-                    raise ModelError(f"{where}: its table does not exist")
-                params[key][name] = parameter_from_json(name, loads(definition, where), where)
+            tables = self._head_tables(db)
             db.execute("COMMIT")
-        tables = {
+        self._seen = (header.store_id, head)
+        return StoreState(header=header, head=head, tables=tables, default_units=default_units)
+
+    def _head_tables(self, db: sqlite3.Connection) -> dict[TableKey, Table]:
+        descriptions = {
+            _key(ns, name): description
+            for ns, name, description in db.execute(
+                "SELECT namespace, name, description FROM tables"
+            )
+        }
+        params: dict[TableKey, dict[str, Parameter]] = {key: {} for key in descriptions}
+        for ns, tbl, name, definition in db.execute(
+            "SELECT namespace, tbl, name, definition FROM parameters ORDER BY namespace, tbl, name"
+        ):
+            key = _key(ns, tbl)
+            where = f"{self.path.name}: parameter {Ref(key[0], key[1], name)}"
+            if key not in params:
+                raise ModelError(f"{where}: its table does not exist")
+            params[key][name] = parameter_from_json(name, loads(definition, where), where)
+        return {
             key: Table(key[1], key[0], descriptions[key], params[key])
             for key in sorted(descriptions)
         }
-        self._seen = (header.store_id, head)
-        return StoreState(header=header, head=head, tables=tables, default_units=default_units)
 
     def changed_on_disk(self) -> bool:
         """Whether another writer committed since this backend last loaded or wrote.
@@ -148,11 +174,83 @@ class SQLiteBackend:
             return True
         return (header.store_id, head) != self._seen
 
-    def revisions(self, since: int | None = None) -> Sequence[Revision]:
-        planned("M4", "SQLiteBackend.revisions")
+    def revisions(self, since: int | None = None, until: int | None = None) -> Sequence[Revision]:
+        """History in ``(since, until]``, oldest first, with the changes of each revision."""
+        last = until if until is not None else _NO_LIMIT
+        with self._connect() as db:
+            db.execute("BEGIN")  # one consistent read
+            rows = db.execute(
+                "SELECT id, parent, author, timestamp, message, semantics, operations "
+                "FROM revisions WHERE id > ? AND id <= ? ORDER BY id",
+                (since or 0, last),
+            ).fetchall()
+            changes = self._changes(db, since or 0, last)
+            db.execute("COMMIT")
+        return tuple(self._revision(row, changes.get(row[0], [])) for row in rows)
 
     def read(self, revision: int) -> StoreState:
-        planned("M4", "SQLiteBackend.read")
+        """Definitions at ``revision``: the closest full state before it, moved forward."""
+        with self._connect() as db:
+            db.execute("BEGIN")  # one consistent read
+            header, head, default_units = self._header(db)
+            if head is None or not 1 <= revision <= head:
+                db.execute("COMMIT")
+                raise ModelError(f"no revision r{revision}")
+            if revision == head:
+                tables = self._head_tables(db)
+                db.execute("COMMIT")
+                return StoreState(header, head, tables, default_units)
+            found = db.execute(
+                "SELECT revision, state FROM checkpoints WHERE revision <= ? "
+                "ORDER BY revision DESC LIMIT 1",
+                (revision,),
+            ).fetchone()
+            start = found[0] if found else 0
+            by_revision = self._changes(db, start, revision)
+            db.execute("COMMIT")
+        state = self._checkpoint(header, start, found[1]) if found else StoreState(header, None, {})
+        changes = [c for rev in sorted(by_revision) for c in by_revision[rev]]
+        return apply_changes(state, changes, revision)[0]
+
+    def _changes(self, db: sqlite3.Connection, after: int, until: int) -> dict[int, list[Change]]:
+        """The changes of the revisions in ``(after, until]``, by revision, in order."""
+        found: dict[int, list[Change]] = {}
+        for rev, entity, key, before, after_value in db.execute(
+            "SELECT revision, entity, key, before, after FROM changes "
+            "WHERE revision > ? AND revision <= ? ORDER BY revision, seq",
+            (after, until),
+        ):
+            where = f"{self.path.name}: r{rev} {key}"
+            change = _change_from_row(entity, key, before, after_value, where)
+            found.setdefault(rev, []).append(change)
+        return found
+
+    def _revision(self, row: tuple[Any, ...], changes: list[Change]) -> Revision:
+        rev, parent, author, timestamp, message, semantics, operations = row
+        where = f"{self.path.name}: r{rev}"
+        sem = loads(semantics, where)
+        return Revision(
+            id=rev,
+            parent=parent,
+            author=author,
+            timestamp=datetime.fromisoformat(timestamp),
+            message=message,
+            semantics=Semantics(sem["engine"], sem["constants"], sem["units"]),
+            changes=tuple(changes),
+            operations=tuple(
+                Operation(OperationKind(op["kind"]), op["target"], op["detail"])
+                for op in loads(operations, where)
+            ),
+        )
+
+    def _checkpoint(self, header: StoreHeader, revision: int, text: str) -> StoreState:
+        where = f"{self.path.name}: checkpoint r{revision}"
+        data = loads(text, where)
+        tables = {}
+        for name, table in data["tables"].items():
+            key = split_table(name)
+            tables[key] = table_from_json(key, table, f"{where}: table {name!r}")
+        return StoreState(header, revision, tables, tuple(data.get("default_units", ())))
 
     # --- writing ----------------------------------------------------------------------
     def append_revision(self, expected_head: int | None, revision: Revision) -> None:
@@ -196,6 +294,17 @@ class SQLiteBackend:
                         (revision.id, seq, change.entity.value, key, before, after),
                     )
                     default_units = _apply(db, change, default_units)
+                if revision.id % CHECKPOINT_INTERVAL == 0:
+                    state = {
+                        "tables": {
+                            qualified_table(key): table_to_json(table)
+                            for key, table in self._head_tables(db).items()
+                        },
+                        "default_units": list(default_units),
+                    }
+                    db.execute(
+                        "INSERT INTO checkpoints VALUES (?, ?)", (revision.id, _dumps(state))
+                    )
                 header = StoreHeader(
                     format_version=header.format_version,
                     semantics=header.semantics,
@@ -281,6 +390,21 @@ def _change_row(change: Change) -> tuple[str, str | None, str | None]:
         raise ModelError(f"the sqlite backend cannot store {change.entity} {change.key!r}")
     before, after = (None if v is None else _dumps(v) for v in values)
     return key, before, after
+
+
+def _change_from_row(
+    entity: str, key: str, before: str | None, after: str | None, where: str
+) -> Change:
+    """A change as stored in ``changes`` (the inverse of :func:`_change_row`)."""
+    kind = Entity(entity)
+    values = [None if v is None else loads(v, where) for v in (before, after)]
+    if kind is Entity.PARAMETER:
+        ref = Ref.parse(key)
+        params = [None if v is None else parameter_from_json(ref.name, v, where) for v in values]
+        return Change(kind, ref, params[0], params[1])
+    if kind is Entity.TABLE:
+        return Change(kind, split_table(key), values[0], values[1])
+    return Change(kind, key, *(None if v is None else tuple(v) for v in values))
 
 
 def _apply(

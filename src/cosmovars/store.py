@@ -23,8 +23,10 @@ from cosmovars.backends.base import (
     Operation,
     OperationKind,
     Revision,
+    StoreState,
     TableKey,
     Tag,
+    apply_changes,
 )
 from cosmovars.backends.jsonfile import JsonFileBackend
 from cosmovars.backends.memory import MemoryBackend
@@ -1179,14 +1181,14 @@ class Store(ParameterSpace):
             if self._work is not None:
                 raise ModelError("cannot commit a session inside a transaction")
             head = self._published
-            every = self._conflicts(fork, log, head)
+            every = self._conflicts(fork._published, log, head)
             pending = [c for c in every if not _settled(log, c)]
             if pending and on_conflict == "fail":
                 raise ConflictError([c.ref for c in pending])
             dropped = pending if on_conflict == "theirs" else []
             work = _Work(operations=list(log.operations))
             try:
-                self._apply_overlay(work, fork, log, every, dropped)
+                self._apply_overlay(work, fork._published, log, every, dropped)
                 own = (fork._snapshot, log.evaluated) if head is log.base else None
                 new_errors = self._publish(
                     work, message, strict=strict, author=author or "", evaluated=own
@@ -1215,14 +1217,14 @@ class Store(ParameterSpace):
         assert fork._overlay is not None
         return fork, fork._overlay
 
-    def _conflicts(self, fork: Store, log: _OverlayLog, head: _Published) -> list[Conflict]:
+    def _conflicts(self, ours: _Published, log: _OverlayLog, head: _Published) -> list[Conflict]:
         """What the session and ``head`` both changed since the base, differently,
         including the conflicts already resolved as "ours" (ADR-0007).
 
         Reads only published states, which never change: no lock needed. A table in
         conflict covers its parameters: they are not listed on their own.
         """
-        base, ours = log.base, fork._published
+        base = log.base
         if head is base:
             return []
         mine = {ref for ref in log.defined if ours.params.get(ref) != base.params.get(ref)}
@@ -1259,7 +1261,7 @@ class Store(ParameterSpace):
             raise ModelError(_CLOSED)
         head = self._published
         by_ref: dict[str, Conflict] = {}
-        for conflict in self._conflicts(fork, log, head):
+        for conflict in self._conflicts(fork._published, log, head):
             if conflict.ref in by_ref:
                 raise ModelError(f"{conflict.ref!r} names a table and a parameter in conflict")
             by_ref[conflict.ref] = conflict
@@ -1300,7 +1302,7 @@ class Store(ParameterSpace):
     def _apply_overlay(
         self,
         work: _Work,
-        fork: Store,
+        ours: _Published,
         log: _OverlayLog,
         conflicts: list[Conflict],
         dropped: list[Conflict],
@@ -1314,7 +1316,7 @@ class Store(ParameterSpace):
         session's version even where the session did not change it (the head deleted it,
         the session kept using it).
         """
-        base, ours = log.base, fork._published
+        base = log.base
         recreate = {split_table(c.ref) for c in conflicts if c.entity is Entity.TABLE}
         keep_head_entry = {split_table(c.ref) for c in dropped if c.entity is Entity.TABLE}
         keep_head_content = {
@@ -1380,21 +1382,111 @@ class Store(ParameterSpace):
         planned("M4", "Store.variants")
 
     # --- history (ADR-0008) --------------------------------------------------------------
-    def log(self) -> list[Revision]:
-        """History of the main line, newest first."""
-        planned("M4", "Store.log")
+    def log(self, *, limit: int | None = None) -> list[Revision]:
+        """History of the main line, newest first: the last ``limit`` revisions, or all.
 
-    def at(self, revision: int | str) -> ParameterSpace:
-        """Read-only view at a revision id or tag name."""
-        planned("M4", "Store.at")
+        Raises :class:`~cosmovars.errors.ModelError` for a jsonfile store, whose history
+        lives in git (REQ-VER-002).
+        """
+        head = self.head
+        since = None if limit is None or head is None else max(head - limit, 0)
+        return list(reversed(self.backend.revisions(since)))
+
+    def at(self, revision: int | str) -> RevisionView:
+        """Read-only view of the store at a revision id or tag name (REQ-VER-002).
+
+        Definitions come from the backend (from its closest full state, REQ-VER-008) and
+        are evaluated with the current semantics. Raises
+        :class:`~cosmovars.errors.ModelError` for a revision the backend does not have
+        (a jsonfile store has only its head).
+        """
+        if isinstance(revision, str):
+            planned("M4", "Store.at of a tag")
+        with self._lock:
+            if revision == self._published.head and self._work is None:
+                return RevisionView(self._fork(), revision)  # values already evaluated
+        state = self.backend.read(revision)
+        view = Store(_StateBackend(state), units=self._unit_system(), strict=False)
+        return RevisionView(view, revision)
 
     def diff(self, a: int | str, b: int | str) -> Diff:
-        """Differences between two revisions or tags."""
-        planned("M4", "Store.diff")
+        """Differences from revision ``a`` to revision ``b``: definitions, tables and the
+        values that change (REQ-VER-004). ``a`` may come after ``b``."""
+        before, after = self.at(a)._store._published, self.at(b)._store._published
+        definitions = {
+            str(ref): (before.params.get(ref), after.params.get(ref))
+            for ref in sorted(_changed(before.params, after.params))
+        }
+        values = _value_changes(before.snapshot, after.snapshot)
+        return Diff(definitions=definitions, values=values, tables=_table_changes(before, after))
 
-    def revert(self, revision: int, *, message: str = "") -> int:
-        """Undo ``revision`` with a new revision; history is never rewritten."""
-        planned("M4", "Store.revert")
+    def revert(
+        self,
+        revision: int,
+        *,
+        message: str = "",
+        on_conflict: OnConflict = "fail",
+        author: str | None = None,
+    ) -> CommitReport:
+        """Undo ``revision`` with a new revision; history is never rewritten (REQ-VER-006).
+
+        A three-way merge, like a session commit (ADR-0007): the base is the store after
+        ``revision``, "ours" the store before it and "theirs" the head. What the head
+        changed since, differently, is a conflict: ``on_conflict="fail"`` raises
+        :class:`~cosmovars.errors.ConflictError`, ``"ours"`` undoes it anyway and
+        ``"theirs"`` keeps the head's. A lock set in the head since then wins
+        (:class:`~cosmovars.errors.LockedParameterError`). The report lists the values the
+        revert changes. Raises :class:`~cosmovars.errors.ModelError` for a revision the
+        backend does not have (a jsonfile store keeps no history).
+        """
+        found = self.backend.revisions(revision - 1, revision)
+        if not found:
+            raise ModelError(f"no revision r{revision}")
+        target = found[0]
+        after = self.backend.read(revision)
+        before, _ = apply_changes(after, target.changes, target.parent, reverse=True)
+        log = _OverlayLog(_published_of(after))
+        for change in target.changes:
+            if change.entity is Entity.PARAMETER:
+                assert isinstance(change.key, Ref)
+                log.defined[change.key] = None
+        ours = _published_of(before)
+        with self._lock:
+            if self._work is not None:
+                raise ModelError("cannot revert inside a transaction")
+            head = self._published
+            conflicts = self._conflicts(ours, log, head)
+            if head.default_units not in (after.default_units, before.default_units):
+                conflicts.append(
+                    Conflict(
+                        Entity.SETTING,
+                        "default_units",
+                        after.default_units,
+                        before.default_units,
+                        head.default_units,
+                    )
+                )
+            if conflicts and on_conflict == "fail":
+                raise ConflictError([c.ref for c in conflicts])
+            dropped = conflicts if on_conflict == "theirs" else []
+            keep_units = any(c.entity is Entity.SETTING for c in dropped)
+            work = _Work(operations=[Operation(OperationKind.REVERT, f"r{revision}")])
+            try:
+                self._apply_overlay(work, ours, log, conflicts, dropped)
+                if not keep_units and self._default_units != before.default_units:
+                    previous_units = self._default_units
+                    self._default_units = before.default_units
+                    work.undo.append(lambda: setattr(self, "_default_units", previous_units))
+                new_errors = self._publish(work, message, author=author or "")
+            except BaseException:
+                self._rollback(work)
+                raise
+            published = self._published
+        return CommitReport(
+            revision=published.head,
+            changed_values=_value_changes(head.snapshot, published.snapshot),
+            new_errors=new_errors,
+        )
 
     def tag(self, name: str, *, revision: int | None = None, variant: str | None = None) -> Tag:
         """Create an immutable tag freezing values and semantics (REQ-VER-007).
@@ -1440,6 +1532,146 @@ class Store(ParameterSpace):
     def adopt_semantics(self, semantics: Semantics, *, message: str = "") -> CommitReport:
         """Switch to a new evaluation semantics with an impact report (REQ-SEM-006)."""
         planned("M4", "Store.adopt_semantics")
+
+
+class RevisionView(ParameterSpace):
+    """The store at one revision, read-only (:meth:`Store.at`, REQ-VER-002).
+
+    Reads work as on the store; writes raise :class:`~cosmovars.errors.ModelError`.
+    """
+
+    def __init__(self, store: Store, revision: int) -> None:
+        self._store = store
+        #: The revision this view shows.
+        self.revision = revision
+
+    def __repr__(self) -> str:
+        return f"<RevisionView r{self.revision}>"
+
+    def _read_only(self) -> ModelError:
+        return ModelError(f"r{self.revision} is a revision of the history: it is read-only")
+
+    def create_table(self, name: str, *, description: str = "") -> TableView:
+        """Refused: a revision is read-only."""
+        raise self._read_only()
+
+    def delete_table(self, name: str) -> None:
+        """Refused: a revision is read-only."""
+        raise self._read_only()
+
+    def rename_table(self, name: str, new_name: str) -> None:
+        """Refused: a revision is read-only."""
+        raise self._read_only()
+
+    def set_table_description(self, name: str, description: str) -> None:
+        """Refused: a revision is read-only."""
+        raise self._read_only()
+
+    def set(
+        self,
+        ref: str,
+        expression: str,
+        *,
+        type: ParamType | None = None,
+        unit: str | None = None,
+        description: str | None = None,
+        tags: Iterable[str] | None = None,
+        locked: bool | None = None,
+        tolerance: ToleranceSpec | None = None,
+        uncertainty: str | None = None,
+        min: str | None = None,
+        max: str | None = None,
+        meta: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Refused: a revision is read-only."""
+        raise self._read_only()
+
+    def delete(self, ref: str) -> None:
+        """Refused: a revision is read-only."""
+        raise self._read_only()
+
+    def lock(self, ref: str) -> None:
+        """Refused: a revision is read-only."""
+        raise self._read_only()
+
+    def unlock(self, ref: str) -> None:
+        """Refused: a revision is read-only."""
+        raise self._read_only()
+
+    def rename(self, ref: str, new_name: str) -> None:
+        """Refused: a revision is read-only."""
+        raise self._read_only()
+
+    def tables(self) -> list[str]:
+        """Qualified names of the tables at this revision."""
+        return self._store.tables()
+
+    def table_description(self, name: str) -> str:
+        """Description of the table ``name`` at this revision."""
+        return self._store.table_description(name)
+
+    def parameter(self, ref: str) -> Parameter:
+        """Definition of a parameter at this revision."""
+        return self._store.parameter(ref)
+
+    def find(self, text: str | None = None, *, tags: Iterable[str] = ()) -> list[str]:
+        """As :meth:`Store.find`, at this revision."""
+        return self._store.find(text, tags=tags)
+
+    def snapshot(self) -> Snapshot:
+        """Resolved values at this revision."""
+        return self._store.snapshot()
+
+    def value(self, ref: str) -> Any:
+        """Resolved value of ``ref`` at this revision."""
+        return self._store.value(ref)
+
+    def unit(self, ref: str) -> str:
+        """Unit of the value of ``ref`` at this revision."""
+        return self._store.unit(ref)
+
+    def quantity(self, ref: str) -> Any:
+        """The value of ``ref`` at this revision as an ``astropy.units.Quantity``."""
+        return self._store.quantity(ref)
+
+
+class _StateBackend(MemoryBackend):
+    """Hands a store the definitions of one revision, for :class:`RevisionView`."""
+
+    def __init__(self, state: StoreState) -> None:
+        super().__init__()
+        self._state = state
+
+    def load(self) -> StoreState:
+        return self._state
+
+    def append_revision(self, expected_head: int | None, revision: Revision) -> None:
+        raise ModelError("a revision of the history is read-only")
+
+
+def _table_changes(
+    before: _Published, after: _Published
+) -> dict[str, tuple[str | None, str | None]]:
+    """Tables created, deleted or described anew from ``before`` to ``after``, by
+    qualified name: ``(description before, description after)``, ``None`` if absent."""
+    return {
+        qualified_table(key): (before.tables.get(key), after.tables.get(key))
+        for key in sorted(before.tables.keys() | after.tables.keys())
+        if before.tables.get(key) != after.tables.get(key)
+    }
+
+
+def _published_of(state: StoreState) -> _Published:
+    """The definitions of ``state`` as a published state, without values: what a
+    three-way merge compares (:meth:`Store.revert`)."""
+    params = {
+        Ref(key[0], key[1], name): param
+        for key, table in state.tables.items()
+        for name, param in table.parameters.items()
+    }
+    tables = {key: table.description for key, table in state.tables.items()}
+    empty = Snapshot({}, state.head)
+    return _Published(Layered(params), tables, empty, state.default_units, state.head)
 
 
 class _StoreSession(Session):
@@ -1504,7 +1736,7 @@ class _StoreSession(Session):
         log = fork._overlay
         assert log is not None
         with fork._lock:
-            every = self._store._conflicts(fork, log, self._store._published)
+            every = self._store._conflicts(fork._published, log, self._store._published)
             return [c for c in every if not _settled(log, c)]
 
     def apply(self, resolution: Mapping[str, Literal["ours", "theirs"]]) -> None:
@@ -1524,13 +1756,14 @@ class _StoreSession(Session):
             fork._settle()
             base, current = log.base, fork._published
             touched = sorted(log.defined)
+        tables = _table_changes(base, current)
         definitions = {}
         for ref in touched:
             pair = (base.params.get(ref), current.params.get(ref))
             if pair[0] != pair[1]:
                 definitions[str(ref)] = pair
         values = _value_changes(base.snapshot, current.snapshot)
-        return Diff(definitions=definitions, values=values)
+        return Diff(definitions=definitions, values=values, tables=tables)
 
     # --- tables --------------------------------------------------------------------------
     def create_table(self, name: str, *, description: str = "") -> TableView:

@@ -106,7 +106,7 @@ def test_unlock_is_explicit(store: Store) -> None:
     assert store.parameter("t.g").locked is False
 
 
-@pytest.mark.milestone("M4")
+@pytest.mark.milestone("M4", step=1)
 @pytest.mark.req("REQ-PAR-006", "REQ-VER-001")
 def test_lock_changes_are_recorded(store: Store) -> None:
     store.set("t.g", "1")

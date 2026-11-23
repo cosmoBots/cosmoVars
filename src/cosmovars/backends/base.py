@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
+from cosmovars.errors import ModelError
 from cosmovars.model import Ref, ResolvedValue, Table
 from cosmovars.model import TableKey as TableKey  # re-exported for the backends
 from cosmovars.semantics import Semantics, StoreHeader
@@ -52,6 +53,7 @@ class OperationKind(enum.StrEnum):
     DEFAULT_UNITS = "default_units"  # ADR-0018
     MOUNT = "mount"
     SEMANTICS = "semantics"
+    REVERT = "revert"  # target: the reverted revision, "r42"
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +102,51 @@ class StoreState:
     default_units: tuple[str, ...] = ()  # ADR-0018
 
 
+#: Revisions between two full states of the definitions kept for :meth:`Backend.read`
+#: (REQ-VER-008): revision ids that are multiples of it get one.
+CHECKPOINT_INTERVAL = 50
+
+
+def apply_changes(
+    state: StoreState, changes: Sequence[Change], head: int | None, *, reverse: bool = False
+) -> tuple[StoreState, set[TableKey]]:
+    """``state`` with ``changes`` applied (undone with ``reverse``), now at ``head``, and
+    the tables they touch. Needs no engine: changes are differences of state (ADR-0008).
+    """
+    tables = {key: dict(table.parameters) for key, table in state.tables.items()}
+    descriptions = {key: table.description for key, table in state.tables.items()}
+    default_units = state.default_units
+    touched: set[TableKey] = set()
+    for change in reversed(changes) if reverse else changes:
+        after = change.before if reverse else change.after
+        if change.entity is Entity.PARAMETER:
+            ref = change.key
+            assert isinstance(ref, Ref)
+            key = ref.table_key
+            if after is None:
+                tables[key].pop(ref.name, None)
+            else:
+                tables[key][ref.name] = after
+            touched.add(key)
+        elif change.entity is Entity.TABLE:
+            key = change.key  # type: ignore[assignment]
+            if after is None:
+                tables.pop(key, None)
+                descriptions.pop(key, None)
+            else:
+                tables.setdefault(key, {})
+                descriptions[key] = after
+            touched.add(key)
+        elif change.entity is Entity.SETTING and change.key == "default_units":
+            default_units = tuple(after or ())
+        else:
+            raise ModelError(f"cannot apply a change of {change.entity} {change.key!r}")
+    new_tables = {
+        key: Table(key[1], key[0], descriptions[key], params) for key, params in tables.items()
+    }
+    return StoreState(state.header, head, new_tables, default_units), touched
+
+
 class Backend(Protocol):
     """What the core needs from persistence. The DB is a durable log, not a
     concurrency coordinator: the core serialises commits (ADR-0006, ADR-0009)."""
@@ -113,12 +160,19 @@ class Backend(Protocol):
         ``expected_head``; otherwise raise :class:`cosmovars.errors.HeadMovedError`."""
         ...
 
-    def revisions(self, since: int | None = None) -> Sequence[Revision]:
-        """History, oldest first (empty for backends without history)."""
+    def revisions(self, since: int | None = None, until: int | None = None) -> Sequence[Revision]:
+        """History in ``(since, until]`` (from the start or to the head with ``None``),
+        oldest first.
+
+        A backend without history raises :class:`~cosmovars.errors.ModelError`.
+        """
         ...
 
     def read(self, revision: int) -> StoreState:
-        """Definitions at ``revision`` (using periodic full states, REQ-VER-008)."""
+        """Definitions at ``revision`` (using periodic full states, REQ-VER-008).
+
+        Raises :class:`~cosmovars.errors.ModelError` for a revision it cannot give.
+        """
         ...
 
     def save_tag(self, tag: Tag) -> None:

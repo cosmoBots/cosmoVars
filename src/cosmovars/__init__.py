@@ -57,7 +57,7 @@ from cosmovars.model import (
 from cosmovars.mounts import Mount
 from cosmovars.overlay import CommitReport, Conflict, Diff, Session, TableView, Variant
 from cosmovars.semantics import Semantics, StoreHeader
-from cosmovars.store import Store
+from cosmovars.store import RevisionView, Store
 
 __all__ = [
     "CommitError",
@@ -90,6 +90,7 @@ __all__ = [
     "Parameter",
     "Ref",
     "ResolvedValue",
+    "RevisionView",
     "Semantics",
     "SemanticsUnavailableWarning",
     "Session",
