@@ -173,15 +173,16 @@ def test_import_into_the_same_unchanged_store(store: Store, tmp_path: Path) -> N
     assert store.value("geom.alto") == pytest.approx(300)
 
 
-def test_import_after_the_store_moved_is_planned_for_m3(store: Store, tmp_path: Path) -> None:
+@pytest.mark.milestone("M3", step=6)
+def test_import_after_the_store_moved_keeps_its_changes(store: Store, tmp_path: Path) -> None:
     path = tmp_path / "p.ods"
     cvio.export(store, path)
     store.set("geom.alto", "ancho * 3", unit="mm")
-    with pytest.raises(NotImplementedError, match="M3"):
-        cvio.import_(store, path)
+    cvio.import_(store, path)  # three-way: the sheet did not change alto
     assert store.parameter("geom.alto").expression == "ancho * 3"  # not reverted
 
 
+@pytest.mark.milestone("M3", step=6)
 def test_import_into_another_store(store: Store, tmp_path: Path) -> None:
     path = tmp_path / "p.ods"
     cvio.export(store, path)
@@ -190,7 +191,7 @@ def test_import_into_another_store(store: Store, tmp_path: Path) -> None:
     assert empty.parameter("geom.alto").expression == "ancho * 2"
     other = Store()
     other.create_table("t")
-    with pytest.raises(NotImplementedError, match="M3"):
+    with pytest.raises(SheetError, match="another store"):
         cvio.import_(other, path)
 
 
@@ -209,13 +210,12 @@ def test_import_rejects_formulas_and_foreign_manifests(store: Store, tmp_path: P
         apply_workbook(store, Workbook({"geom": [header, ["alto", Formula("of:=1+1")]]}))
 
 
-def test_cli_import_of_an_older_sheet_exits_2(
-    store: Store, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+@pytest.mark.milestone("M3", step=6)
+def test_cli_import_of_an_older_sheet_keeps_later_changes(store: Store, tmp_path: Path) -> None:
     path = tmp_path / "p.ods"
     store_path = str(tmp_path / "p.cvstore")
     assert main(["export", store_path, str(path)]) == 0
     assert main(["import", store_path, str(path)]) == 0  # unchanged: nothing to write
     assert main(["set", store_path, "geom.ancho", "130[mm]"]) == 0
-    assert main(["import", store_path, str(path)]) == 2
-    assert "planned for milestone M3" in capsys.readouterr().err
+    assert main(["import", store_path, str(path)]) == 0  # three-way: nothing to apply
+    assert Store.open(store_path).parameter("geom.ancho").expression == "130[mm]"

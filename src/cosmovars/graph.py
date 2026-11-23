@@ -47,6 +47,13 @@ class DependencyGraph:
         self._deps: dict[Node, frozenset[Ref]] = {}
         self._rdeps: dict[Ref, set[Node]] = {}
 
+    def copy(self) -> DependencyGraph:
+        """An independent copy: changing one never changes the other."""
+        other = DependencyGraph()
+        other._deps = dict(self._deps)  # the edge sets are frozen: shared
+        other._rdeps = {ref: set(nodes) for ref, nodes in self._rdeps.items()}
+        return other
+
     def set_dependencies(self, node: Node, dependencies: Iterable[Ref]) -> None:
         """Replace the outgoing edges of ``node``."""
         new = frozenset(dependencies)

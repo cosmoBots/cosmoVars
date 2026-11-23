@@ -80,7 +80,7 @@ def test_create_table_returns_a_live_view() -> None:
     assert store.table("chasis").parameter("largo").type is ParamType.FLOAT
 
 
-@pytest.mark.milestone("M3")
+@pytest.mark.milestone("M3", step=1)
 @pytest.mark.req("REQ-OVL-001")
 def test_views_work_on_sessions() -> None:
     store = Store()

@@ -13,7 +13,7 @@ from types import TracebackType
 from typing import Any, Literal, Protocol
 
 from cosmovars._planned import planned
-from cosmovars.backends.base import Revision
+from cosmovars.backends.base import Entity, Revision
 from cosmovars.engine import Snapshot
 from cosmovars.errors import ModelError
 from cosmovars.model import ErrorInfo, Parameter, ParamType, ToleranceSpec
@@ -28,12 +28,20 @@ Track = Literal["head"] | int | str
 
 @dataclass(frozen=True, slots=True)
 class Conflict:
-    """A parameter modified both in the session and in the base since the session began."""
+    """Something the session changed that the head also changed, differently, since the
+    session began (ADR-0007).
 
+    ``entity`` says what ``ref`` names and what the three versions hold, as in a
+    :class:`~cosmovars.backends.base.Change`: a parameter (its :class:`Parameter`) or a
+    table (its description). ``None`` means absent on that side. A table
+    is also in conflict when one side deletes it and the other changed its parameters.
+    """
+
+    entity: Entity
     ref: str
-    base: Parameter | None
-    ours: Parameter | None
-    theirs: Parameter | None
+    base: Any
+    ours: Any
+    theirs: Any
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,7 +59,9 @@ class Diff:
 class CommitReport:
     """Outcome of a commit; inspecting it is optional (ADR-0007)."""
 
-    revision: int
+    #: Head after the commit (the same as before if nothing changed; ``None`` while the
+    #: store is empty).
+    revision: int | None
     rebased: bool = False
     changed_values: Mapping[str, tuple[Any, Any]] = field(default_factory=dict)
     #: Errors not present in the head before the commit, accepted by the ``strict``
@@ -69,27 +79,27 @@ class ParameterSpace:
 
     def create_table(self, name: str, *, description: str = "") -> TableView:
         """Create the table ``name`` (``table`` or ``ns.table``) and return its view."""
-        planned("M3", "create_table")
+        planned("M4", "create_table")
 
     def delete_table(self, name: str) -> None:
         """Delete a table (REQ-TAB-002)."""
-        planned("M3", "delete_table")
+        planned("M4", "delete_table")
 
     def rename_table(self, name: str, new_name: str) -> None:
         """Rename a table within its namespace, rewriting every reference (REQ-TAB-002)."""
-        planned("M3", "rename_table")
+        planned("M4", "rename_table")
 
     def tables(self) -> list[str]:
         """Qualified names of all tables (REQ-TAB-004)."""
-        planned("M3", "tables")
+        planned("M4", "tables")
 
     def table_description(self, name: str) -> str:
         """Description of the table ``name`` (``table`` or ``ns.table``)."""
-        planned("M3", "table_description")
+        planned("M4", "table_description")
 
     def set_table_description(self, name: str, description: str) -> None:
         """Replace the description of the table ``name``."""
-        planned("M3", "set_table_description")
+        planned("M4", "set_table_description")
 
     def table(self, name: str) -> TableView:
         """Live view of an existing table, with names relative to it."""
@@ -122,53 +132,53 @@ class ParameterSpace:
         :class:`~cosmovars.errors.ExpressionError` for invalid syntax and
         :class:`~cosmovars.errors.UnitError` for unknown units (ADR-0002).
         """
-        planned("M3", "set")
+        planned("M4", "set")
 
     def delete(self, ref: str) -> None:
         """Delete a parameter; its dependents end up in error (ADR-0005)."""
-        planned("M3", "delete")
+        planned("M4", "delete")
 
     def lock(self, ref: str) -> None:
         """Make a parameter a constant: ``set``, ``delete`` and ``rename`` are refused."""
-        planned("M3", "lock")
+        planned("M4", "lock")
 
     def unlock(self, ref: str) -> None:
         """Allow editing a locked parameter again; recorded as its own change."""
-        planned("M3", "unlock")
+        planned("M4", "unlock")
 
     def rename(self, ref: str, new_name: str) -> None:
         """Rename a parameter, rewriting every reference in the store (ADR-0005)."""
-        planned("M3", "rename")
+        planned("M4", "rename")
 
     def parameter(self, ref: str) -> Parameter:
         """Definition of a parameter."""
-        planned("M3", "parameter")
+        planned("M4", "parameter")
 
     def find(self, text: str | None = None, *, tags: Iterable[str] = ()) -> list[str]:
         """Qualified references of the parameters whose reference or description holds
         every word of ``text`` (ignoring case and accents) and that have every tag of
         ``tags`` (REQ-TAB-004). Without criteria, every parameter."""
-        planned("M3", "find")
+        planned("M4", "find")
 
     def snapshot(self) -> Snapshot:
         """Current immutable snapshot of resolved values."""
-        planned("M3", "snapshot")
+        planned("M4", "snapshot")
 
     def value(self, ref: str) -> Any:
         """Resolved value of ``ref``; raises the stored error if it is in error."""
-        planned("M3", "value")
+        planned("M4", "value")
 
     def unit(self, ref: str) -> str:
         """Unit the value of ``ref`` is expressed in (``""`` if it has none, REQ-PAR-007);
         raises the stored error if it is in error, like :meth:`value`."""
-        planned("M3", "unit")
+        planned("M4", "unit")
 
     def quantity(self, ref: str) -> Any:
         """The value as an ``astropy.units.Quantity`` (extra ``astropy``, ADR-0004).
 
         Raises :class:`~cosmovars.errors.UnitError` for text and boolean parameters.
         """
-        planned("M3", "quantity")
+        planned("M4", "quantity")
 
 
 class TableView:
@@ -263,7 +273,13 @@ class CommitTarget(Protocol):
     """What a session commits into: the store main line or a variant."""
 
     def _commit_overlay(
-        self, overlay: Overlay, message: str, on_conflict: OnConflict, strict: Strict
+        self,
+        overlay: Overlay,
+        message: str,
+        *,
+        on_conflict: OnConflict,
+        strict: Strict | None,
+        author: str | None,
     ) -> CommitReport: ...
 
 
@@ -272,7 +288,7 @@ class Overlay(ParameterSpace):
 
     def diff(self) -> Diff:
         """Definitions and values changed against the base (REQ-OVL-006)."""
-        planned("M3", "Overlay.diff")
+        planned("M4", "Overlay.diff")
 
 
 class Session(Overlay):
@@ -295,11 +311,13 @@ class Session(Overlay):
 
     def conflicts(self) -> list[Conflict]:
         """Conflicts the commit would hit against the current head."""
-        planned("M3", "Session.conflicts")
+        planned("M4", "Session.conflicts")
 
     def apply(self, resolution: Mapping[str, Literal["ours", "theirs"]]) -> None:
-        """Resolve conflicts explicitly (primitive for interactive front-ends)."""
-        planned("M3", "Session.apply")
+        """Resolve conflicts one by one, by their ``ref`` (primitive for interactive
+        front-ends): ``"theirs"`` adopts the head's version in the session; ``"ours"``
+        keeps the session's, until the head changes that version again."""
+        planned("M4", "Session.apply")
 
     def commit(
         self,
@@ -313,11 +331,11 @@ class Session(Overlay):
 
         ``strict=None`` uses the store's policy (``Store.strict``, ADR-0005).
         """
-        planned("M3", "Session.commit")
+        planned("M4", "Session.commit")
 
     def discard(self) -> None:
         """Drop the changes. Idempotent."""
-        planned("M3", "Session.discard")
+        planned("M4", "Session.discard")
 
     def save_as_variant(self, name: str) -> Variant:
         """Persist the session's changes as a named variant."""

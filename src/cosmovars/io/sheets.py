@@ -13,15 +13,21 @@ from __future__ import annotations
 
 import json
 import uuid
+import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from cosmovars._planned import planned
 from cosmovars._version import __version__
-from cosmovars.errors import ModelError, SheetError
-from cosmovars.io.apply import Definition, apply_definitions, check_columns, row_definition
+from cosmovars.errors import ConflictError, MissingSheetWarning, ModelError, SheetError
+from cosmovars.io.apply import (
+    Definition,
+    apply_definitions,
+    check_columns,
+    row_definition,
+    write_definitions,
+)
 from cosmovars.model import Parameter, Ref
 
 if TYPE_CHECKING:
@@ -48,6 +54,8 @@ MANIFEST_KEYS = (
 
 #: A sheet as plain cell values: rows of cells (str, int, float, bool, None or Formula).
 Rows = Sequence[Sequence[Any]]
+#: The editable cells of one parameter as text, in :data:`DEFINITION_COLUMNS` order.
+Cells = tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,12 +75,17 @@ class Workbook:
 
 @dataclass(frozen=True, slots=True)
 class RowChange:
-    """One parameter as base (exported), current (store head) and proposed (sheet)."""
+    """One parameter as base (exported), current (store head) and proposed (sheet).
+
+    Each version is its editable cells as text, as the sheet shows them (ADR-0009), or
+    ``None`` where the parameter does not exist: ``proposed is None`` is a row deleted
+    from the sheet.
+    """
 
     ref: str
-    base: Parameter | None
-    current: Parameter | None
-    proposed: Parameter | None
+    base: Cells | None
+    current: Cells | None
+    proposed: Cells | None
 
     @property
     def changed(self) -> bool:
@@ -180,8 +193,40 @@ def _table_of(ref: Ref) -> str:
 
 # --- import -----------------------------------------------------------------------------
 def three_way(store: Store, workbook: Workbook, *, force: bool = False) -> list[RowChange]:
-    """Compare base/current/proposed for every row; rejects a foreign ``store_id``."""
-    planned("M3", "three-way spreadsheet import")
+    """The rows the sheet changes with respect to its base, with the store's version.
+
+    Raises :class:`~cosmovars.errors.SheetError` for a sheet without manifest, of an
+    unknown format, or exported from another store (unless ``force``). A table whose sheet
+    is missing is left out, with :class:`~cosmovars.errors.MissingSheetWarning`.
+    """
+    manifest = workbook.sheets.get(MANIFEST_SHEET)
+    if manifest is None:
+        raise SheetError("the workbook has no manifest: it can only be imported onto the head")
+    meta = _manifest(manifest)
+    if not force and meta.get("store_id") != store.header.store_id:
+        raise SheetError("the sheet was exported from another store (use force=True)")
+    base = _base_cells(workbook.sheets.get(BASE_SHEET, []))
+    proposed: dict[str, Cells] = {}
+    for sheet, rows in _table_sheets(workbook):
+        for row, header, _ in _sheet_rows(sheet, rows):
+            ref = f"{sheet}.{row['name']}"
+            proposed[ref] = _proposed_cells(row, header, base.get(ref))
+    sheets = {sheet for sheet, _ in _table_sheets(workbook)}
+    missing = sorted({_table_name(ref) for ref in base} - sheets)
+    if missing:
+        warnings.warn(
+            "tables without their sheet are kept as they are: " + ", ".join(missing),
+            MissingSheetWarning,
+            stacklevel=3,
+        )
+    changes = []
+    for ref in sorted({*base, *proposed}):
+        if _table_name(ref) not in sheets:
+            continue
+        change = RowChange(ref, base.get(ref), _current_cells(store, ref), proposed.get(ref))
+        if change.changed:
+            changes.append(change)
+    return changes
 
 
 def apply_workbook(
@@ -192,43 +237,120 @@ def apply_workbook(
     on_conflict: OnConflict = "fail",
     force: bool = False,
 ) -> CommitReport | None:
-    """Import a workbook onto the head, as one revision (ADR-0009).
+    """Import a workbook (ADR-0009).
 
-    Every sheet but the control ones is a table. A sheet with a manifest is imported only
-    when that gives what the three-way import of M3 would: into an empty store, or into
-    the store it came from while nobody has written to it since the export. Otherwise
-    (another store, or a head that moved) the import is planned for M3. A sheet without
-    manifest always goes onto the head, like a CSV file. ``on_conflict`` and ``force``
-    only matter for the three-way import.
+    Every sheet but the control ones is a table. A sheet with a manifest is imported
+    three-way, as a session: only the rows changed with respect to the base, a row deleted
+    from the sheet deletes its parameter, and the rows the store also changed differently
+    are conflicts resolved with ``on_conflict`` (``"ours"`` is the sheet). Returns the
+    commit report. A sheet without manifest, an empty store, or ``force`` (a sheet from
+    another store) go onto the head like a CSV file, and return ``None``.
     """
     manifest = workbook.sheets.get(MANIFEST_SHEET)
     if manifest is not None:
-        _check_base(store, manifest)
+        meta = _manifest(manifest)
+        if not force and store.head is not None:
+            if meta.get("store_id") != store.header.store_id:
+                raise SheetError("the sheet was exported from another store (use force=True)")
+            return _apply_three_way(store, workbook, message, on_conflict)
     tables: dict[str, str | None] = {}
     definitions: list[Definition] = []
-    for sheet, rows in workbook.sheets.items():
-        if sheet in (MANIFEST_SHEET, BASE_SHEET):
-            continue
+    for sheet, rows in _table_sheets(workbook):
         tables[sheet] = None  # sheets carry no table description: keep it
-        definitions.extend(_sheet_definitions(sheet, rows))
+        definitions.extend(
+            row_definition(sheet, row, header, where)
+            for row, header, where in _sheet_rows(sheet, rows)
+        )
     apply_definitions(store, definitions, message, tables)
     return None
 
 
-def _check_base(store: Store, manifest: Rows) -> None:
-    """Accept the manifest only where importing onto the head equals the three-way import."""
-    meta = {cell_text(row[0]): row[1] for row in manifest if len(row) >= 2}
+def _apply_three_way(
+    store: Store, workbook: Workbook, message: str, on_conflict: OnConflict
+) -> CommitReport:
+    changes = three_way(store, workbook)
+    conflicts = [c.ref for c in changes if c.conflict]
+    if conflicts and on_conflict == "fail":
+        raise ConflictError(conflicts)
+    apply = {
+        c.ref
+        for c in changes
+        if c.proposed != c.current and not (c.conflict and on_conflict == "theirs")
+    }
+    definitions: list[Definition] = []
+    tables: dict[str, str | None] = {}
+    for sheet, rows in _table_sheets(workbook):
+        tables[sheet] = None
+        definitions.extend(
+            row_definition(sheet, row, header, where)
+            for row, header, where in _sheet_rows(sheet, rows)
+            if f"{sheet}.{row['name']}" in apply
+        )
+    deleted = sorted(c.ref for c in changes if c.ref in apply and c.proposed is None)
+    with store.session() as session:
+        write_definitions(session, definitions, tables)
+        for ref in deleted:
+            try:
+                session.delete(ref)
+            except ModelError as exc:
+                raise ModelError(f"deleted row {ref}: {exc}") from exc
+        return session.commit(message, on_conflict=on_conflict)
+
+
+def _manifest(rows: Rows) -> dict[str, Any]:
+    meta = {cell_text(row[0]): row[1] for row in rows if len(row) >= 2}
     if meta.get("format") != SHEET_FORMAT:
         raise SheetError(f"unknown sheet format {meta.get('format')!r} (expected {SHEET_FORMAT})")
-    if store.head is None:
-        return  # an empty store: nothing to overwrite
-    same_store = meta.get("store_id") == store.header.store_id
-    if same_store and cell_text(meta.get("base_head")) == str(store.head):
-        return  # nobody wrote since the export: current == base
-    planned("M3", "three-way import of a sheet from another store or an older revision")
+    return meta
 
 
-def _sheet_definitions(sheet: str, rows: Rows) -> list[Definition]:
+def _table_sheets(workbook: Workbook) -> list[tuple[str, Rows]]:
+    return [
+        (sheet, rows)
+        for sheet, rows in workbook.sheets.items()
+        if sheet not in (MANIFEST_SHEET, BASE_SHEET)
+    ]
+
+
+def _table_name(ref: str) -> str:
+    return ref.rpartition(".")[0]
+
+
+def _base_cells(rows: Rows) -> dict[str, Cells]:
+    """The hidden base sheet: ``ref -> cells`` as exported."""
+    if not rows:
+        return {}
+    header = [cell_text(cell).strip() for cell in rows[0]]
+    if header[: 1 + len(DEFINITION_COLUMNS)] != ["table", *DEFINITION_COLUMNS]:
+        raise SheetError(f"sheet {BASE_SHEET!r}: unexpected columns")
+    base = {}
+    for cells in rows[1:]:
+        texts = [cell_text(c).strip() for c in cells]
+        texts += [""] * (1 + len(DEFINITION_COLUMNS) - len(texts))
+        if any(texts):
+            base[f"{texts[0]}.{texts[1]}"] = tuple(texts[1 : 1 + len(DEFINITION_COLUMNS)])
+    return base
+
+
+def _proposed_cells(row: Mapping[str, str], header: Sequence[str], base: Cells | None) -> Cells:
+    """The row's editable cells; a column the sheet lacks keeps the base cell."""
+    return tuple(
+        row.get(column, "")
+        if column in header or base is None
+        else base[DEFINITION_COLUMNS.index(column)]
+        for column in DEFINITION_COLUMNS
+    )
+
+
+def _current_cells(store: Store, ref: str) -> Cells | None:
+    try:
+        return tuple(definition_cells(store.parameter(ref)))
+    except ModelError:
+        return None
+
+
+def _sheet_rows(sheet: str, rows: Rows) -> list[tuple[dict[str, str], list[str], str]]:
+    """The parameter rows of a table sheet: ``(column -> text, header, location)``."""
     if not rows:
         return []
     header = [cell_text(cell).strip() for cell in rows[0]]
@@ -238,7 +360,7 @@ def _sheet_definitions(sheet: str, rows: Rows) -> list[Definition]:
         header, f"sheet {sheet!r}", ("name", "expression"), (*DEFINITION_COLUMNS, *VALUE_COLUMNS)
     )
     editable = set(DEFINITION_COLUMNS)
-    definitions = []
+    found = []
     for number, cells in enumerate(rows[1:], start=2):
         where = f"sheet {sheet!r}, row {number}"
         texts = ["" if isinstance(c, Formula) else cell_text(c).strip() for c in cells]
@@ -257,5 +379,5 @@ def _sheet_definitions(sheet: str, rows: Rows) -> list[Definition]:
                 f"{where}: {row.get('name') or '?'}: formula in {', '.join(formulas)}; "
                 "write the expression as text"
             )
-        definitions.append(row_definition(sheet, row, header, where))
-    return definitions
+        found.append((row, header, where))
+    return found

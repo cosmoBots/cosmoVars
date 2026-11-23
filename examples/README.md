@@ -10,12 +10,13 @@ several tables, as a real project would, and shows what happens when something c
 | [03 · Mechatronics](03-mechatronics.ipynb) | Linear axis with motor, gearbox, ball screw and encoder: rpm, mm/rev and the automatic 2π; required against rated torque; angle mistakes; several axes with namespaces |
 | [04 · Optical systems](04-optical-systems.ipynb) | Inspection camera: magnification, field and resolution against requirements; choosing the sensor; diffraction and depth of field; exposure; tolerance and uncertainty |
 | [05 · Files, exchange and the command line](05-files-and-exchange.ipynb) | Water tank saved as files (`.cvstore`) and in SQLite (`.sqlite3`); hand edits and two writers; finding parameters; CSV, ODS and JSON export and import; the `cosmovars` command |
+| [06 · Sessions](06-sessions.ipynb) | Quadcopter design edited by several people: private sessions and their diff; commit and discard; automatic rebase of concurrent changes; conflicts and how to resolve them; consistency checks; a sheet edited while the store changed, and `cosmovars import --on-conflict` |
 
 `show.py` is a display helper for the notebooks (a readable table of parameters), not
 part of cosmovars.
 
-Notebook 05 writes its files to `examples/output/05/`, which git ignores; it is
-emptied at the start of every run.
+Notebooks 05 and 06 write their files to `examples/output/05/` and `examples/output/06/`,
+which git ignores; each is emptied at the start of every run.
 
 ## Opening them
 

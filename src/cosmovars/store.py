@@ -13,7 +13,7 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Concatenate
+from typing import Any, Concatenate, Literal
 
 from cosmovars._layered import Layered
 from cosmovars._planned import planned
@@ -32,6 +32,7 @@ from cosmovars.backends.memory import MemoryBackend
 from cosmovars.backends.sqlite import SQLiteBackend
 from cosmovars.engine import FIELDS, Snapshot, evaluate_incremental
 from cosmovars.errors import (
+    ConflictError,
     CosmovarsError,
     CycleError,
     LockedParameterError,
@@ -47,9 +48,11 @@ from cosmovars.expr.parser import ReferenceSpan, rewrite_references
 from cosmovars.graph import DependencyGraph, Field, FieldRef, Node
 from cosmovars.model import (
     ErrorCode,
+    ErrorInfo,
     Parameter,
     ParamType,
     Ref,
+    ResolvedValue,
     ToleranceSpec,
     is_constant,
     resolve_reference,
@@ -59,8 +62,10 @@ from cosmovars.model import (
 from cosmovars.mounts import Mount
 from cosmovars.overlay import (
     CommitReport,
+    Conflict,
     Diff,
     OnConflict,
+    Overlay,
     ParameterSpace,
     Session,
     Strict,
@@ -108,6 +113,33 @@ class _Published:
     snapshot: Snapshot
     default_units: tuple[str, ...]
     head: int | None
+
+
+@dataclass
+class _OverlayLog:
+    """What a session's private store has done since it was forked (ADR-0007).
+
+    Its writes publish no revision: they are recorded here and applied to the store as one
+    revision when the session commits.
+    """
+
+    #: The published state the session started from; it never changes.
+    base: _Published
+    #: Parameters whose definition the session installed or removed, maybe back to the
+    #: base one (the commit compares them with the base).
+    defined: dict[Ref, None] = field(default_factory=dict)
+    operations: list[Operation] = field(default_factory=list)
+    #: Conflicts resolved as "ours": (entity, ref) -> the head's version seen then. If the
+    #: head changes that version again, the conflict is back.
+    resolved: dict[tuple[Entity, str], Any] = field(default_factory=dict)
+    #: Parameters written but not evaluated yet: the session evaluates on its next read.
+    pending: dict[Ref, None] = field(default_factory=dict)
+    #: Parameters evaluated since the fork, for the ``strict`` check of a commit that
+    #: reuses the session's values.
+    evaluated: builtins.set[Ref] = field(default_factory=builtins.set)
+    #: Set under the private store's lock when the session commits or is discarded: a
+    #: write arriving later raises instead of being lost.
+    closed: bool = False
 
 
 def _locked[**P, R](
@@ -213,6 +245,7 @@ class Store(ParameterSpace):
         self._graph = DependencyGraph()
         self._qualified_refs: set[Ref] = set()  # parameters with table.name references
         self._work: _Work | None = None
+        self._overlay: _OverlayLog | None = None  # set only in a session's private store
         self._semantics: Semantics | None = None
         state = self.backend.load()
         self._header = state.header
@@ -384,7 +417,9 @@ class Store(ParameterSpace):
             param = self._params.get(target)
             if param is None:
                 raise UnresolvedReferenceError(str(target))
-            pending = self._work is not None and target in self._work.changed
+            pending = (self._work is not None and target in self._work.changed) or (
+                self._overlay is not None and target in self._overlay.pending
+            )
             entry = None if pending else self._snapshot.get(str(target))
             if entry is not None and entry.value is not None:
                 return system.quantity(entry.value, entry.unit) if entry.unit else entry.value
@@ -432,6 +467,8 @@ class Store(ParameterSpace):
     def _write(self, action: Callable[[_Work], None]) -> None:
         """Run ``action`` as an implicit commit, or inside the open transaction."""
         with self._lock:
+            if self._overlay is not None and self._overlay.closed:
+                raise ModelError(_CLOSED)
             if self._work is not None:
                 action(self._work)
                 return
@@ -449,42 +486,69 @@ class Store(ParameterSpace):
             undo()
         work.undo.clear()
 
-    def _publish(self, work: _Work, message: str) -> None:
-        """Evaluate, apply the ``strict`` policy and append the revision.
+    def _publish(
+        self,
+        work: _Work,
+        message: str,
+        *,
+        strict: Strict | None = None,
+        author: str = "",
+        evaluated: tuple[Snapshot, Iterable[Ref]] | None = None,
+    ) -> dict[str, ErrorInfo]:
+        """Evaluate, apply the ``strict`` policy (the store's if ``None``) and append the
+        revision. In a session's private store, record the write instead, and leave the
+        evaluation for its next read (:meth:`_settle`).
 
-        A write that leaves the definitions as they were publishes nothing: no revision.
+        ``evaluated`` gives the values already evaluated for this exact state, with the
+        parameters that evaluation touched (a session committed over its own base).
+
+        Returns the new errors the policy accepted. A write that leaves the definitions as
+        they were publishes nothing: no revision.
         """
         changes = self._changes(work)
         if not changes:
-            return
+            return {}
+        new_errors: dict[str, ErrorInfo] = {}
         previous = self._snapshot
         snapshot = previous
-        if work.changed:
-            snapshot = evaluate_incremental(
-                previous,
-                self._params,
-                self._graph,
-                work.changed,
-                self._unit_system(),
-                tables=self._tables.keys(),
+        if self._overlay is not None:
+            self._overlay.defined.update(work.defined)
+            self._overlay.operations.extend(work.operations)
+            self._overlay.pending.update(work.changed)
+        else:
+            if work.changed:
+                if evaluated is not None:
+                    snapshot, touched = evaluated
+                else:
+                    snapshot = evaluate_incremental(
+                        previous,
+                        self._params,
+                        self._graph,
+                        work.changed,
+                        self._unit_system(),
+                        tables=self._tables.keys(),
+                    )
+                    touched = snapshot.touched
+                new_errors = self._check_strict(
+                    previous, snapshot, self.strict if strict is None else strict, touched
+                )
+            revision_id = 1 if self._head is None else self._head + 1
+            revision = Revision(
+                id=revision_id,
+                parent=self._head,
+                author=author,
+                timestamp=datetime.now(UTC),
+                message=message,
+                semantics=self._current_semantics(),
+                changes=changes,
+                operations=tuple(work.operations),
             )
-            self._check_strict(previous, snapshot)
-        revision_id = 1 if self._head is None else self._head + 1
-        revision = Revision(
-            id=revision_id,
-            parent=self._head,
-            author="",
-            timestamp=datetime.now(UTC),
-            message=message,
-            semantics=self._current_semantics(),
-            changes=changes,
-            operations=tuple(work.operations),
-        )
-        self.backend.append_revision(self._head, revision)
-        if snapshot is previous:
-            snapshot = previous.with_revision(revision_id)
-        snapshot.revision = revision_id
-        self._head, self._snapshot = revision_id, snapshot
+            self.backend.append_revision(self._head, revision)
+            if snapshot is previous or evaluated is not None:  # never relabel a shared one
+                snapshot = snapshot.with_revision(revision_id)
+            snapshot.revision = revision_id
+            self._head = revision_id
+        self._snapshot = snapshot
         before = self._published
         params = before.params
         if work.defined:
@@ -497,7 +561,7 @@ class Store(ParameterSpace):
             dict(self._tables) if work.tables_changed else before.tables,
             snapshot,
             self._default_units,
-            revision_id,
+            self._head,
         )
         if work.retargeted:
             warnings.warn(
@@ -505,6 +569,28 @@ class Store(ParameterSpace):
                 ReferenceRetargetedWarning,
                 stacklevel=5,  # the caller of the public method (behind `_locked`)
             )
+        return new_errors
+
+    def _settle(self) -> None:
+        """In a session's private store: evaluate the writes not evaluated yet, all at
+        once (ADR-0007). Its values belong to no revision of the store."""
+        with self._lock:
+            log = self._overlay
+            if log is None or not log.pending:
+                return
+            snapshot = evaluate_incremental(
+                self._snapshot,
+                self._params,
+                self._graph,
+                log.pending,
+                self._unit_system(),
+                tables=self._tables.keys(),
+            )
+            snapshot.revision = None
+            log.evaluated.update(snapshot.touched)
+            log.pending.clear()
+            self._snapshot = snapshot
+            self._published = dataclasses.replace(self._published, snapshot=snapshot)
 
     def _changes(self, work: _Work) -> tuple[Change, ...]:
         """The net difference between the published definitions and the working ones.
@@ -540,18 +626,26 @@ class Store(ParameterSpace):
             *settings,
         )
 
-    def _check_strict(self, before: Snapshot, after: Snapshot) -> None:
-        """Reject the errors the ``strict`` policy forbids (ADR-0005)."""
-        if self.strict is False:
-            return
+    @staticmethod
+    def _check_strict(
+        before: Snapshot, after: Snapshot, strict: Strict, touched: Iterable[Ref]
+    ) -> dict[str, ErrorInfo]:
+        """Reject the errors the ``strict`` policy forbids (ADR-0005) among the ``touched``
+        parameters; return the new ones it accepts (errors of parameters that had none
+        before)."""
         old, new = before.by_ref(), after.by_ref()
         rejected: list[str] = []
-        for ref in after.touched:
+        accepted: dict[str, ErrorInfo] = {}
+        for ref in sorted(touched):
             entry = new.get(ref)
             if entry is None or entry.error is None:
                 continue
             was = old.get(ref)
-            if self.strict == "cycles":
+            if was is None or was.error is None:
+                accepted[str(ref)] = entry.error
+            if strict is False:
+                continue
+            if strict == "cycles":
                 if entry.error.code is ErrorCode.CYCLE and not (
                     was is not None and was.error is not None and was.error.code is ErrorCode.CYCLE
                 ):
@@ -560,8 +654,9 @@ class Store(ParameterSpace):
                 rejected.append(f"{ref}: {entry.error}")
         if rejected:
             raise StrictCommitError(
-                f"the write would introduce errors (strict={self.strict!r}): " + "; ".join(rejected)
+                f"the write would introduce errors (strict={strict!r}): " + "; ".join(rejected)
             )
+        return accepted
 
     def _current_semantics(self) -> Semantics:
         if self._semantics is None:
@@ -1067,8 +1162,267 @@ class Store(ParameterSpace):
 
     # --- sessions and variants (ADR-0007) ----------------------------------------------
     def session(self) -> Session:
-        """Open an isolated session over the current head."""
-        planned("M3", "Store.session")
+        """Open an isolated session over the current head (ADR-0007).
+
+        The session edits a private copy of the definitions and the graph, evaluated
+        without the store lock; its changes reach the store only when it commits. The copy
+        is taken from the working state, so this waits for a :meth:`transaction` open in
+        another thread to end. A session may be used from several threads.
+        """
+        return _StoreSession(self, self._fork())
+
+    @_locked
+    def _fork(self) -> Store:
+        """A private copy of this store for a session: its writes publish no revision."""
+        if self._work is not None:
+            raise ModelError("cannot open a session inside a transaction")
+        # No write is in progress, so the working state is the published one.
+        fork = Store.__new__(Store)
+        fork.backend = MemoryBackend()  # never written: see `_publish`
+        fork.strict = False  # the policy applies when the session commits
+        fork._units = self._unit_system()
+        fork._lock = threading.RLock()
+        fork._tables = dict(self._tables)
+        fork._params = dict(self._params)
+        fork._graph = self._graph.copy()
+        fork._qualified_refs = builtins.set(self._qualified_refs)
+        fork._work = None
+        fork._overlay = _OverlayLog(self._published)
+        fork._semantics = self._semantics
+        fork._header = self._header
+        fork._head = self._head
+        fork._snapshot = self._snapshot
+        fork._default_units = self._default_units
+        fork._published = self._published
+        return fork
+
+    def _commit_overlay(
+        self,
+        overlay: Overlay,
+        message: str,
+        *,
+        on_conflict: OnConflict,
+        strict: Strict | None,
+        author: str | None,
+    ) -> CommitReport:
+        """Apply a session's changes as one revision, rebased on the head, and close the
+        session (ADR-0007). Locks: the session's first, then the store's."""
+        fork, log = self._overlay_of(overlay)
+        with fork._lock:
+            return self._commit_locked(fork, log, message, on_conflict, strict, author)
+
+    def _commit_locked(
+        self,
+        fork: Store,
+        log: _OverlayLog,
+        message: str,
+        on_conflict: OnConflict,
+        strict: Strict | None,
+        author: str | None,
+    ) -> CommitReport:
+        # Evaluate in the session, outside the store lock (REQ-CON-004): a commit over its
+        # own base publishes those values; a rebased one needs them for the report.
+        fork._settle()
+        with self._lock:
+            if log.closed:
+                raise ModelError(_CLOSED)
+            if self._work is not None:
+                raise ModelError("cannot commit a session inside a transaction")
+            head = self._published
+            every = self._conflicts(fork, log, head)
+            pending = [c for c in every if not _settled(log, c)]
+            if pending and on_conflict == "fail":
+                raise ConflictError([c.ref for c in pending])
+            dropped = pending if on_conflict == "theirs" else []
+            work = _Work(operations=list(log.operations))
+            try:
+                self._apply_overlay(work, fork, log, every, dropped)
+                own = (fork._snapshot, log.evaluated) if head is log.base else None
+                new_errors = self._publish(
+                    work, message, strict=strict, author=author or "", evaluated=own
+                )
+            except BaseException:
+                self._rollback(work)
+                raise
+            after = self._published
+            log.closed = True
+        # Outside the store lock: published states never change, nor does a closed session.
+        rebased = head is not log.base
+        return CommitReport(
+            revision=after.head,
+            rebased=rebased,
+            # Without a rebase the session already saw exactly what was published.
+            changed_values=_value_changes(fork._published.snapshot, after.snapshot)
+            if rebased
+            else {},
+            new_errors=new_errors,
+        )
+
+    def _overlay_of(self, overlay: Overlay) -> tuple[Store, _OverlayLog]:
+        if not isinstance(overlay, _StoreSession) or overlay._store is not self:
+            raise ModelError("the session belongs to another store")
+        fork = overlay._fork()
+        assert fork._overlay is not None
+        return fork, fork._overlay
+
+    def _conflicts(self, fork: Store, log: _OverlayLog, head: _Published) -> list[Conflict]:
+        """What the session and ``head`` both changed since the base, differently,
+        including the conflicts already resolved as "ours" (ADR-0007).
+
+        Reads only published states, which never change: no lock needed. A table in
+        conflict covers its parameters: they are not listed on their own.
+        """
+        base, ours = log.base, fork._published
+        if head is base:
+            return []
+        mine = {ref for ref in log.defined if ours.params.get(ref) != base.params.get(ref)}
+        mine_tables = {(ref.namespace, ref.table) for ref in mine}
+        theirs_tables = {(ref.namespace, ref.table) for ref in _changed(base.params, head.params)}
+        found: list[Conflict] = []
+        for key in sorted({*base.tables, *ours.tables, *head.tables}, key=_table_order):
+            b, s, h = base.tables.get(key), ours.tables.get(key), head.tables.get(key)
+            if (
+                (s != b and h != b and s != h)
+                or (b is not None and s is None and h is not None and key in theirs_tables)
+                or (b is not None and h is None and s is not None and key in mine_tables)
+            ):
+                found.append(Conflict(Entity.TABLE, _qualified(key), b, s, h))
+        in_conflict = {_split_table(c.ref) for c in found}
+        for ref in sorted(mine):
+            pb, ps, ph = base.params.get(ref), ours.params.get(ref), head.params.get(ref)
+            if ph != pb and ph != ps and (ref.namespace, ref.table) not in in_conflict:
+                found.append(Conflict(Entity.PARAMETER, str(ref), pb, ps, ph))
+        return found
+
+    def _resolve(
+        self, overlay: Overlay, resolution: Mapping[str, Literal["ours", "theirs"]]
+    ) -> None:
+        """Resolve conflicts of a session one by one (``Session.apply``)."""
+        fork, log = self._overlay_of(overlay)
+        with fork._lock:
+            self._resolve_locked(fork, log, resolution)
+
+    def _resolve_locked(
+        self, fork: Store, log: _OverlayLog, resolution: Mapping[str, Literal["ours", "theirs"]]
+    ) -> None:
+        if log.closed:
+            raise ModelError(_CLOSED)
+        head = self._published
+        by_ref: dict[str, Conflict] = {}
+        for conflict in self._conflicts(fork, log, head):
+            if conflict.ref in by_ref:
+                raise ModelError(f"{conflict.ref!r} names a table and a parameter in conflict")
+            by_ref[conflict.ref] = conflict
+        missing = [ref for ref in resolution if ref not in by_ref]
+        if missing:
+            raise ModelError("no conflict on " + ", ".join(map(repr, missing)))
+        for ref, choice in resolution.items():
+            conflict = by_ref[ref]
+            key = (conflict.entity, conflict.ref)
+            if choice == "ours":
+                log.resolved[key] = conflict.theirs
+            elif choice == "theirs":
+                log.resolved.pop(key, None)
+                fork._adopt(conflict, head)
+            else:
+                raise ModelError(f"resolve {ref!r} as 'ours' or 'theirs', not {choice!r}")
+
+    def _adopt(self, conflict: Conflict, head: _Published) -> None:
+        """In a session's private store: take the head's version of a conflict."""
+        if conflict.entity is Entity.PARAMETER:
+            ref = Ref.parse(conflict.ref)
+            self._write(lambda work: self._put(work, ref, conflict.theirs))
+            return
+        key = _split_table(conflict.ref)
+        refs = {r for r in self._params if (r.namespace, r.table) == key}
+        refs |= {r for r in head.params.flat() if (r.namespace, r.table) == key}
+
+        def action(work: _Work) -> None:
+            if conflict.theirs is not None:
+                self._set_table(work, key, conflict.theirs)
+            for ref in sorted(refs):
+                self._put(work, ref, head.params.get(ref))
+            if conflict.theirs is None:
+                self._set_table(work, key, None)
+            self._retarget(work)
+
+        self._write(action)
+
+    def _apply_overlay(
+        self,
+        work: _Work,
+        fork: Store,
+        log: _OverlayLog,
+        conflicts: list[Conflict],
+        dropped: list[Conflict],
+    ) -> None:
+        """Install on the head what the session changed against its base, except what
+        ``dropped`` gives to the head.
+
+        Tables that appear or change first, so that parameters link to them; then
+        parameters; then tables that go, with whatever the head left in them. Settings
+        (default units) are not editable in a session. A table in conflict keeps the
+        session's version even where the session did not change it (the head deleted it,
+        the session kept using it).
+        """
+        base, ours = log.base, fork._published
+        recreate = {_split_table(c.ref) for c in conflicts if c.entity is Entity.TABLE}
+        keep_head_entry = {_split_table(c.ref) for c in dropped if c.entity is Entity.TABLE}
+        keep_head_content = {
+            _split_table(c.ref)
+            for c in dropped
+            if c.entity is Entity.TABLE and (c.ours is None or c.theirs is None)
+        }
+        keep_head_params = {Ref.parse(c.ref) for c in dropped if c.entity is Entity.PARAMETER}
+        for key, description in ours.tables.items():
+            if key in keep_head_entry or description == self._tables.get(key):
+                continue
+            if description != base.tables.get(key) or key in recreate:
+                self._set_table(work, key, description)
+        for ref in log.defined:
+            param, before = ours.params.get(ref), base.params.get(ref)
+            if param == before or ref in keep_head_params:
+                continue
+            if (ref.namespace, ref.table) in keep_head_content:
+                continue
+            self._replace(work, ref, param, before)
+        for key in base.tables:
+            if key in ours.tables or key in keep_head_entry or key not in self._tables:
+                continue
+            for ref in [r for r in self._params if (r.namespace, r.table) == key]:
+                self._replace(work, ref, None, base.params.get(ref))
+            self._set_table(work, key, None)
+        if work.tables_changed:
+            self._retarget(work)
+
+    def _replace(
+        self, work: _Work, ref: Ref, param: Parameter | None, base: Parameter | None
+    ) -> None:
+        """Write a session's version of ``ref`` over the head's, unless they are equal.
+        A parameter locked in the head after the session began wins (ADR-0007)."""
+        current = self._params.get(ref)
+        if param == current:
+            return
+        if current is not None and current.locked and current != base:
+            raise LockedParameterError(f"{ref} was locked after the session began")
+        self._put(work, ref, param)
+
+    def _set_table(self, work: _Work, key: TableKey, description: str | None) -> None:
+        """Create, describe or (with ``None``) remove a table, undoably."""
+        previous = self._tables.get(key)
+
+        def undo() -> None:
+            if previous is None:
+                self._tables.pop(key, None)
+            else:
+                self._tables[key] = previous
+
+        work.undo.append(undo)
+        work.tables_changed = True
+        if description is None:
+            self._tables.pop(key, None)
+        else:
+            self._tables[key] = description
 
     def variant(self, name: str, *, track: Track = "head") -> Variant:
         """Get or create a named variant."""
@@ -1139,3 +1493,244 @@ class Store(ParameterSpace):
     def adopt_semantics(self, semantics: Semantics, *, message: str = "") -> CommitReport:
         """Switch to a new evaluation semantics with an impact report (REQ-SEM-006)."""
         planned("M4", "Store.adopt_semantics")
+
+
+class _StoreSession(Session):
+    """A session over a :class:`Store`: a private fork of it, applied on commit.
+
+    Reads and writes go to the fork, which shares with the store everything the session
+    did not change (copy-on-write, REQ-OVL-004). After a commit or a discard the session
+    is closed and every operation raises :class:`~cosmovars.errors.ModelError`.
+    """
+
+    def __init__(self, store: Store, fork: Store) -> None:
+        self._store = store
+        self._space: Store | None = fork
+
+    def __repr__(self) -> str:
+        state = "closed" if self._space is None else f"over r{self._store.head}"
+        return f"<Session {state}>"
+
+    def _read(self) -> Store:
+        """The private store, with its values evaluated, to read them."""
+        fork = self._fork()
+        fork._settle()
+        return fork
+
+    def _fork(self) -> Store:
+        fork = self._space
+        if fork is None or (fork._overlay is not None and fork._overlay.closed):
+            raise ModelError(_CLOSED)
+        return fork
+
+    # --- lifecycle -----------------------------------------------------------------------
+    def commit(
+        self,
+        message: str = "",
+        *,
+        on_conflict: OnConflict = "fail",
+        strict: Strict | None = None,
+        author: str | None = None,
+    ) -> CommitReport:
+        """Publish the changes as one revision and close the session (REQ-OVL-008).
+
+        ``strict=None`` uses the store's policy (``Store.strict``, ADR-0005). If the commit
+        is rejected the session stays open, with its changes.
+        """
+        report = self._store._commit_overlay(
+            self, message, on_conflict=on_conflict, strict=strict, author=author
+        )
+        self._space = None
+        return report
+
+    def discard(self) -> None:
+        """Drop the changes and close the session. Idempotent."""
+        fork, self._space = self._space, None
+        if fork is not None and fork._overlay is not None:
+            with fork._lock:
+                fork._overlay.closed = True
+
+    def conflicts(self) -> list[Conflict]:
+        """Conflicts a commit would hit against the current head now, leaving out those
+        resolved with :meth:`apply` (ADR-0007)."""
+        fork = self._fork()
+        log = fork._overlay
+        assert log is not None
+        with fork._lock:
+            every = self._store._conflicts(fork, log, self._store._published)
+            return [c for c in every if not _settled(log, c)]
+
+    def apply(self, resolution: Mapping[str, Literal["ours", "theirs"]]) -> None:
+        """Resolve conflicts one by one, by their ``ref``: ``"theirs"`` adopts the head's
+        version in the session; ``"ours"`` keeps the session's, until the head changes
+        that version again (ADR-0007). Raises :class:`~cosmovars.errors.ModelError` for
+        a ``ref`` with no conflict."""
+        self._store._resolve(self, resolution)
+
+    def diff(self) -> Diff:
+        """Definitions the session changed and values that differ from its base
+        (REQ-OVL-006); a parameter that does not exist on one side is ``None`` there."""
+        fork = self._fork()
+        log = fork._overlay
+        assert log is not None
+        with fork._lock:  # `defined` and the published state, of the same write
+            fork._settle()
+            base, current = log.base, fork._published
+            touched = sorted(log.defined)
+        definitions = {}
+        for ref in touched:
+            pair = (base.params.get(ref), current.params.get(ref))
+            if pair[0] != pair[1]:
+                definitions[str(ref)] = pair
+        values = _value_changes(base.snapshot, current.snapshot)
+        return Diff(definitions=definitions, values=values)
+
+    # --- tables --------------------------------------------------------------------------
+    def create_table(self, name: str, *, description: str = "") -> TableView:
+        """Create the table ``name`` (``table`` or ``ns.table``) and return its view."""
+        self._fork().create_table(name, description=description)
+        return TableView(self, name)
+
+    def delete_table(self, name: str) -> None:
+        """Delete a table with its parameters (REQ-TAB-002)."""
+        self._fork().delete_table(name)
+
+    def rename_table(self, name: str, new_name: str) -> None:
+        """Rename a table within its namespace, rewriting every reference (REQ-TAB-002)."""
+        self._fork().rename_table(name, new_name)
+
+    def tables(self) -> list[str]:
+        """Qualified names of all tables (REQ-TAB-004)."""
+        return self._fork().tables()
+
+    def table_description(self, name: str) -> str:
+        """Description of the table ``name`` (``table`` or ``ns.table``)."""
+        return self._fork().table_description(name)
+
+    def set_table_description(self, name: str, description: str) -> None:
+        """Replace the description of the table ``name``."""
+        self._fork().set_table_description(name, description)
+
+    # --- parameters ----------------------------------------------------------------------
+    def set(
+        self,
+        ref: str,
+        expression: str,
+        *,
+        type: ParamType | None = None,
+        unit: str | None = None,
+        description: str | None = None,
+        tags: Iterable[str] | None = None,
+        locked: bool | None = None,
+        tolerance: ToleranceSpec | None = None,
+        uncertainty: str | None = None,
+        min: str | None = None,
+        max: str | None = None,
+        meta: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Create or update a parameter; see :meth:`Store.set`."""
+        self._fork().set(
+            ref,
+            expression,
+            type=type,
+            unit=unit,
+            description=description,
+            tags=tags,
+            locked=locked,
+            tolerance=tolerance,
+            uncertainty=uncertainty,
+            min=min,
+            max=max,
+            meta=meta,
+        )
+
+    def delete(self, ref: str) -> None:
+        """Delete a parameter; its dependents end up in error (ADR-0005)."""
+        self._fork().delete(ref)
+
+    def lock(self, ref: str) -> None:
+        """Make a parameter a constant: ``set``, ``delete`` and ``rename`` are refused."""
+        self._fork().lock(ref)
+
+    def unlock(self, ref: str) -> None:
+        """Allow editing a locked parameter again."""
+        self._fork().unlock(ref)
+
+    def rename(self, ref: str, new_name: str) -> None:
+        """Rename a parameter, rewriting every reference (ADR-0005)."""
+        self._fork().rename(ref, new_name)
+
+    # --- reading -------------------------------------------------------------------------
+    def parameter(self, ref: str) -> Parameter:
+        """Definition of a parameter, with the session's changes."""
+        return self._fork().parameter(ref)
+
+    def find(self, text: str | None = None, *, tags: Iterable[str] = ()) -> list[str]:
+        """Parameters that match every criterion; see :meth:`Store.find`."""
+        return self._fork().find(text, tags=tags)
+
+    def snapshot(self) -> Snapshot:
+        """Resolved values with the session's changes (its revision is ``None`` once the
+        session has changed anything: those values belong to no revision)."""
+        return self._read().snapshot()
+
+    def value(self, ref: str) -> Any:
+        """Resolved value of ``ref``; raises the exception of its error if it is in error."""
+        return self._read().value(ref)
+
+    def unit(self, ref: str) -> str:
+        """Unit the value of ``ref`` is expressed in; see :meth:`Store.unit`."""
+        return self._read().unit(ref)
+
+    def quantity(self, ref: str) -> Any:
+        """The value as an ``astropy.units.Quantity``; see :meth:`Store.quantity`."""
+        return self._read().quantity(ref)
+
+
+_CLOSED = "the session is closed: it was committed or discarded"
+
+
+def _settled(log: _OverlayLog, conflict: Conflict) -> bool:
+    """Whether ``apply(..."ours")`` resolved this conflict against this head version."""
+    key = (conflict.entity, conflict.ref)
+    return key in log.resolved and log.resolved[key] == conflict.theirs
+
+
+def _changed(base: Layered[Ref, Parameter], head: Layered[Ref, Parameter]) -> builtins.set[Ref]:
+    """Parameters whose definition differs between two published states."""
+    before, after = base.flat(), head.flat()
+    return {
+        ref
+        for ref in before.keys() | after.keys()
+        if before.get(ref) is not after.get(ref) and before.get(ref) != after.get(ref)
+    }
+
+
+def _value_changes(before: Snapshot, after: Snapshot) -> dict[str, tuple[Any, Any]]:
+    """``ref -> (value before, value after)`` for every value a reader would see change
+    (value, unit, or entering or leaving an error); ``None`` where it does not exist.
+
+    Snapshots share the entries nothing re-evaluated, so the same object on both sides
+    is skipped without comparing it.
+    """
+    old_values, new_values = before._flatten(), after._flatten()
+    changed: list[Ref] = [
+        ref
+        for ref, old in old_values.items()
+        if old is not (new := new_values.get(ref)) and _shown(old) != _shown(new)
+    ]
+    changed += [ref for ref in new_values if ref not in old_values]
+    return {
+        str(ref): (
+            None if (old := old_values.get(ref)) is None else old.value,
+            None if (new := new_values.get(ref)) is None else new.value,
+        )
+        for ref in sorted(changed)  # only what changed: sorting refs is not cheap
+    }
+
+
+def _shown(entry: ResolvedValue | None) -> tuple[Any, ...] | None:
+    """What a reader sees of a resolved value, to tell whether it changed."""
+    if entry is None:
+        return None
+    return (entry.value, entry.unit, None if entry.error is None else entry.error.code)

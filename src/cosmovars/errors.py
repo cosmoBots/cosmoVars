@@ -141,6 +141,11 @@ class SemanticsUnavailableWarning(CosmovarsWarning):
     """The store's pinned semantics is not available; values use the current one (ADR-0016)."""
 
 
+class MissingSheetWarning(CosmovarsWarning):
+    """A spreadsheet lacks the sheet of a table it was exported with: the table is kept
+    as it is (deleting a sheet is too easy to do by accident, ADR-0009)."""
+
+
 class UnknownFieldWarning(CosmovarsWarning):
     """A stored file has a field cosmovars does not know (e.g. a typo in a hand edit).
 

@@ -117,3 +117,33 @@ def test_snapshots_after_small_changes_are_cheap(workload: Workload) -> None:
     """Memory kept per snapshot, amortised over several flattens (see ``kept_snapshots``)."""
     per_snapshot = kept_snapshot_bytes(built(workload), workload.leaf.ref)
     assert per_snapshot / len(workload.params) < SNAPSHOT_BYTES_PER_PARAM
+
+
+#: A session may cost its opening (a copy of the definitions and the graph) on top of the
+#: same writes in a transaction, but no more than this factor of them (ADR-0007).
+SESSION_OVER_TRANSACTION = 1.5
+
+
+@pytest.mark.timing
+@pytest.mark.milestone("M3", step=5)
+@pytest.mark.req("REQ-CON-004")
+def test_many_writes_in_a_session_cost_like_a_transaction(workload: Workload) -> None:
+    store = built(workload)
+    sources = [p for p in workload.sources if p.unit == "mm"][:100]
+    values = iter(range(10**6))
+
+    def in_transaction() -> None:
+        with store.transaction():
+            for p in sources:
+                store.set(p.ref, f"{next(values)}[mm]")
+        store.snapshot()
+
+    def in_session() -> None:
+        with store.session() as s:
+            for p in sources:
+                s.set(p.ref, f"{next(values)}[mm]")
+            s.snapshot()
+            s.commit()
+
+    transaction = best_of(3, in_transaction)
+    assert best_of(3, in_session) < SESSION_OVER_TRANSACTION * transaction + CHANGE_BASE_S
