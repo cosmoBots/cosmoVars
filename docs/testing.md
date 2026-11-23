@@ -1,6 +1,6 @@
 # Estrategia de tests
 
-> Estado: **vigente** desde M0. El hito actual es `current-milestone` en `pyproject.toml` (hoy `M2`): sus tests y los de hitos anteriores pasan; los de hitos posteriores están en `xfail` estricto.
+> Estado: **vigente** desde M0. El hito actual es `current-milestone` en `pyproject.toml` (hoy `M3`): sus tests y los de hitos anteriores pasan; los de hitos posteriores están en `xfail` estricto.
 
 ## Objetivos
 1. **Validar requisitos**: cada requisito verificable de [`requirements.md`](requirements.md) tiene al menos un test marcado con su ID.
@@ -16,7 +16,7 @@ def test_self_reference_is_reported_as_cycle(): ...
 - `req(*ids)`: trazabilidad. Un test puede cubrir varios requisitos.
 - `milestone("Mx")`: obligatorio (directo o vía `pytestmark`). `conftest.py` lee `current-milestone` de `[tool.cosmovars]` en `pyproject.toml`; los tests de hitos posteriores se marcan `xfail(strict=True, raises=NotImplementedError)`: deben fallar **porque la funcionalidad está planificada** (los stubs llaman a `planned("Mx", …)`), no por un error del propio test. Si uno pasa antes de tiempo, falla (avisa de que hay que actualizar el marcador).
   - Muchos tests de hitos futuros fallan con `NotImplementedError` en cuanto llaman a la API del hito, así que el resto de su cuerpo no se ejecuta hasta entonces. Por eso mypy revisa también `tests/` (`[tool.mypy] files`), para que errores de tipos o de API en esos cuerpos no esperen al hito.
-- `milestone("Mx", step=n)`: para hitos que se hacen por pasos (M2, roadmap). Los tests del hito siguiente al actual con `n` ≤ `current-step` (`[tool.cosmovars]`) se ejecutan normalmente; los demás siguen en `xfail`. En un test parametrizado, el paso se pone en el caso concreto: `pytest.param("jsonfile", marks=pytest.mark.milestone("M2", step=1))`. Al cerrar el hito se sube `current-milestone` y `current-step` vuelve a 0.
+- `milestone("Mx", step=n)`: para hitos que se hacen por pasos (M2 y M3, roadmap). Los tests del hito siguiente al actual con `n` ≤ `current-step` (`[tool.cosmovars]`) se ejecutan normalmente; los demás siguen en `xfail`. En un test parametrizado, el paso se pone en el caso concreto: `pytest.param("jsonfile", marks=pytest.mark.milestone("M2", step=1))`. Al cerrar el hito se sube `current-milestone` y `current-step` vuelve a 0.
 - `milestone("Mx", any_failure=True)`: para tests que no pueden fallar con `NotImplementedError` (p.ej. endpoints HTTP que aún no existen, M5).
 - Al cerrar un hito se sube `current-milestone`; sus tests dejan de ser `xfail` y deben pasar.
 - Constantes compartidas (`ROOT`, `PYPROJECT`, `MILESTONES`) en `tests/support.py`.

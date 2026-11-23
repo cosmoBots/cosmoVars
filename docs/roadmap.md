@@ -1,6 +1,6 @@
 # Roadmap y features planeadas
 
-> Estado: **vigente**: M0, M1 y M2 completados; M3 es el siguiente. Los hitos siguientes se ajustan al cerrar sus ADRs. Cada hito tiene criterio de salida: sus tests (`@pytest.mark.milestone("Mx")`) pasan y dejan de ser `xfail`.
+> Estado: **vigente**: M0, M1, M2 y M3 completados; M4 es el siguiente. Los hitos siguientes se ajustan al cerrar sus ADRs. Cada hito tiene criterio de salida: sus tests (`@pytest.mark.milestone("Mx")`) pasan y dejan de ser `xfail`.
 
 ## M0 — Fundamentos (completado 2026-11-03)
 - Análisis de spec, requisitos, glosario, arquitectura, ADRs (*Proposed*).
@@ -56,7 +56,7 @@ Se hace en tres pasos (acordado el 2026-11-21): primero lo mínimo para guardar 
 
 **Salida**: un store se guarda en ficheros JSON o en SQLite, se intercambia con hojas de cálculo y otros formatos, y se usa desde la línea de comandos; el servicio sirve sus valores a cosmoSys. La suite del núcleo pasa en pyodide.
 
-## M3 — Sesiones y concurrencia
+## M3 — Sesiones y concurrencia (completado 2026-11-22)
 - Overlay copy-on-write; sesiones opcionales con diff, discard, commit optimista determinista (`on_conflict=fail|ours|theirs`), rebase automático, informe de commit.
 - CLI sin comando de sesión (son efímeras): los conflictos se ven al importar hojas.
 - Import de hojas ODS/XLSX como sesión con conflictos a tres bandas (`cosmovars import proyA.cvstore x.ods --on-conflict ours`).
@@ -69,6 +69,10 @@ Se hace en pasos pequeños (acordado el 2026-11-22):
 4. **Concurrencia** (hecho el 2026-11-22): sesiones usables desde varios hilos con cierre atómico en el commit; tests de hilos con commits que se cruzan (REQ-CON-001/003/004).
 5. **Sesiones baratas** (hecho el 2026-11-22): `transaction()` y las escrituras directas siguen como están (ADR-0006); la sesión evalúa de forma perezosa y el commit sin rebase publica sus valores sin reevaluar.
 6. **Import de hojas a tres bandas** (hecho el 2026-11-22): REQ-IO-013 como sesión, filas borradas, `cosmovars import --on-conflict` con salida 3 (ADR-0009).
+
+Notebook de ejemplo de sesiones (`examples/06-sessions.ipynb`).
+
+**Salida**: varias personas o hilos editan un store en sesiones aisladas y publican sus cambios en una revisión, con rebase automático y conflictos explícitos; una hoja editada mientras el store cambiaba se importa a tres bandas.
 
 ## M4 — Versionado
 - Revisiones con changesets, historial, lectura en revisión, tags.
