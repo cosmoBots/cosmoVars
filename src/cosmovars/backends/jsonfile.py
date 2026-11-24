@@ -5,7 +5,7 @@ proyA.cvstore/
 ├── store.json            header (ADR-0016), head counter and default units
 ├── tables/<table>.json   and tables/<ns1>/<ns2>/<table>.json in a namespace
 ├── mounts/<name>.json    pinned reference + copied definitions + overrides (M4)
-├── variants/<name>.json  variant overlay (M4)
+├── variants/<name>.json  variant: track, head, overlay (+ base definitions if pinned)
 └── tags/<name>.json      revision + frozen values + semantics (M4)
 ```
 
@@ -39,6 +39,8 @@ from cosmovars.backends.base import (
     StoreState,
     TableKey,
     Tag,
+    VariantOverlay,
+    VariantRecord,
     apply_changes,
 )
 from cosmovars.errors import FormatVersionError, HeadMovedError, ModelError, UnknownFieldWarning
@@ -63,6 +65,7 @@ from cosmovars.semantics import FORMAT_VERSION, Semantics, StoreHeader
 HEADER_FILE = "store.json"
 TABLES_DIR = "tables"
 TAGS_DIR = "tags"
+VARIANTS_DIR = "variants"
 LOCK_FILE = ".lock"
 
 _HEADER_FIELDS = {"format_version", "semantics", "store_id", "written_by", "head", "default_units"}
@@ -92,6 +95,8 @@ _TAG_FIELDS = {
     "values",
     "definitions",
 }
+_VARIANT_FIELDS = {"track", "created", "author", "message", "head", "overlay", "base"}
+_OVERLAY_FIELDS = {"parameters", "tables"}
 _STATE_FIELDS = {"tables", "default_units", "semantics"}
 _VALUE_FIELDS = {
     "value",
@@ -147,9 +152,14 @@ class JsonFileBackend:
             if data.get("revision") == revision:
                 definitions = data.get("definitions")
                 return state_from_json(state.header, revision, definitions, self._rel(file))
+        for file in self._variant_files():
+            data = _object(_read_json(file, self.path), self._rel(file))
+            if data.get("track") == revision and "base" in data:
+                return state_from_json(state.header, revision, data["base"], self._rel(file))
         raise ModelError(
             f"revision {revision} is not available: a jsonfile store keeps only its "
-            f"head (r{state.head}) and the revisions of its tags; use git for older versions"
+            f"head (r{state.head}) and the revisions of its tags and pinned variants; use "
+            "git for older versions"
         )
 
     def changed_on_disk(self) -> bool:
@@ -300,6 +310,70 @@ class JsonFileBackend:
 
     def _tag_files(self) -> list[Path]:
         folder = self.path / TAGS_DIR
+        return sorted(folder.glob("*.json")) if folder.is_dir() else []
+
+    # --- variants ---------------------------------------------------------------------
+    def create_variant(self, variant: VariantRecord) -> None:
+        """Write ``variants/<name>.json``, created exclusively. A variant pinned to a
+        revision id keeps the definitions of that revision, which must be the head or have
+        a tag, so the store can read it later without git."""
+        data = variant_to_json(variant)
+        if isinstance(variant.track, int):
+            data["base"] = state_to_json(self.read(variant.track))
+        text = dumps(data)
+        folder = self.path / VARIANTS_DIR
+        folder.mkdir(exist_ok=True)
+        for file in self._variant_files():
+            if file.stem.casefold() == variant.name.casefold():
+                raise ModelError(f"variant {file.stem!r} exists")
+        target = folder / f"{variant.name}.json"
+        try:
+            with open(target, "x", encoding="utf-8", newline="\n") as out:
+                out.write(text)
+        except FileExistsError:
+            raise ModelError(f"variant {variant.name!r} exists") from None
+
+    def variants(self) -> Mapping[str, VariantRecord]:
+        """All variants by name, read from ``variants/``."""
+        found = {}
+        for file in self._variant_files():
+            if not TAG_NAME.fullmatch(file.stem):
+                raise ModelError(
+                    f"{self._rel(file)}: unexpected file; variants are variants/<name>.json"
+                )
+            data = _read_json(file, self.path)
+            found[file.stem] = variant_from_json(file.stem, data, self._rel(file))
+        return found
+
+    def append_variant_revision(
+        self, name: str, expected_head: int | None, revision: Revision
+    ) -> None:
+        """Under the store's lock file: compare the head of the variant, then rewrite its
+        file with the changes applied to the overlay (no history: git keeps it)."""
+        file = self.path / VARIANTS_DIR / f"{name}.json"
+        with _Lock(self.path / LOCK_FILE, expected_head):
+            if not file.is_file():
+                raise ModelError(f"no variant {name!r}")
+            data = _object(_read_json(file, self.path), self._rel(file))
+            variant = variant_from_json(name, data, self._rel(file))
+            if variant.head != expected_head:
+                raise HeadMovedError(expected_head, variant.head)
+            overlay = variant.overlay.with_changes(revision.changes)
+            updated = variant_to_json(
+                dataclasses.replace(variant, head=revision.id, overlay=overlay)
+            )
+            if "base" in data:
+                updated["base"] = data["base"]
+            _replace(file, dumps(updated))
+
+    def variant_revisions(
+        self, name: str, since: int | None = None, until: int | None = None
+    ) -> Sequence[Revision]:
+        """Not kept: the history of a jsonfile store lives in git (ModelError)."""
+        return self.revisions(since, until)
+
+    def _variant_files(self) -> list[Path]:
+        folder = self.path / VARIANTS_DIR
         return sorted(folder.glob("*.json")) if folder.is_dir() else []
 
 
@@ -516,6 +590,68 @@ def semantics_from_json(data: Any, where: str) -> Semantics:
         engine=_typed(sem, "engine", int, where),
         constants=_typed(sem, "constants", str, where),
         units=_typed(sem, "units", str, where),
+    )
+
+
+def variant_to_json(variant: VariantRecord) -> dict[str, Any]:
+    """A variant without its name (the file or row that holds it gives the name)."""
+    overlay = variant.overlay
+    data: dict[str, Any] = {
+        "track": variant.track,
+        "created": variant.created.isoformat(),
+        "head": variant.head,
+        "overlay": {
+            "parameters": {
+                str(ref): None if p is None else parameter_to_json(p)
+                for ref, p in sorted(overlay.params.items())
+            },
+            "tables": {
+                qualified_table(key): description
+                for key, description in sorted(overlay.tables.items())
+            },
+        },
+    }
+    if variant.author:
+        data["author"] = variant.author
+    if variant.message:
+        data["message"] = variant.message
+    return data
+
+
+def variant_from_json(name: str, data: Any, where: str) -> VariantRecord:
+    """The inverse of :func:`variant_to_json` (a pinned ``base`` is read by the backend)."""
+    obj = _object(data, where)
+    _warn_unknown(obj, _VARIANT_FIELDS, where)
+    track = obj.get("track")
+    if isinstance(track, bool) or not isinstance(track, int | str):
+        raise ModelError(f"{where}: track must be 'head', a revision id or a tag name")
+    try:
+        created = datetime.fromisoformat(_typed(obj, "created", str, where))
+    except ValueError:
+        raise ModelError(f"{where}: created must be an ISO 8601 date and time") from None
+    head = obj.get("head")
+    if head is not None and (not isinstance(head, int) or isinstance(head, bool) or head < 1):
+        raise ModelError(f"{where}: head must be a positive integer or null")
+    overlay = _object(obj.get("overlay", {}), f"{where}: overlay")
+    _warn_unknown(overlay, _OVERLAY_FIELDS, f"{where}: overlay")
+    params: dict[Ref, Parameter | None] = {}
+    for text, value in _object(overlay.get("parameters", {}), f"{where}: parameters").items():
+        ref = Ref.parse(text)
+        place = f"{where}: parameter {text!r}"
+        params[ref] = None if value is None else parameter_from_json(ref.name, value, place)
+    tables: dict[TableKey, str | None] = {}
+    for text, value in _object(overlay.get("tables", {}), f"{where}: tables").items():
+        if value is not None and not isinstance(value, str):
+            raise ModelError(f"{where}: table {text!r} must be a description or null")
+        tables[split_table(text)] = value
+    return VariantRecord(
+        name=name,
+        track=track,
+        created=created,
+        author=_typed(obj, "author", str, where, ""),
+        message=_typed(obj, "message", str, where, ""),
+        head=head,
+        overlay=VariantOverlay(params, tables),
     )
 
 

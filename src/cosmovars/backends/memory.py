@@ -6,7 +6,7 @@ import dataclasses
 from collections.abc import Mapping, Sequence
 
 from cosmovars._planned import planned
-from cosmovars.backends.base import Revision, StoreState, Tag, apply_changes
+from cosmovars.backends.base import Revision, StoreState, Tag, VariantRecord, apply_changes
 from cosmovars.errors import HeadMovedError, ModelError
 from cosmovars.semantics import StoreHeader
 
@@ -23,6 +23,8 @@ class MemoryBackend:
         self._header = StoreHeader()
         self._revisions: list[Revision] = []
         self._tags: dict[str, Tag] = {}  # by folded name
+        self._variants: dict[str, VariantRecord] = {}  # by folded name
+        self._variant_log: dict[str, list[Revision]] = {}  # by folded name
 
     def load(self) -> StoreState:
         """The state to start from: an in-memory store always starts empty."""
@@ -61,3 +63,36 @@ class MemoryBackend:
     def tags(self) -> Mapping[str, Tag]:
         """All tags by name."""
         return {tag.name: tag for tag in self._tags.values()}
+
+    def create_variant(self, variant: VariantRecord) -> None:
+        """Keep a new variant; one of the same name, ignoring case, raises ModelError."""
+        existing = self._variants.setdefault(variant.name.casefold(), variant)
+        if existing is not variant:
+            raise ModelError(f"variant {existing.name!r} exists")
+        self._variant_log[variant.name.casefold()] = []
+
+    def variants(self) -> Mapping[str, VariantRecord]:
+        """All variants by name."""
+        return {v.name: v for v in self._variants.values()}
+
+    def append_variant_revision(
+        self, name: str, expected_head: int | None, revision: Revision
+    ) -> None:
+        """Append to the variant's log if its head is the expected one."""
+        key = name.casefold()
+        variant = self._variants.get(key)
+        if variant is None or variant.name != name:
+            raise ModelError(f"no variant {name!r}")
+        if variant.head != expected_head:
+            raise HeadMovedError(expected_head, variant.head)
+        overlay = variant.overlay.with_changes(revision.changes)
+        self._variant_log[key].append(revision)
+        self._variants[key] = dataclasses.replace(variant, head=revision.id, overlay=overlay)
+
+    def variant_revisions(
+        self, name: str, since: int | None = None, until: int | None = None
+    ) -> Sequence[Revision]:
+        """History of the variant ``name`` in ``(since, until]``, oldest first."""
+        if name not in self.variants():
+            raise ModelError(f"no variant {name!r}")
+        return tuple(self._variant_log[name.casefold()][since or 0 : until])

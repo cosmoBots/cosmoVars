@@ -28,6 +28,8 @@ from cosmovars.backends.base import (
     StoreState,
     TableKey,
     Tag,
+    VariantOverlay,
+    VariantRecord,
     apply_changes,
 )
 from cosmovars.backends.jsonfile import JsonFileBackend
@@ -64,6 +66,7 @@ from cosmovars.model import (
     tolerance_pair,
     validate_table_name,
     validate_tag_name,
+    validate_variant_name,
 )
 from cosmovars.mounts import Mount
 from cosmovars.overlay import (
@@ -233,6 +236,9 @@ class Store(ParameterSpace):
         self._graph = DependencyGraph()
         self._work: _Work | None = None
         self._overlay: _OverlayLog | None = None  # set only in a session's private store
+        # Set only in a variant's private store: the base state it was built on.
+        self._variant_of: _Published | None = None
+        self._variants: dict[str, _StoreVariant] = {}
         self._semantics: Semantics | None = None
         state = self.backend.load()
         # The header in work (adopt_semantics changes it) and the semantics published.
@@ -551,11 +557,18 @@ class Store(ParameterSpace):
                 operations=tuple(work.operations),
             )
             self.backend.append_revision(self._head, revision)
+            # A variant's values are those of its base revision with its overlay (ADR-0007).
+            label = revision_id if self._variant_of is None else self._variant_of.head
             if snapshot is previous or evaluated is not None:  # never relabel a shared one
-                snapshot = snapshot.with_revision(revision_id)
-            snapshot.revision = revision_id
+                snapshot = snapshot.with_revision(label)
+            snapshot.revision = label
             self._head = revision_id
             self._pinned = semantics
+        self._install(work, snapshot)
+        return new_errors
+
+    def _install(self, work: _Work, snapshot: Snapshot) -> None:
+        """Publish the state ``work`` left, with the values of ``snapshot``."""
         self._snapshot = snapshot
         before = self._published
         params = before.params
@@ -571,7 +584,6 @@ class Store(ParameterSpace):
             self._default_units,
             self._head,
         )
-        return new_errors
 
     def _settle(self) -> None:
         """In a session's private store: evaluate the writes not evaluated yet, all at
@@ -1155,27 +1167,118 @@ class Store(ParameterSpace):
     @_locked
     def _fork(self) -> Store:
         """A private copy of this store for a session: its writes publish no revision."""
-        if self._work is not None:
-            raise ModelError("cannot open a session inside a transaction")
-        # No write is in progress, so the working state is the published one.
-        fork = Store.__new__(Store)
-        fork.backend = MemoryBackend()  # never written: see `_publish`
+        fork = self._copy(MemoryBackend(), "cannot open a session inside a transaction")
         fork.strict = False  # the policy applies when the session commits
-        fork._units = self._unit_system()
-        fork._lock = threading.RLock()
-        fork._tables = dict(self._tables)
-        fork._params = dict(self._params)
-        fork._graph = self._graph.copy()
-        fork._work = None
         fork._overlay = _OverlayLog(self._published)
-        fork._semantics = self._semantics
-        fork._header = self._header
-        fork._pinned = self._pinned
-        fork._head = self._head
-        fork._snapshot = self._snapshot
-        fork._default_units = self._default_units
-        fork._published = self._published
         return fork
+
+    def _copy(self, backend: Backend, refusal: str) -> Store:
+        """A private copy of the published state of this store, writing to ``backend``.
+        Raises ``ModelError(refusal)`` inside a transaction. Under the lock."""
+        if self._work is not None:
+            raise ModelError(refusal)
+        # No write is in progress, so the working state is the published one.
+        copy = Store.__new__(Store)
+        copy.backend = backend
+        copy.strict = self.strict
+        copy._units = self._unit_system()
+        copy._lock = threading.RLock()
+        copy._tables = dict(self._tables)
+        copy._params = dict(self._params)
+        copy._graph = self._graph.copy()
+        copy._work = None
+        copy._overlay = None
+        copy._variant_of = None
+        copy._variants = {}
+        copy._semantics = self._semantics
+        copy._header = self._header
+        copy._pinned = self._pinned
+        copy._head = self._head
+        copy._snapshot = self._snapshot
+        copy._default_units = self._default_units
+        copy._published = self._published
+        return copy
+
+    @_locked
+    def _overlaid(
+        self, overlay: VariantOverlay, line: _VariantLine, head: int | None, main: Store
+    ) -> Store:
+        """The private store of a variant: the published state of this store (its base)
+        with ``overlay`` over it, evaluated incrementally (ADR-0007). Its writes are
+        revisions of the variant, sent to ``line``; ``head`` is the variant's last one and
+        ``main`` the store the variant belongs to, whose policy and semantics apply.
+
+        An override whose table the base deleted keeps that table in the variant
+        (REQ-OVL-011).
+        """
+        space = self._copy(line, "cannot read a variant inside a transaction")
+        space.strict = main.strict
+        space._semantics = main._semantics
+        space._header = main._header
+        space._pinned = main._pinned
+        space._head = head
+        space._variant_of = self._published
+        work = _Work()
+        for key, description in overlay.tables.items():
+            if description is not None and space._tables.get(key) != description:
+                space._set_table(work, key, description)
+        for ref, param in overlay.params.items():
+            if param is not None and ref.table_key not in space._tables:
+                space._set_table(work, ref.table_key, "")
+            if space._params.get(ref) != param:
+                space._put(work, ref, param)
+        for key, description in overlay.tables.items():
+            if description is None and key in space._tables:
+                for ref in [r for r in space._params if r.table_key == key]:
+                    space._put(work, ref, None)
+                space._set_table(work, key, None)
+        snapshot = space._snapshot
+        if work.changed:
+            snapshot = evaluate_incremental(
+                snapshot, space._params, space._graph, work.changed, space._unit_system()
+            )
+            snapshot.revision = self._published.head
+        space._install(work, snapshot)
+        return space
+
+    def _advance(self, base: _Published, overlay: VariantOverlay, main: Store) -> None:
+        """Move the private store of a variant onto a newer ``base`` (ADR-0006): what the
+        base changed since, except what the overlay overrides, evaluated incrementally
+        from the variant's own values, like a write. A table the base deleted stays while
+        an override lives in it (REQ-OVL-011)."""
+        with self._lock:
+            old = self._variant_of
+            assert old is not None
+            kept = {ref.table_key for ref, param in overlay.params.items() if param is not None}
+            work = _Work()
+            tables = [
+                key
+                for key in {*old.tables, *base.tables}
+                if key not in overlay.tables and old.tables.get(key) != base.tables.get(key)
+            ]
+            for key in tables:
+                if base.tables.get(key) is not None:
+                    self._set_table(work, key, base.tables[key])
+            for ref in _changed(old.params, base.params):
+                if ref not in overlay.params:
+                    self._put(work, ref, base.params.get(ref))
+            for key in tables:
+                if base.tables.get(key) is None and key not in kept:
+                    self._set_table(work, key, None)
+            self._default_units = base.default_units
+            self._semantics = main._semantics
+            self._header = main._header
+            self._pinned = main._pinned
+            self._variant_of = base
+            snapshot = self._snapshot
+            if work.changed:
+                snapshot = evaluate_incremental(
+                    snapshot, self._params, self._graph, work.changed, self._unit_system()
+                )
+                snapshot.revision = base.head
+            else:
+                snapshot = snapshot.with_revision(base.head)
+            self._install(work, snapshot)
 
     def _commit_overlay(
         self,
@@ -1242,7 +1345,7 @@ class Store(ParameterSpace):
     def _overlay_of(self, overlay: Overlay) -> tuple[Store, _OverlayLog]:
         if not isinstance(overlay, _StoreSession) or overlay._store is not self:
             raise ModelError("the session belongs to another store")
-        fork = overlay._fork()
+        fork = overlay._writer()
         assert fork._overlay is not None
         return fork, fork._overlay
 
@@ -1402,13 +1505,55 @@ class Store(ParameterSpace):
         else:
             self._tables[key] = description
 
-    def variant(self, name: str, *, track: Track = "head") -> Variant:
-        """Get or create a named variant."""
-        planned("M4", "Store.variant")
+    def create_variant(
+        self,
+        name: str,
+        *,
+        track: Track = "head",
+        message: str = "",
+        author: str | None = None,
+    ) -> Variant:
+        """Create the persistent variant ``name`` and return it (REQ-OVL-005, ADR-0007).
+
+        ``track="head"`` follows the main line; a revision id or a tag name pins it there
+        (REQ-OVL-010). Names follow the rules of tag names, in their own namespace. Raises
+        :class:`~cosmovars.errors.ModelError` for an invalid or taken name (ignoring
+        case), an unknown revision or tag, or, in a jsonfile store, a revision that is
+        neither the head nor tagged.
+        """
+        validate_variant_name(name)
+        if isinstance(track, int):
+            if self.head is None or not 1 <= track <= self.head:
+                raise ModelError(f"no revision r{track}")
+        elif track != "head" and track not in self.backend.tags():
+            raise ModelError(f"no tag {track!r}")
+        record = VariantRecord(
+            name=name,
+            track=track,
+            created=datetime.now(UTC),
+            author=author or "",
+            message=message,
+            head=None,
+            overlay=VariantOverlay(),
+        )
+        self.backend.create_variant(record)
+        return self.variant(name)
+
+    def variant(self, name: str) -> Variant:
+        """The variant ``name``; :class:`~cosmovars.errors.ModelError` if there is none.
+        The same object for the same name, shared by every thread."""
+        with self._lock:
+            found = self._variants.get(name)
+            if found is None:
+                record = self.backend.variants().get(name)
+                if record is None:
+                    raise ModelError(f"no variant {name!r}")
+                found = self._variants[name] = _StoreVariant(self, record)
+            return found
 
     def variants(self) -> list[str]:
-        """Names of all variants."""
-        planned("M4", "Store.variants")
+        """Names of all variants, sorted."""
+        return sorted(self.backend.variants())
 
     # --- history (ADR-0008) --------------------------------------------------------------
     def log(self, *, limit: int | None = None) -> list[Revision]:
@@ -1849,7 +1994,119 @@ def _published_of(state: StoreState) -> _Published:
     return _Published(Layered(params), tables, empty, state.default_units, state.head)
 
 
-class _StoreSession(Session):
+class _Delegating(ParameterSpace):
+    """Reads and writes of a session or a variant, done by its private store: the one
+    :meth:`_writer` gives for writes and table reads, the one :meth:`_reader` gives,
+    with its values evaluated, for values."""
+
+    def _writer(self) -> Store:
+        raise NotImplementedError
+
+    def _reader(self) -> Store:
+        return self._writer()
+
+    # --- tables --------------------------------------------------------------------------
+    def create_table(self, name: str, *, description: str = "") -> TableView:
+        """Create the table ``name`` (``table`` or ``ns.table``) and return its view."""
+        self._writer().create_table(name, description=description)
+        return TableView(self, name)
+
+    def delete_table(self, name: str) -> None:
+        """Delete a table with its parameters (REQ-TAB-002)."""
+        self._writer().delete_table(name)
+
+    def rename_table(self, name: str, new_name: str) -> None:
+        """Rename a table within its namespace, rewriting every reference (REQ-TAB-002)."""
+        self._writer().rename_table(name, new_name)
+
+    def tables(self) -> list[str]:
+        """Qualified names of all tables (REQ-TAB-004)."""
+        return self._writer().tables()
+
+    def table_description(self, name: str) -> str:
+        """Description of the table ``name`` (``table`` or ``ns.table``)."""
+        return self._writer().table_description(name)
+
+    def set_table_description(self, name: str, description: str) -> None:
+        """Replace the description of the table ``name``."""
+        self._writer().set_table_description(name, description)
+
+    # --- parameters ----------------------------------------------------------------------
+    def set(
+        self,
+        ref: str,
+        expression: str,
+        *,
+        type: ParamType | None = None,
+        unit: str | None = None,
+        description: str | None = None,
+        tags: Iterable[str] | None = None,
+        locked: bool | None = None,
+        tolerance: ToleranceSpec | None = None,
+        uncertainty: str | None = None,
+        min: str | None = None,
+        max: str | None = None,
+        meta: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Create or update a parameter; see :meth:`Store.set`."""
+        self._writer().set(
+            ref,
+            expression,
+            type=type,
+            unit=unit,
+            description=description,
+            tags=tags,
+            locked=locked,
+            tolerance=tolerance,
+            uncertainty=uncertainty,
+            min=min,
+            max=max,
+            meta=meta,
+        )
+
+    def delete(self, ref: str) -> None:
+        """Delete a parameter; its dependents end up in error (ADR-0005)."""
+        self._writer().delete(ref)
+
+    def lock(self, ref: str) -> None:
+        """Make a parameter a constant: ``set``, ``delete`` and ``rename`` are refused."""
+        self._writer().lock(ref)
+
+    def unlock(self, ref: str) -> None:
+        """Allow editing a locked parameter again."""
+        self._writer().unlock(ref)
+
+    def rename(self, ref: str, new_name: str) -> None:
+        """Rename a parameter, rewriting every reference (ADR-0005)."""
+        self._writer().rename(ref, new_name)
+
+    # --- reading -------------------------------------------------------------------------
+    def parameter(self, ref: str) -> Parameter:
+        """Definition of a parameter, with its changes."""
+        return self._writer().parameter(ref)
+
+    def find(self, text: str | None = None, *, tags: Iterable[str] = ()) -> list[str]:
+        """Parameters that match every criterion; see :meth:`Store.find`."""
+        return self._writer().find(text, tags=tags)
+
+    def value(self, ref: str) -> Any:
+        """Resolved value of ``ref``; raises the exception of its error if it is in error."""
+        return self._reader().value(ref)
+
+    def unit(self, ref: str) -> str:
+        """Unit the value of ``ref`` is expressed in; see :meth:`Store.unit`."""
+        return self._reader().unit(ref)
+
+    def quantity(self, ref: str) -> Any:
+        """The value as an ``astropy.units.Quantity``; see :meth:`Store.quantity`."""
+        return self._reader().quantity(ref)
+
+    def snapshot(self) -> Snapshot:
+        """Resolved values, with its changes."""
+        return self._reader().snapshot()
+
+
+class _StoreSession(_Delegating, Session):
     """A session over a :class:`Store`: a private fork of it, applied on commit.
 
     Reads and writes go to the fork, which shares with the store everything the session
@@ -1865,13 +2122,13 @@ class _StoreSession(Session):
         state = "closed" if self._space is None else f"over r{self._store.head}"
         return f"<Session {state}>"
 
-    def _read(self) -> Store:
+    def _reader(self) -> Store:
         """The private store, with its values evaluated, to read them."""
-        fork = self._fork()
+        fork = self._writer()
         fork._settle()
         return fork
 
-    def _fork(self) -> Store:
+    def _writer(self) -> Store:
         fork = self._space
         if fork is None or (fork._overlay is not None and fork._overlay.closed):
             raise ModelError(_CLOSED)
@@ -1907,7 +2164,7 @@ class _StoreSession(Session):
     def conflicts(self) -> list[Conflict]:
         """Conflicts a commit would hit against the current head now, leaving out those
         resolved with :meth:`apply` (ADR-0007)."""
-        fork = self._fork()
+        fork = self._writer()
         log = fork._overlay
         assert log is not None
         with fork._lock:
@@ -1924,7 +2181,7 @@ class _StoreSession(Session):
     def diff(self) -> Diff:
         """Definitions the session changed and values that differ from its base
         (REQ-OVL-006); a parameter that does not exist on one side is ``None`` there."""
-        fork = self._fork()
+        fork = self._writer()
         log = fork._overlay
         assert log is not None
         with fork._lock:  # `defined` and the published state, of the same write
@@ -1940,106 +2197,114 @@ class _StoreSession(Session):
         values = _value_changes(base.snapshot, current.snapshot)
         return Diff(definitions=definitions, values=values, tables=tables)
 
-    # --- tables --------------------------------------------------------------------------
-    def create_table(self, name: str, *, description: str = "") -> TableView:
-        """Create the table ``name`` (``table`` or ``ns.table``) and return its view."""
-        self._fork().create_table(name, description=description)
-        return TableView(self, name)
-
-    def delete_table(self, name: str) -> None:
-        """Delete a table with its parameters (REQ-TAB-002)."""
-        self._fork().delete_table(name)
-
-    def rename_table(self, name: str, new_name: str) -> None:
-        """Rename a table within its namespace, rewriting every reference (REQ-TAB-002)."""
-        self._fork().rename_table(name, new_name)
-
-    def tables(self) -> list[str]:
-        """Qualified names of all tables (REQ-TAB-004)."""
-        return self._fork().tables()
-
-    def table_description(self, name: str) -> str:
-        """Description of the table ``name`` (``table`` or ``ns.table``)."""
-        return self._fork().table_description(name)
-
-    def set_table_description(self, name: str, description: str) -> None:
-        """Replace the description of the table ``name``."""
-        self._fork().set_table_description(name, description)
-
-    # --- parameters ----------------------------------------------------------------------
-    def set(
-        self,
-        ref: str,
-        expression: str,
-        *,
-        type: ParamType | None = None,
-        unit: str | None = None,
-        description: str | None = None,
-        tags: Iterable[str] | None = None,
-        locked: bool | None = None,
-        tolerance: ToleranceSpec | None = None,
-        uncertainty: str | None = None,
-        min: str | None = None,
-        max: str | None = None,
-        meta: Mapping[str, Any] | None = None,
-    ) -> None:
-        """Create or update a parameter; see :meth:`Store.set`."""
-        self._fork().set(
-            ref,
-            expression,
-            type=type,
-            unit=unit,
-            description=description,
-            tags=tags,
-            locked=locked,
-            tolerance=tolerance,
-            uncertainty=uncertainty,
-            min=min,
-            max=max,
-            meta=meta,
-        )
-
-    def delete(self, ref: str) -> None:
-        """Delete a parameter; its dependents end up in error (ADR-0005)."""
-        self._fork().delete(ref)
-
-    def lock(self, ref: str) -> None:
-        """Make a parameter a constant: ``set``, ``delete`` and ``rename`` are refused."""
-        self._fork().lock(ref)
-
-    def unlock(self, ref: str) -> None:
-        """Allow editing a locked parameter again."""
-        self._fork().unlock(ref)
-
-    def rename(self, ref: str, new_name: str) -> None:
-        """Rename a parameter, rewriting every reference (ADR-0005)."""
-        self._fork().rename(ref, new_name)
-
-    # --- reading -------------------------------------------------------------------------
-    def parameter(self, ref: str) -> Parameter:
-        """Definition of a parameter, with the session's changes."""
-        return self._fork().parameter(ref)
-
-    def find(self, text: str | None = None, *, tags: Iterable[str] = ()) -> list[str]:
-        """Parameters that match every criterion; see :meth:`Store.find`."""
-        return self._fork().find(text, tags=tags)
-
     def snapshot(self) -> Snapshot:
         """Resolved values with the session's changes (its revision is ``None`` once the
         session has changed anything: those values belong to no revision)."""
-        return self._read().snapshot()
+        return self._reader().snapshot()
 
-    def value(self, ref: str) -> Any:
-        """Resolved value of ``ref``; raises the exception of its error if it is in error."""
-        return self._read().value(ref)
 
-    def unit(self, ref: str) -> str:
-        """Unit the value of ``ref`` is expressed in; see :meth:`Store.unit`."""
-        return self._read().unit(ref)
+class _StoreVariant(_Delegating, Variant):
+    """A persistent variant of a :class:`Store` (ADR-0007).
 
-    def quantity(self, ref: str) -> Any:
-        """The value as an ``astropy.units.Quantity``; see :meth:`Store.quantity`."""
-        return self._read().quantity(ref)
+    Its state lives in a private store: the base (the published head, or the pinned
+    revision evaluated once) with its overlay over it. Following the head, that private
+    store moves onto the new head on the first read after the head moves (lazily,
+    ADR-0006), evaluating only what the head changed. Its writes are revisions of the
+    variant, with its own ids.
+    """
+
+    def __init__(self, store: Store, record: VariantRecord) -> None:
+        self._store = store
+        self._record = record
+        self._lock = threading.RLock()
+        self._space: Store | None = None
+        self._base: Store | None = None  # a pinned base, evaluated once
+        self.name = record.name
+        self.track = record.track
+        self.created = record.created
+        self.author = record.author
+        self.message = record.message
+
+    def __repr__(self) -> str:
+        return f"<Variant {self.name!r} on {self.track!r}>"
+
+    @property
+    def head(self) -> int | None:
+        """Its last revision (its own ids: 1, 2, 3…); ``None`` while it has none."""
+        return self._record.head
+
+    @property
+    def base_revision(self) -> int | None:
+        """The revision of the main line it reads now: the head, or the pinned one."""
+        base = self._writer()._variant_of
+        assert base is not None
+        return base.head
+
+    def _writer(self) -> Store:
+        """Its private store, up to date: rebuilt if the head it follows moved, or if
+        another thread wrote through an older one."""
+        with self._lock:
+            space = self._space
+            if space is None or space._head != self._record.head:
+                space = self._space = self._base_store()._overlaid(
+                    self._record.overlay, _VariantLine(self), self._record.head, self._store
+                )
+            elif self.track == "head":
+                base = self._store._published
+                if space._variant_of is not base:
+                    space._advance(base, self._record.overlay, self._store)
+            return space
+
+    def _base_store(self) -> Store:
+        if self.track == "head":
+            return self._store
+        if self._base is None:
+            revision = self.track
+            if isinstance(revision, str):
+                tag = self._store.backend.tags().get(revision)
+                if tag is None:
+                    raise ModelError(f"no tag {revision!r}")
+                revision = tag.revision
+            self._base = self._store.at(revision)._store
+        return self._base
+
+    def diff(self) -> Diff:
+        """Definitions, tables and values that differ from its base (REQ-OVL-006); a
+        parameter that does not exist on one side is ``None`` there."""
+        space = self._writer()
+        with space._lock:  # the published state and the overlay, of the same write
+            base, current = space._variant_of, space._published
+            touched = sorted(self._record.overlay.params)
+        assert base is not None
+        definitions = {}
+        for ref in touched:
+            pair = (base.params.get(ref), current.params.get(ref))
+            if pair[0] != pair[1]:
+                definitions[str(ref)] = pair
+        values = _value_changes(base.snapshot, current.snapshot)
+        return Diff(definitions=definitions, values=values, tables=_table_changes(base, current))
+
+    def snapshot(self) -> Snapshot:
+        """Resolved values of the variant; their revision is the one of the base."""
+        return self._reader().snapshot()
+
+
+class _VariantLine(MemoryBackend):
+    """Where the private store of a variant writes: the revisions of the variant, in the
+    store's backend. Nothing else of the backend is used."""
+
+    def __init__(self, variant: _StoreVariant) -> None:
+        super().__init__()
+        self._variant = variant
+
+    def append_revision(self, expected_head: int | None, revision: Revision) -> None:
+        """Persist a revision of the variant (compare-and-swap on its head)."""
+        variant = self._variant
+        variant._store.backend.append_variant_revision(variant.name, expected_head, revision)
+        record = variant._record
+        variant._record = dataclasses.replace(
+            record, head=revision.id, overlay=record.overlay.with_changes(revision.changes)
+        )
 
 
 _CLOSED = "the session is closed: it was committed or discarded"

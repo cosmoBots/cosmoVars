@@ -90,7 +90,7 @@ class Snapshot(Mapping[str, ResolvedValue]):
         layer.touched = touched
         return layer
 
-    def with_revision(self, revision: int) -> Snapshot:
+    def with_revision(self, revision: int | None) -> Snapshot:
         """The same values under another revision id (nothing was re-evaluated)."""
         same = Snapshot._layer(self, {}, frozenset(), frozenset())
         same.revision = revision

@@ -10,6 +10,8 @@ from cosmovars.backends.base import (
     StoreState,
     TableKey,
     Tag,
+    VariantOverlay,
+    VariantRecord,
 )
 
 __all__ = [
@@ -22,4 +24,6 @@ __all__ = [
     "StoreState",
     "TableKey",
     "Tag",
+    "VariantOverlay",
+    "VariantRecord",
 ]

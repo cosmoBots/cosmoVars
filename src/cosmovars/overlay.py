@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from types import TracebackType
 from typing import Any, Literal, Protocol
 
@@ -351,11 +352,29 @@ class Variant(Overlay):
     """Persistent, named overlay spanning any number of tables (ADR-0007).
 
     Follows the main line head by default (lazy re-evaluation, ADR-0006) or is pinned to
-    a revision/tag. Edited through :meth:`session`.
+    a revision/tag. Reads and writes work as on the store; each write that changes
+    something is a revision of the variant, not of the main line. Its snapshot is
+    labelled with the revision of the base it was evaluated on.
     """
 
+    #: Its name, unique in the store ignoring case.
     name: str
+    #: ``"head"``, or the revision id or tag name it is pinned to.
     track: Track
+    #: When it was created, by whom, and why.
+    created: datetime
+    author: str
+    message: str
+
+    @property
+    def head(self) -> int | None:
+        """Its last revision (its own ids: 1, 2, 3…); ``None`` while it has none."""
+        planned("M4", "Variant.head")
+
+    @property
+    def base_revision(self) -> int | None:
+        """The revision of the main line it reads now: the head, or the pinned one."""
+        planned("M4", "Variant.base_revision")
 
     def session(self) -> Session:
         """Open a session whose commit updates this variant."""

@@ -394,14 +394,27 @@ def validate_parameter(param: Parameter) -> None:
 
 def validate_tag_name(name: str) -> None:
     """Check a tag name: letters, digits, ``.``, ``_`` and ``-``, starting with a letter or
-    a digit, at most 100 characters, and not shaped like a revision id (``r42``)."""
+    a digit, at most 100 characters, not shaped like a revision id (``r42``) and not
+    ``head``, which ``track="head"`` means (ADR-0008)."""
+    _check_label(name, "tag")
+    if name.casefold() == "head":
+        raise ModelError("invalid tag name 'head': track='head' means the head")
+
+
+def validate_variant_name(name: str) -> None:
+    """Check a variant name: the rules of tag names, ``head`` allowed (ADR-0007)."""
+    _check_label(name, "variant")
+
+
+def _check_label(name: str, kind: str) -> None:
+    """Names that serve as file, URL and CLI word: tags and variants."""
     if not TAG_NAME.fullmatch(name):
         raise ModelError(
-            f"invalid tag name {name!r}: use letters, digits, '.', '_' and '-', "
+            f"invalid {kind} name {name!r}: use letters, digits, '.', '_' and '-', "
             "starting with a letter or a digit (at most 100 characters)"
         )
     if _REVISION_ID.fullmatch(name):
-        raise ModelError(f"invalid tag name {name!r}: it looks like a revision id")
+        raise ModelError(f"invalid {kind} name {name!r}: it looks like a revision id")
 
 
 def validate_table_name(key: TableKey) -> None:

@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from cosmovars.errors import ModelError
-from cosmovars.model import Ref, ResolvedValue, Table
+from cosmovars.model import Parameter, Ref, ResolvedValue, Table
 from cosmovars.model import TableKey as TableKey  # re-exported for the backends
 from cosmovars.semantics import Semantics, StoreHeader
 
@@ -101,6 +101,45 @@ class Tag:
     created: datetime
     author: str = ""
     message: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class VariantOverlay:
+    """What a variant changed over its base: every entity it touched, with its version in
+    the variant (``None``: deleted there). An override stays one even when it ends up equal
+    to the base, so a base that moves never takes it back (ADR-0007)."""
+
+    params: Mapping[Ref, Parameter | None] = field(default_factory=dict)
+    tables: Mapping[TableKey, str | None] = field(default_factory=dict)
+
+    def with_changes(self, changes: Sequence[Change]) -> VariantOverlay:
+        """This overlay with a revision of the variant applied."""
+        params, tables = dict(self.params), dict(self.tables)
+        for change in changes:
+            if change.entity is Entity.PARAMETER:
+                assert isinstance(change.key, Ref)
+                params[change.key] = change.after
+            elif change.entity is Entity.TABLE:
+                assert isinstance(change.key, tuple)
+                tables[change.key] = change.after
+            else:
+                raise ModelError(f"a variant cannot change the {change.entity} {change.key!r}")
+        return VariantOverlay(params, tables)
+
+
+@dataclass(frozen=True, slots=True)
+class VariantRecord:
+    """A persistent variant as a backend keeps it (ADR-0007)."""
+
+    name: str
+    #: ``"head"``, a revision id or a tag name of the main line.
+    track: str | int
+    created: datetime
+    author: str
+    message: str
+    #: Its last revision (its own ids: 1, 2, 3…); ``None`` while it has none.
+    head: int | None
+    overlay: VariantOverlay
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,4 +240,28 @@ class Backend(Protocol):
 
     def tags(self) -> Mapping[str, Tag]:
         """All tags by name."""
+        ...
+
+    def create_variant(self, variant: VariantRecord) -> None:
+        """Persist a new variant. Raises :class:`~cosmovars.errors.ModelError` if one of
+        that name exists, ignoring case, or if its pinned revision cannot be kept."""
+        ...
+
+    def variants(self) -> Mapping[str, VariantRecord]:
+        """All variants by name."""
+        ...
+
+    def append_variant_revision(
+        self, name: str, expected_head: int | None, revision: Revision
+    ) -> None:
+        """Compare-and-swap on the head of the variant ``name``: persist ``revision`` and
+        apply its changes to the overlay, or raise
+        :class:`~cosmovars.errors.HeadMovedError`."""
+        ...
+
+    def variant_revisions(
+        self, name: str, since: int | None = None, until: int | None = None
+    ) -> Sequence[Revision]:
+        """History of a variant in ``(since, until]``, oldest first; a backend without
+        history raises :class:`~cosmovars.errors.ModelError`."""
         ...

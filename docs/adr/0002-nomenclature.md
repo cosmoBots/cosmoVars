@@ -98,7 +98,7 @@ Tolerancia e incertidumbre no son tipos sino campos del parámetro (ADR-0017).
 cosmotab, cosmoeq, cosmosheet, cosmopar, cosmoquant, cosmodim, cosmoform (libres en PyPI a 2026-11-02), cosmocalc (ocupado); cosmoval(s) descartado por proximidad a los "valis" de Valispace; `cosmoSys_*` reservado para el plugin Redmine (p.ej. `cosmoSys_Params`/`cosmoSys_Vars`).
 
 ## Consecuencias
-- API: `store.table("chasis").value("largo")` (vista con nombres relativos), `store.snapshot()["chasis.largo"]` (→ `ResolvedValue`), `store.value("chasis.largo")` (→ valor), `store.session()`, `store.variant("ligero")`.
+- API: `store.table("chasis").value("largo")` (vista con nombres relativos), `store.snapshot()["chasis.largo"]` (→ `ResolvedValue`), `store.value("chasis.largo")` (→ valor), `store.session()`, `store.variant("ligero")` (creada antes con `store.create_variant("ligero")`).
 - Formatos de fichero usan las mismas claves que el modelo (`parameters`, `expression`, `unit`, `locked`…).
 - El servicio expone `/sessions` y `/variants` como recursos distintos.
 
@@ -121,3 +121,4 @@ cosmotab, cosmoeq, cosmosheet, cosmopar, cosmoquant, cosmodim, cosmoform (libres
   - Sin más filtros (tabla, estado, `locked`) hasta que la UI de M6 diga cuáles hacen falta. Se descartaron la frase como una sola subcadena, distinguir acentos, glob/regex (otra sintaxis) y tags con O.
   - Lo implementa `Store`; en sesiones y variantes sigue el stub de `ParameterSpace` (M3).
   - CLI `cosmovars find <store> [texto] [--tag T]...`: imprime como `eval` (`ref = valor unidad`) y sale igual (1 si algún valor mostrado está en error); sin resultados, nada y 0.
+- 2026-11-24 (paso 4 de M4): las variantes se crean con `store.create_variant(name, track=…)` y se obtienen con `store.variant(name)`, que ya no las crea (ADR-0007). Ningún tag se llama `head`: `track="head"` lo nombra.

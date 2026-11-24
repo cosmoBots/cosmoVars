@@ -12,6 +12,8 @@ Tables:
   ``definition`` is the canonical JSON of a jsonfile parameter.
 - ``revisions`` and ``changes``: every revision and its changes (``before``/``after`` as
   JSON).
+- ``variants(name, variant)``: each variant as JSON (track, head, overlay), with its
+  history in ``variant_revisions`` and ``variant_changes``, shaped like the main line's.
 - ``checkpoints(revision, state)``: full definitions, as JSON (``{"tables": {qualified
   name: jsonfile table}, "default_units"}``), written when the changes since the last one
   reach ``CHECKPOINT_MIN_CHANGES`` or the number of parameters, whichever is larger.
@@ -46,6 +48,7 @@ from cosmovars.backends.base import (
     StoreState,
     TableKey,
     Tag,
+    VariantRecord,
     apply_changes,
 )
 from cosmovars.backends.jsonfile import (
@@ -60,6 +63,8 @@ from cosmovars.backends.jsonfile import (
     state_to_json,
     tag_from_json,
     tag_to_json,
+    variant_from_json,
+    variant_to_json,
 )
 from cosmovars.errors import HeadMovedError, ModelError
 from cosmovars.model import NamespacePath, Parameter, Ref, Table, qualified_table, split_table
@@ -121,6 +126,31 @@ CREATE TABLE tags (
     name TEXT PRIMARY KEY COLLATE NOCASE,
     revision INTEGER NOT NULL REFERENCES revisions (id),
     tag TEXT NOT NULL
+);
+CREATE TABLE variants (
+    name TEXT PRIMARY KEY COLLATE NOCASE,
+    variant TEXT NOT NULL
+);
+CREATE TABLE variant_revisions (
+    variant TEXT NOT NULL REFERENCES variants (name),
+    id INTEGER NOT NULL,
+    parent INTEGER,
+    author TEXT NOT NULL,
+    timestamp TEXT NOT NULL,
+    message TEXT NOT NULL,
+    semantics TEXT NOT NULL,
+    operations TEXT NOT NULL,
+    PRIMARY KEY (variant, id)
+);
+CREATE TABLE variant_changes (
+    variant TEXT NOT NULL REFERENCES variants (name),
+    revision INTEGER NOT NULL,
+    seq INTEGER NOT NULL,
+    entity TEXT NOT NULL,
+    key TEXT NOT NULL,
+    before TEXT,
+    after TEXT,
+    PRIMARY KEY (variant, revision, seq)
 );
 """
 
@@ -277,14 +307,7 @@ class SQLiteBackend:
         """Compare-and-swap: write ``revision`` and move the head, or write nothing."""
         # Serialise everything first: a value JSON cannot hold fails before the database
         # is touched.
-        rows = [_change_row(change) for change in revision.changes]
-        semantics = _dumps(semantics_to_json(revision.semantics))
-        operations = _dumps(
-            [
-                {"kind": op.kind.value, "target": op.target, "detail": dict(op.detail)}
-                for op in revision.operations
-            ]
-        )
+        row, rows = _revision_rows(revision)
         if not self.path.exists():
             self._create()
         with self._connect() as db:
@@ -293,18 +316,7 @@ class SQLiteBackend:
                 header, current, default_units = self._header(db)
                 if current != expected_head:
                     raise HeadMovedError(expected_head, current)
-                db.execute(
-                    "INSERT INTO revisions VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        revision.id,
-                        revision.parent,
-                        revision.author,
-                        revision.timestamp.isoformat(),
-                        revision.message,
-                        semantics,
-                        operations,
-                    ),
-                )
+                db.execute("INSERT INTO revisions VALUES (?, ?, ?, ?, ?, ?, ?)", row)
                 for seq, (change, (key, before, after)) in enumerate(
                     zip(revision.changes, rows, strict=True)
                 ):
@@ -371,6 +383,106 @@ class SQLiteBackend:
             for name, text in rows
         }
 
+    # --- variants ---------------------------------------------------------------------
+    def create_variant(self, variant: VariantRecord) -> None:
+        """Insert a new variant; one of the same name, ignoring case, raises ModelError."""
+        import sqlite3
+
+        text = _dumps(variant_to_json(variant))
+        if not self.path.exists():
+            self._create()
+        with self._connect() as db:
+            try:
+                db.execute("INSERT INTO variants VALUES (?, ?)", (variant.name, text))
+            except sqlite3.IntegrityError:
+                (found,) = db.execute(
+                    "SELECT name FROM variants WHERE name = ?", (variant.name,)
+                ).fetchone()
+                raise ModelError(f"variant {found!r} exists") from None
+
+    def variants(self) -> Mapping[str, VariantRecord]:
+        """All variants by name."""
+        with self._connect() as db:
+            rows = db.execute("SELECT name, variant FROM variants ORDER BY name").fetchall()
+        return {name: self._variant_from_row(name, text) for name, text in rows}
+
+    def _variant_from_row(self, name: str, text: str) -> VariantRecord:
+        where = f"{self.path.name}: variant {name!r}"
+        return variant_from_json(name, loads(text, where), where)
+
+    def append_variant_revision(
+        self, name: str, expected_head: int | None, revision: Revision
+    ) -> None:
+        """Compare-and-swap on the variant's head: write ``revision`` with its changes and
+        the overlay they leave, or write nothing."""
+        row, rows = _revision_rows(revision)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                found = db.execute(
+                    "SELECT name, variant FROM variants WHERE name = ?", (name,)
+                ).fetchone()
+                if found is None or found[0] != name:
+                    raise ModelError(f"no variant {name!r}")
+                variant = self._variant_from_row(name, found[1])
+                if variant.head != expected_head:
+                    raise HeadMovedError(expected_head, variant.head)
+                db.execute(
+                    "INSERT INTO variant_revisions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (name, *row),
+                )
+                db.executemany(
+                    "INSERT INTO variant_changes VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        (name, revision.id, seq, change.entity.value, *stored)
+                        for seq, (change, stored) in enumerate(
+                            zip(revision.changes, rows, strict=True)
+                        )
+                    ],
+                )
+                updated = dataclasses.replace(
+                    variant,
+                    head=revision.id,
+                    overlay=variant.overlay.with_changes(revision.changes),
+                )
+                db.execute(
+                    "UPDATE variants SET variant = ? WHERE name = ?",
+                    (_dumps(variant_to_json(updated)), name),
+                )
+                db.execute("COMMIT")
+            except BaseException:
+                if db.in_transaction:
+                    db.execute("ROLLBACK")
+                raise
+
+    def variant_revisions(
+        self, name: str, since: int | None = None, until: int | None = None
+    ) -> Sequence[Revision]:
+        """History of the variant ``name`` in ``(since, until]``, oldest first."""
+        last = until if until is not None else _NO_LIMIT
+        with self._connect() as db:
+            db.execute("BEGIN")  # one consistent read
+            if db.execute("SELECT 1 FROM variants WHERE name = ?", (name,)).fetchone() is None:
+                db.execute("COMMIT")
+                raise ModelError(f"no variant {name!r}")
+            rows = db.execute(
+                "SELECT id, parent, author, timestamp, message, semantics, operations "
+                "FROM variant_revisions WHERE variant = ? AND id > ? AND id <= ? ORDER BY id",
+                (name, since or 0, last),
+            ).fetchall()
+            changes: dict[int, list[Change]] = {}
+            for rev, entity, key, before, after in db.execute(
+                "SELECT revision, entity, key, before, after FROM variant_changes "
+                "WHERE variant = ? AND revision > ? AND revision <= ? ORDER BY revision, seq",
+                (name, since or 0, last),
+            ):
+                where = f"{self.path.name}: variant {name!r} r{rev} {key}"
+                changes.setdefault(rev, []).append(
+                    _change_from_row(entity, key, before, after, where)
+                )
+            db.execute("COMMIT")
+        return tuple(self._revision(row, changes.get(row[0], [])) for row in rows)
+
     # --- the file ---------------------------------------------------------------------
     def _create(self) -> None:
         if not self.path.parent.is_dir():
@@ -417,6 +529,29 @@ class SQLiteBackend:
 
 
 # --- applying a revision --------------------------------------------------------------
+def _revision_rows(
+    revision: Revision,
+) -> tuple[tuple[Any, ...], list[tuple[str, str | None, str | None]]]:
+    """A revision as stored: its row in ``revisions`` (id to operations) and the ``key``,
+    ``before`` and ``after`` of each change. Serialising everything before touching the
+    database makes a value JSON cannot hold fail with nothing written."""
+    rows = [_change_row(change) for change in revision.changes]
+    operations = [
+        {"kind": op.kind.value, "target": op.target, "detail": dict(op.detail)}
+        for op in revision.operations
+    ]
+    row = (
+        revision.id,
+        revision.parent,
+        revision.author,
+        revision.timestamp.isoformat(),
+        revision.message,
+        _dumps(semantics_to_json(revision.semantics)),
+        _dumps(operations),
+    )
+    return row, rows
+
+
 def _change_row(change: Change) -> tuple[str, str | None, str | None]:
     """``key``, ``before`` and ``after`` of a change as stored in ``changes``."""
     if change.entity is Entity.PARAMETER:
