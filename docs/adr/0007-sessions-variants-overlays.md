@@ -1,6 +1,6 @@
 # ADR-0007: Sesiones, variantes, overlays copy-on-write y commit
 
-- **Estado**: Accepted (2026-11-02); detalles de `materialize()` aplazados a M4
+- **Estado**: Accepted (2026-11-02); detalles de `materialize()` decididos el 2026-11-24 (paso 6 de M4)
 - **Fecha**: 2026-11-02
 - **Requisitos relacionados**: REQ-OVL-001…014, REQ-CON-003
 
@@ -104,6 +104,7 @@ Variant "ligero" (track=head): overlay {materiales.densidad = 2.7[g/cm**3]}
 **Aplazado hasta M4** (acordado 2026-11-02). Propuestas iniciales:
 - `materialize()` multi-tabla. Con namespaces (ADR-0010) quedan resueltos los nombres (se mantienen dentro del namespace) y las referencias cruzadas (resolución relativa, sin reescritura). Queda por decidir:
   - qué tablas se copian: solo las tocadas (`include="touched"`; las demás se siguen resolviendo en la raíz, de la que el resultado sigue dependiendo) o también todas las referenciadas (`include="closure"`, resultado totalmente independiente).
+  - **Resuelto**: las tablas afectadas (2026-11-23) y el resto de detalles el 2026-11-24 (paso 6 de M4, ver el historial).
 
 ## Historial de acuerdos
 - 2026-11-02: nomenclatura `Session`/`Variant`/`Overlay` (ADR-0002).
@@ -148,3 +149,10 @@ Variant "ligero" (track=head): overlay {materiales.densidad = 2.7[g/cm**3]}
   - Una tabla que la variante borra sigue borrada aunque la base le añada parámetros (corregido al avanzar sobre un head nuevo).
   - Los tags de variantes y `variant.at(n)` se aplazan a un paso nuevo (7), antes de los montajes.
   - Siguen las reglas del store: sin escrituras con la semántica fijada no disponible, política `strict` del store (la que tenga en cada momento), unidades por defecto no editables y ninguna sesión de variante dentro de una transacción.
+- 2026-11-24 (paso 6 de M4, X1–X8):
+  - **Ancestros**: el overlay guarda, para cada parámetro y tabla sobrescritos, la versión de la base que sustituyó cuando la variante lo escribió por primera vez (`VariantOverlay.ancestors` y `table_ancestors`; `None`: lo creó la variante). Sustituye a `added` (un parámetro creado es el de ancestro `None`, y un huérfano el de ancestro que la base ya no tiene). `reset` lo suelta junto con el override. Vale para jsonfile, que no tiene historial.
+  - **`promote(message, *, on_conflict, strict, author)`** aplica **solo los overrides sobre el head actual** en una revisión de la línea principal: es el commit de una sesión cuya base es el head con los ancestros, así que hay conflicto donde el head cambió una entidad desde que la variante la sobrescribió, con las reglas del commit (`on_conflict`, `strict`, un bloqueo del head prevalece). Una variante anclada no deshace lo que el head hizo después de su revisión. Un huérfano es un conflicto (el head lo borró). Operación `PROMOTE` con la revisión de la variante promovida. Sin overrides no publica nada.
+  - **`variant.conflicts()`** da los conflictos que encontraría `promote` ahora. Sin resolución uno a uno en M4 (`reset(ref)` equivale a quedarse con lo del head); una sesión de promoción con `apply()` puede llegar con la API o la UI (REQ-OVL-009).
+  - **La variante no cambia al promoverla.** `variant.archive()` la archiva: sigue legible con su historial, no admite escrituras (directas, sesiones, `reset`; `ModelError`), sí `promote`, y conserva su nombre. `store.variants()` la omite y `store.variants(archived=True)` la incluye. Sin borrar ni desarchivar en M4.
+  - **`materialize(namespace, *, message, strict, author)`**: copia en una revisión de la línea principal las tablas afectadas: las sobrescritas, las de sus parámetros sobrescritos y las que dependen de ellos en el grafo de la variante, transitivamente; no las que la variante borró, sí las que conserva por un huérfano. Las copias llevan la definición completa (`locked` incluido) y conservan su ruta bajo el namespace, que puede ser anidado y no puede existir. Una referencia se reescribe solo si deja de apuntar a su destino: a una tabla copiada, la copia; a cualquier otra, la original en forma absoluta (`root.…`). Las tablas no copiadas siguen siendo comunes: con una variante anclada, las copias leen su valor del head. Operación `MATERIALIZE` con el nombre y la revisión de la variante. Los montajes llegan con el paso 8.
+  - Siguen las reglas del store: ni `promote` ni `materialize` dentro de una transacción, ni con la semántica fijada no disponible.

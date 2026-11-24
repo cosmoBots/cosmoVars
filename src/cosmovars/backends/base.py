@@ -61,6 +61,9 @@ class OperationKind(enum.StrEnum):
     SEMANTICS = "semantics"
     REVERT = "revert"  # target: the reverted revision, "r42"
     RESET = "reset"  # target: the parameter or table that follows the base again
+    PROMOTE = "promote"  # target: the variant; detail: {"head": its revision promoted}
+    # target: the namespace; detail: {"variant": its name, "head": its revision copied}
+    MATERIALIZE = "materialize"
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,33 +121,39 @@ class VariantOverlay:
 
     params: Mapping[Ref, Parameter | None] = field(default_factory=dict)
     tables: Mapping[TableKey, str | None] = field(default_factory=dict)
-    #: Parameters the variant created: nothing existed when it first wrote them. The
-    #: others override a parameter of the base, and are orphans once the base drops it.
-    added: frozenset[Ref] = frozenset()
+    #: For each overridden parameter, the version of the base it replaced when the variant
+    #: first wrote it (``None``: the variant created it). ``promote`` compares the head
+    #: with it, three-way (ADR-0007); an override whose ancestor exists and the base no
+    #: longer has is an orphan.
+    ancestors: Mapping[Ref, Parameter | None] = field(default_factory=dict)
+    #: The same for each overridden table: the description it replaced, or ``None``.
+    table_ancestors: Mapping[TableKey, str | None] = field(default_factory=dict)
 
     def with_changes(self, changes: Sequence[Change]) -> VariantOverlay:
         """This overlay with a revision of the variant applied."""
-        params, tables, added = dict(self.params), dict(self.tables), set(self.added)
+        params, tables = dict(self.params), dict(self.tables)
+        ancestors, table_ancestors = dict(self.ancestors), dict(self.table_ancestors)
         for change in changes:
             key = change.key
             if change.entity is Entity.PARAMETER:
                 assert isinstance(key, Ref)
-                if key not in params and change.before is None:
-                    added.add(key)
+                ancestors.setdefault(key, change.before)
                 params[key] = change.after
             elif change.entity is Entity.TABLE:
                 assert isinstance(key, tuple)
+                table_ancestors.setdefault(key, change.before)
                 tables[key] = change.after
             elif change.entity is Entity.OVERRIDE:
                 if isinstance(key, Ref):
                     params.pop(key, None)
-                    added.discard(key)
+                    ancestors.pop(key, None)
                 else:
                     assert isinstance(key, tuple)
                     tables.pop(key, None)
+                    table_ancestors.pop(key, None)
             else:
                 raise ModelError(f"a variant cannot change the {change.entity} {key!r}")
-        return VariantOverlay(params, tables, frozenset(added))
+        return VariantOverlay(params, tables, ancestors, table_ancestors)
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +169,13 @@ class VariantRecord:
     #: Its last revision (its own ids: 1, 2, 3…); ``None`` while it has none.
     head: int | None
     overlay: VariantOverlay
+    #: Archived: read-only, left out of ``Store.variants()``, its name still taken.
+    archived: bool = False
+
+
+def archived_error(name: str) -> ModelError:
+    """The error of a write to an archived variant."""
+    return ModelError(f"the variant {name!r} is archived: it takes no writes")
 
 
 @dataclass(frozen=True, slots=True)
@@ -278,7 +294,12 @@ class Backend(Protocol):
     ) -> None:
         """Compare-and-swap on the head of the variant ``name``: persist ``revision`` and
         apply its changes to the overlay, or raise
-        :class:`~cosmovars.errors.HeadMovedError`."""
+        :class:`~cosmovars.errors.HeadMovedError`. An archived variant raises
+        :class:`~cosmovars.errors.ModelError`."""
+        ...
+
+    def archive_variant(self, name: str) -> None:
+        """Mark the variant ``name`` archived (idempotent)."""
         ...
 
     def variant_revisions(

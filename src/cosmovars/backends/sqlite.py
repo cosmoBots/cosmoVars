@@ -50,6 +50,7 @@ from cosmovars.backends.base import (
     Tag,
     VariantRecord,
     apply_changes,
+    archived_error,
 )
 from cosmovars.backends.jsonfile import (
     header_from_json,
@@ -439,6 +440,8 @@ class SQLiteBackend:
                 if found is None or found[0] != name:
                     raise ModelError(f"no variant {name!r}")
                 variant = self._variant_from_row(name, found[1])
+                if variant.archived:
+                    raise archived_error(name)
                 if variant.head != expected_head:
                     raise HeadMovedError(expected_head, variant.head)
                 _insert_variant_revision(db, name, revision, row, rows)
@@ -450,6 +453,27 @@ class SQLiteBackend:
                 db.execute(
                     "UPDATE variants SET variant = ? WHERE name = ?",
                     (_dumps(variant_to_json(updated)), name),
+                )
+                db.execute("COMMIT")
+            except BaseException:
+                if db.in_transaction:
+                    db.execute("ROLLBACK")
+                raise
+
+    def archive_variant(self, name: str) -> None:
+        """Mark the variant ``name`` archived, in one transaction."""
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                found = db.execute(
+                    "SELECT name, variant FROM variants WHERE name = ?", (name,)
+                ).fetchone()
+                if found is None or found[0] != name:
+                    raise ModelError(f"no variant {name!r}")
+                variant = dataclasses.replace(self._variant_from_row(name, found[1]), archived=True)
+                db.execute(
+                    "UPDATE variants SET variant = ? WHERE name = ?",
+                    (_dumps(variant_to_json(variant)), name),
                 )
                 db.execute("COMMIT")
             except BaseException:

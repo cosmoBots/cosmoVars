@@ -384,6 +384,15 @@ class Variant(Overlay):
         """The revision of the main line it reads now: the head, or the pinned one."""
         planned("M4", "Variant.base_revision")
 
+    @property
+    def archived(self) -> bool:
+        """Whether it is archived: read-only, and left out of ``Store.variants()``."""
+        planned("M4", "Variant.archived")
+
+    def archive(self) -> None:
+        """Archive it: it stays readable, with its history, and takes no more writes."""
+        planned("M4", "Variant.archive")
+
     def session(self) -> Session:
         """Open a session whose commit updates this variant."""
         planned("M4", "Variant.session")
@@ -418,11 +427,18 @@ class Variant(Overlay):
         """
         planned("M4", "Variant.promote")
 
-    def materialize(
-        self, namespace: str, *, include: Literal["touched", "closure"] = "touched"
-    ) -> CommitReport:
-        """Copy the affected tables into ``namespace`` as independent tables (REQ-OVL-013).
+    def conflicts(self) -> list[Conflict]:
+        """Conflicts :meth:`promote` would hit against the head now."""
+        planned("M4", "Variant.conflicts")
 
-        Details for multi-table variants are decided when M4 starts (ADR-0007).
-        """
+    def materialize(
+        self,
+        namespace: str,
+        *,
+        message: str = "",
+        strict: Strict | None = None,
+        author: str | None = None,
+    ) -> CommitReport:
+        """Copy the affected tables into ``namespace`` as tables of the main line
+        (REQ-OVL-013, ADR-0020)."""
         planned("M4", "Variant.materialize")

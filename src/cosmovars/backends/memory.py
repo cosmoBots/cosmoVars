@@ -6,7 +6,14 @@ import dataclasses
 from collections.abc import Mapping, Sequence
 
 from cosmovars._planned import planned
-from cosmovars.backends.base import Revision, StoreState, Tag, VariantRecord, apply_changes
+from cosmovars.backends.base import (
+    Revision,
+    StoreState,
+    Tag,
+    VariantRecord,
+    apply_changes,
+    archived_error,
+)
 from cosmovars.errors import HeadMovedError, ModelError
 from cosmovars.semantics import StoreHeader
 
@@ -84,11 +91,21 @@ class MemoryBackend:
         variant = self._variants.get(key)
         if variant is None or variant.name != name:
             raise ModelError(f"no variant {name!r}")
+        if variant.archived:
+            raise archived_error(name)
         if variant.head != expected_head:
             raise HeadMovedError(expected_head, variant.head)
         overlay = variant.overlay.with_changes(revision.changes)
         self._variant_log[key].append(revision)
         self._variants[key] = dataclasses.replace(variant, head=revision.id, overlay=overlay)
+
+    def archive_variant(self, name: str) -> None:
+        """Mark the variant ``name`` archived."""
+        key = name.casefold()
+        variant = self._variants.get(key)
+        if variant is None or variant.name != name:
+            raise ModelError(f"no variant {name!r}")
+        self._variants[key] = dataclasses.replace(variant, archived=True)
 
     def variant_revisions(
         self, name: str, since: int | None = None, until: int | None = None

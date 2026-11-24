@@ -42,6 +42,7 @@ from cosmovars.backends.base import (
     VariantOverlay,
     VariantRecord,
     apply_changes,
+    archived_error,
 )
 from cosmovars.errors import FormatVersionError, HeadMovedError, ModelError, UnknownFieldWarning
 from cosmovars.model import (
@@ -95,8 +96,9 @@ _TAG_FIELDS = {
     "values",
     "definitions",
 }
-_VARIANT_FIELDS = {"track", "created", "author", "message", "head", "overlay", "base"}
-_OVERLAY_FIELDS = {"parameters", "tables", "added"}
+_VARIANT_FIELDS = {"track", "created", "author", "message", "head", "overlay", "base", "archived"}
+_OVERLAY_FIELDS = {"parameters", "tables", "ancestors"}
+_ANCESTOR_FIELDS = {"parameters", "tables"}
 _STATE_FIELDS = {"tables", "default_units", "semantics"}
 _VALUE_FIELDS = {
     "value",
@@ -357,6 +359,8 @@ class JsonFileBackend:
                 raise ModelError(f"no variant {name!r}")
             data = _object(_read_json(file, self.path), self._rel(file))
             variant = variant_from_json(name, data, self._rel(file))
+            if variant.archived:
+                raise archived_error(name)
             if variant.head != expected_head:
                 raise HeadMovedError(expected_head, variant.head)
             overlay = variant.overlay.with_changes(revision.changes)
@@ -366,6 +370,17 @@ class JsonFileBackend:
             if "base" in data:
                 updated["base"] = data["base"]
             _replace(file, dumps(updated))
+
+    def archive_variant(self, name: str) -> None:
+        """Under the store's lock file: set ``archived`` in ``variants/<name>.json``."""
+        file = self.path / VARIANTS_DIR / f"{name}.json"
+        with _Lock(self.path / LOCK_FILE, None):
+            if not file.is_file():
+                raise ModelError(f"no variant {name!r}")
+            data = _object(_read_json(file, self.path), self._rel(file))
+            if data.get("archived") is not True:
+                data["archived"] = True
+                _replace(file, dumps(data))
 
     def variant_revisions(
         self, name: str, since: int | None = None, until: int | None = None
@@ -602,18 +617,12 @@ def variant_to_json(variant: VariantRecord) -> dict[str, Any]:
         "created": variant.created.isoformat(),
         "head": variant.head,
         "overlay": {
-            "parameters": {
-                str(ref): None if p is None else parameter_to_json(p)
-                for ref, p in sorted(overlay.params.items())
-            },
-            "tables": {
-                qualified_table(key): description
-                for key, description in sorted(overlay.tables.items())
-            },
+            **_overlay_entities(overlay.params, overlay.tables),
+            "ancestors": _overlay_entities(overlay.ancestors, overlay.table_ancestors),
         },
     }
-    if overlay.added:
-        data["overlay"]["added"] = sorted(str(ref) for ref in overlay.added)
+    if variant.archived:
+        data["archived"] = True
     if variant.author:
         data["author"] = variant.author
     if variant.message:
@@ -635,24 +644,16 @@ def variant_from_json(name: str, data: Any, where: str) -> VariantRecord:
     head = obj.get("head")
     if head is not None and (not isinstance(head, int) or isinstance(head, bool) or head < 1):
         raise ModelError(f"{where}: head must be a positive integer or null")
+    archived = _typed(obj, "archived", bool, where, False)
     overlay = _object(obj.get("overlay", {}), f"{where}: overlay")
     _warn_unknown(overlay, _OVERLAY_FIELDS, f"{where}: overlay")
-    params: dict[Ref, Parameter | None] = {}
-    for text, value in _object(overlay.get("parameters", {}), f"{where}: parameters").items():
-        ref = Ref.parse(text)
-        place = f"{where}: parameter {text!r}"
-        params[ref] = None if value is None else parameter_from_json(ref.name, value, place)
-    tables: dict[TableKey, str | None] = {}
-    for text, value in _object(overlay.get("tables", {}), f"{where}: tables").items():
-        if value is not None and not isinstance(value, str):
-            raise ModelError(f"{where}: table {text!r} must be a description or null")
-        tables[split_table(text)] = value
-    added = overlay.get("added", [])
-    if not isinstance(added, list) or not all(isinstance(a, str) for a in added):
-        raise ModelError(f"{where}: added must be a list of parameter references")
-    created_refs = frozenset(Ref.parse(text) for text in added)
-    if not created_refs <= params.keys():
-        raise ModelError(f"{where}: added names parameters the overlay does not hold")
+    params, tables = _overlay_entities_from(overlay, f"{where}: overlay")
+    place = f"{where}: overlay: ancestors"
+    ancestors_data = _object(overlay.get("ancestors", {}), place)
+    _warn_unknown(ancestors_data, _ANCESTOR_FIELDS, place)
+    ancestors, table_ancestors = _overlay_entities_from(ancestors_data, place)
+    if ancestors.keys() != params.keys() or table_ancestors.keys() != tables.keys():
+        raise ModelError(f"{place}: there must be one for each parameter and table")
     return VariantRecord(
         name=name,
         track=track,
@@ -660,8 +661,41 @@ def variant_from_json(name: str, data: Any, where: str) -> VariantRecord:
         author=_typed(obj, "author", str, where, ""),
         message=_typed(obj, "message", str, where, ""),
         head=head,
-        overlay=VariantOverlay(params, tables, created_refs),
+        overlay=VariantOverlay(params, tables, ancestors, table_ancestors),
+        archived=archived,
     )
+
+
+def _overlay_entities(
+    params: Mapping[Ref, Parameter | None], tables: Mapping[TableKey, str | None]
+) -> dict[str, Any]:
+    """``{"parameters", "tables"}`` of an overlay: definitions and descriptions, or null."""
+    return {
+        "parameters": {
+            str(ref): None if p is None else parameter_to_json(p)
+            for ref, p in sorted(params.items())
+        },
+        "tables": {
+            qualified_table(key): description for key, description in sorted(tables.items())
+        },
+    }
+
+
+def _overlay_entities_from(
+    data: Mapping[str, Any], where: str
+) -> tuple[dict[Ref, Parameter | None], dict[TableKey, str | None]]:
+    """The inverse of :func:`_overlay_entities`."""
+    params: dict[Ref, Parameter | None] = {}
+    for text, value in _object(data.get("parameters", {}), f"{where}: parameters").items():
+        ref = Ref.parse(text)
+        place = f"{where}: parameter {text!r}"
+        params[ref] = None if value is None else parameter_from_json(ref.name, value, place)
+    tables: dict[TableKey, str | None] = {}
+    for text, value in _object(data.get("tables", {}), f"{where}: tables").items():
+        if value is not None and not isinstance(value, str):
+            raise ModelError(f"{where}: table {text!r} must be a description or null")
+        tables[split_table(text)] = value
+    return params, tables
 
 
 def tag_to_json(tag: Tag) -> dict[str, Any]:

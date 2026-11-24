@@ -506,7 +506,7 @@ def test_a_table_the_variant_deletes_stays_deleted(base: Store) -> None:
     assert (v.value("u.x"), v.value("u.z")) == (11, 1)
 
 
-# --- later steps ------------------------------------------------------------------------
+# --- step 6: promote, archive, materialize ---------------------------------------------
 @STEP_6
 @pytest.mark.req("REQ-OVL-012")
 def test_promote(base: Store) -> None:
@@ -525,3 +525,196 @@ def test_materialize_into_namespace(base: Store) -> None:
     v.set("t.a", "9")
     assert base.value("alt.t.b") == 40  # independent from the variant
     assert base.value("t.b") == 10
+
+
+@STEP_6
+@pytest.mark.req("REQ-OVL-012")
+@pytest.mark.parametrize("name", ALL)
+def test_promote_compares_the_head_with_what_each_override_replaced(
+    tmp_path: Path, name: str
+) -> None:
+    store = fill(opened(tmp_path, name))
+    v = store.create_variant("v")
+    v.set("t.a", "2")
+    v.set("u.x", "t.b + 5")
+    store.set("u.x", "t.b + 7")  # the head changes an override after the variant
+    store.set("t.b", "a * 100")  # and something the variant does not touch
+    if name != "memory":
+        store = Store.open(tmp_path / name)  # the ancestors persist
+        v = store.variant("v")
+    assert [(c.ref, c.base.expression, c.ours.expression) for c in v.conflicts()] == [
+        ("u.x", "t.b + 1", "t.b + 5")
+    ]
+    head = store.head or 0
+    with pytest.raises(ConflictError):
+        v.promote()
+    assert store.head == head
+    report = v.promote("adopt v", on_conflict="theirs", author="ana")
+    assert (report.revision, report.rebased) == (head + 1, False)
+    assert (store.value("t.a"), store.value("u.x")) == (2, 207)
+    if name != "p.cvstore":
+        last = store.log()[0]
+        assert (last.author, last.message) == ("ana", "adopt v")
+        assert [(o.kind, o.target, dict(o.detail)) for o in last.operations] == [
+            (OperationKind.PROMOTE, "v", {"head": "2"})
+        ]
+    assert (v.head, v.value("u.x")) == (2, 205)  # the variant does not change
+
+
+@STEP_6
+@pytest.mark.req("REQ-OVL-012")
+def test_promote_ours_and_what_it_cannot_override(base: Store) -> None:
+    v = base.create_variant("v")
+    v.set("u.x", "t.b + 5")
+    base.set("u.x", "t.b + 7")
+    v.promote(on_conflict="ours")
+    assert base.value("u.x") == 15
+    assert v.conflicts() == []  # the head now holds what the variant has
+    w = base.create_variant("w")
+    w.set("t.a", "3")
+    base.lock("t.a")  # a lock taken in the head since
+    with pytest.raises(LockedParameterError):
+        w.promote(on_conflict="ours")
+    cyclic = base.create_variant("cyclic")
+    with cyclic.session() as s:  # a cycle (u.x reads t.b), let into the variant
+        s.set("t.b", "u.x")
+        s.commit(strict=False)
+    head = base.head
+    with pytest.raises(StrictCommitError):
+        cyclic.promote()
+    assert base.head == head
+
+
+@STEP_6
+@pytest.mark.req("REQ-OVL-012", "REQ-OVL-010")
+def test_promoting_a_pinned_variant_keeps_what_the_head_did_since(base: Store) -> None:
+    v = base.create_variant("v", track=base.head or 0)
+    v.create_table("w", description="new")
+    v.set("w.y", "t.a + 1")
+    base.set("t.b", "a * 100")  # after the pinned revision; the variant shows a * 10
+    assert v.value("t.b") == 10
+    v.promote()
+    assert (base.value("t.b"), base.value("w.y"), base.table_description("w")) == (
+        100, 2, "new"
+    )  # fmt: skip
+
+
+@STEP_6
+@pytest.mark.req("REQ-OVL-012", "REQ-OVL-011")
+def test_promoting_an_orphan_is_a_conflict(base: Store) -> None:
+    v = base.create_variant("v")
+    v.set("u.x", "0")
+    base.delete("u.x")
+    assert [(c.ref, c.theirs) for c in v.conflicts()] == [("u.x", None)]
+    v.promote(on_conflict="ours")
+    assert base.value("u.x") == 0
+
+
+@STEP_6
+def test_promoting_nothing_publishes_nothing(base: Store) -> None:
+    head = base.head
+    assert base.create_variant("v").promote().revision == head
+    assert base.head == head
+
+
+@STEP_6
+@pytest.mark.req("REQ-OVL-005")
+@pytest.mark.parametrize("name", ALL)
+def test_archived_variants_are_read_only(tmp_path: Path, name: str) -> None:
+    store = fill(opened(tmp_path, name))
+    v = store.create_variant("v")
+    v.set("t.a", "2")
+    store.create_variant("w")
+    v.archive()
+    v.archive()  # idempotent
+    if name != "memory":
+        store = Store.open(tmp_path / name)
+        v = store.variant("v")
+    assert v.archived
+    assert (store.variants(), store.variants(archived=True)) == (["w"], ["v", "w"])
+    assert v.value("t.b") == 20
+    for write in (lambda: v.set("t.a", "3"), lambda: v.reset("t.a"), v.session):
+        with pytest.raises(ModelError, match="archived"):
+            write()
+    with pytest.raises(ModelError, match="exists"):
+        store.create_variant("V")
+    v.promote()  # it still promotes: that writes the main line
+    assert store.value("t.b") == 20
+
+
+@STEP_6
+@pytest.mark.req("REQ-OVL-005")
+def test_a_variant_archived_elsewhere_takes_no_writes(tmp_path: Path) -> None:
+    path = tmp_path / "p.sqlite3"
+    fill(Store.open(path)).create_variant("v")
+    mine = Store.open(path).variant("v")
+    Store.open(path).variant("v").archive()
+    with pytest.raises(ModelError, match="archived"):
+        mine.set("t.a", "2")
+
+
+@STEP_6
+@pytest.mark.req("REQ-OVL-013")
+def test_materialize_copies_the_affected_tables_and_rewrites_references(base: Store) -> None:
+    base.create_table("w")
+    base.set("w.k", "5")
+    base.set("u.y", "w.k + t.a")
+    base.create_table("aero.alas")
+    base.set("aero.alas.m", "root.t.a * 2")
+    base.create_table("libre")
+    base.set("libre.z", "w.k")
+    v = base.create_variant("v")
+    v.set("t.a", "2")
+    v.delete_table("libre")  # deleted in the variant: not copied
+    report = v.materialize("trial.ligero", message="copy", author="ana")
+    assert report.revision == base.head
+    copied = [t for t in base.tables() if t.startswith("trial.")]
+    assert copied == ["trial.ligero.aero.alas", "trial.ligero.t", "trial.ligero.u"]
+    expressions = {
+        ref: base.parameter(ref).expression
+        for ref in (
+            "trial.ligero.t.b",
+            "trial.ligero.u.x",
+            "trial.ligero.u.y",
+            "trial.ligero.aero.alas.m",
+        )
+    }
+    assert expressions == {
+        "trial.ligero.t.b": "a * 10",  # same table
+        "trial.ligero.u.x": "t.b + 1",  # same namespace, copied
+        "trial.ligero.u.y": "root.w.k + t.a",  # w is not copied: absolute to the original
+        "trial.ligero.aero.alas.m": "root.trial.ligero.t.a * 2",  # absolute, to the copy
+    }
+    assert (base.value("trial.ligero.u.y"), base.value("trial.ligero.aero.alas.m")) == (7, 4)
+    assert (base.value("t.a"), v.value("t.a")) == (1, 2)  # neither original nor variant
+    base.set("w.k", "6")  # what was not copied stays common
+    assert base.value("trial.ligero.u.y") == 8
+    op = base.log()[1].operations[0]
+    assert (op.kind, op.target, dict(op.detail)) == (
+        OperationKind.MATERIALIZE, "trial.ligero", {"variant": "v", "head": "2"}
+    )  # fmt: skip
+
+
+@STEP_6
+@pytest.mark.req("REQ-OVL-013", "REQ-OVL-011")
+def test_materialize_copies_what_the_variant_keeps_of_a_deleted_table(base: Store) -> None:
+    v = base.create_variant("v")
+    v.set("u.x", "0")
+    base.delete_table("u")
+    v.materialize("alt")
+    assert base.value("alt.u.x") == 0
+
+
+@STEP_6
+@pytest.mark.req("REQ-OVL-013")
+def test_materialize_needs_a_new_namespace(base: Store) -> None:
+    v = base.create_variant("v")
+    v.set("t.a", "2")
+    v.materialize("alt")
+    head = base.head
+    for namespace in ("alt", "t", "root", "const"):
+        with pytest.raises(ModelError):
+            v.materialize(namespace)
+    assert base.head == head
+    with base.transaction(), pytest.raises(ModelError, match="transaction"):
+        v.materialize("other")

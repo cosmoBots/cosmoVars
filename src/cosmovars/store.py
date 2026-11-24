@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Concatenate, Literal
 
 from cosmovars._layered import Layered
+from cosmovars._names import ROOT
 from cosmovars._planned import planned
 from cosmovars._version import __version__
 from cosmovars.backends.base import (
@@ -31,6 +32,7 @@ from cosmovars.backends.base import (
     VariantOverlay,
     VariantRecord,
     apply_changes,
+    archived_error,
 )
 from cosmovars.backends.jsonfile import JsonFileBackend
 from cosmovars.backends.memory import MemoryBackend
@@ -1169,9 +1171,9 @@ class Store(ParameterSpace):
         return _StoreSession(self, self._fork())
 
     @_locked
-    def _fork(self) -> Store:
+    def _fork(self, refusal: str = "cannot open a session inside a transaction") -> Store:
         """A private copy of this store for a session: its writes publish no revision."""
-        fork = self._copy(MemoryBackend(), "cannot open a session inside a transaction")
+        fork = self._copy(MemoryBackend(), refusal)
         fork.strict = False  # the policy applies when the session commits
         fork._overlay = _OverlayLog(self._published)
         return fork
@@ -1578,9 +1580,10 @@ class Store(ParameterSpace):
                 found = self._variants[name] = _StoreVariant(self, record)
             return found
 
-    def variants(self) -> list[str]:
-        """Names of all variants, sorted."""
-        return sorted(self.backend.variants())
+    def variants(self, *, archived: bool = False) -> list[str]:
+        """Names of the variants, sorted; archived ones too with ``archived=True``."""
+        found = self.backend.variants()
+        return sorted(name for name, v in found.items() if archived or not v.archived)
 
     # --- history (ADR-0008) --------------------------------------------------------------
     def log(self, *, limit: int | None = None) -> list[Revision]:
@@ -2381,10 +2384,166 @@ class _StoreVariant(_Delegating, Variant):
     def session(self) -> Session:
         """Open a session over the variant: its commit is one revision of the variant,
         rebased on the variant as it is then (and on the head it follows, if it moved)."""
+        if self._record.archived:
+            raise archived_error(self.name)
         with self._store._lock:
             if self._store._work is not None:
                 raise ModelError("cannot open a session inside a transaction")
         return _VariantSession(self, self._writer()._fork())
+
+    @property
+    def archived(self) -> bool:
+        """Whether it is archived: read-only, and left out of ``Store.variants()``."""
+        return self._record.archived
+
+    def archive(self) -> None:
+        """Archive it (ADR-0007): it stays readable, with its history, and takes no more
+        writes; its name stays taken. Idempotent."""
+        with self._lock:
+            self._store.backend.archive_variant(self.name)
+            self._record = dataclasses.replace(self._record, archived=True)
+
+    # --- consolidating (ADR-0007) --------------------------------------------------------
+    def _promotion(self) -> tuple[Store, _OverlayLog]:
+        """A private copy of the main line with the variant's overrides over its head, as
+        a session whose base is that head with the versions the overrides replaced (their
+        ancestors): ``promote`` is the commit of that session, three-way per override."""
+        main = self._store
+        overlay = self._record.overlay
+        fork = main._fork("cannot promote a variant inside a transaction")
+        log = fork._overlay
+        assert log is not None
+        head = log.base
+        tables = dict(head.tables)
+        for key, description in overlay.table_ancestors.items():
+            if description is None:
+                tables.pop(key, None)
+            else:
+                tables[key] = description
+        params = head.params.child(
+            {ref: param for ref, param in overlay.ancestors.items() if param is not None},
+            frozenset(ref for ref, param in overlay.ancestors.items() if param is None),
+        )
+        log.base = dataclasses.replace(head, params=params, tables=tables)
+
+        def action(work: _Work) -> None:
+            for key, description in overlay.tables.items():
+                if description is not None and fork._tables.get(key) != description:
+                    fork._set_table(work, key, description)
+            for ref, param in overlay.params.items():
+                if param is not None and ref.table_key not in fork._tables:
+                    fork._set_table(work, ref.table_key, "")
+                fork._put(work, ref, param)
+            for key, description in overlay.tables.items():
+                if description is None and key in fork._tables:
+                    for ref in [r for r in fork._params if r.table_key == key]:
+                        fork._put(work, ref, None)
+                    fork._set_table(work, key, None)
+
+        fork._write(action)
+        detail = {} if self.head is None else {"head": str(self.head)}
+        log.operations[:] = [Operation(OperationKind.PROMOTE, self.name, detail)]
+        return fork, log
+
+    def conflicts(self) -> list[Conflict]:
+        """Conflicts :meth:`promote` would hit against the head now: overrides of what the
+        head changed since the variant overrode it (ADR-0007)."""
+        fork, log = self._promotion()
+        main = self._store
+        return main._conflicts(fork._published, log, main._published)
+
+    def promote(
+        self,
+        message: str = "",
+        *,
+        on_conflict: OnConflict = "fail",
+        strict: Strict | None = None,
+        author: str | None = None,
+    ) -> CommitReport:
+        """Apply its overrides to the main line as one revision (REQ-OVL-012).
+
+        Over the current head, with the rules of a session commit: an override is a
+        conflict if the head changed that entity since the variant overrode it (compared
+        with the version the override replaced), decided by ``on_conflict``; ``strict``
+        and a lock taken in the head apply as in a commit. The variant does not change:
+        archive it with :meth:`archive`. A variant without overrides publishes nothing.
+        """
+        fork, log = self._promotion()
+        start = log.base.head
+        with fork._lock:
+            report = self._store._commit_locked(fork, log, message, on_conflict, strict, author)
+        moved = report.revision not in (start, None if start is None else start + 1)
+        return dataclasses.replace(report, rebased=moved)
+
+    def materialize(
+        self,
+        namespace: str,
+        *,
+        message: str = "",
+        strict: Strict | None = None,
+        author: str | None = None,
+    ) -> CommitReport:
+        """Copy the tables it affects into ``namespace`` as tables of the main line, in
+        one revision (REQ-OVL-013, ADR-0020).
+
+        Affected tables: those it overrides, those of its overrides and those with a
+        parameter that depends on an override, transitively; a table it deletes is not
+        copied. Each copy keeps its path under ``namespace`` (``aero.alas`` →
+        ``ligero.aero.alas``) and the definitions the variant sees, with their references
+        rewritten: to a copied table, the copy; to any other, absolute to the original.
+        The namespace must not exist. Neither the originals nor the variant change.
+        """
+        path = tuple(namespace.split("."))
+        validate_table_name((path[:-1], path[-1]))
+        space = self._writer()
+        with space._lock:
+            overlay = self._record.overlay
+            affected = {ref.table_key for ref in overlay.params} | set(overlay.tables)
+            for ref in overlay.params:
+                for node in space._graph.dependents(ref, transitive=True):
+                    affected.add((node.ref if isinstance(node, FieldRef) else node).table_key)
+            tables = {key: space._tables[key] for key in affected if key in space._tables}
+            params = {r: p for r, p in space._params.items() if r.table_key in tables}
+
+        def moved(ref: Ref) -> Ref:
+            if ref.table_key not in tables:
+                return ref
+            return Ref((*path, *ref.path), ref.table, ref.name)
+
+        def copy(ref: Ref, param: Parameter) -> Parameter:
+            target_of = moved(ref)
+
+            def rewrite(span: ReferenceSpan) -> str | None:
+                target = moved(resolve_reference(span.text, ref))
+                if is_constant(target) or resolve_reference(span.text, target_of) == target:
+                    return None
+                return f"{ROOT}.{target}"
+
+            return _edit(param, lambda text: rewrite_references(parse(text), rewrite))
+
+        copies = {moved(ref): copy(ref, param) for ref, param in params.items()}
+        main = self._store
+        detail = {"variant": self.name}
+        if self.head is not None:
+            detail["head"] = str(self.head)
+        with main._lock:
+            if main._work is not None:
+                raise ModelError("cannot materialize a variant inside a transaction")
+            if any(key[0][: len(path)] == path for key in main._tables):
+                raise ModelError(f"the namespace {namespace!r} exists")
+            work = _Work(operations=[Operation(OperationKind.MATERIALIZE, namespace, detail)])
+            try:
+                for key in sorted(tables):
+                    new_key = ((*path, *key[0]), key[1])
+                    main._check_table_slot(new_key)
+                    main._set_table(work, new_key, tables[key])
+                for ref in sorted(copies):
+                    main._put(work, ref, copies[ref])
+                new_errors = main._publish(work, message, strict=strict, author=author or "")
+            except BaseException:
+                main._rollback(work)
+                raise
+            return CommitReport(revision=main._published.head, new_errors=new_errors)
 
     def log(self, *, limit: int | None = None) -> list[Revision]:
         """Its own history, newest first: the last ``limit`` revisions, or all
@@ -2408,7 +2567,9 @@ class _StoreVariant(_Delegating, Variant):
         return sorted(
             str(ref)
             for ref, param in overlay.params.items()
-            if param is not None and ref not in overlay.added and base.params.get(ref) is None
+            if param is not None
+            and overlay.ancestors.get(ref) is not None
+            and base.params.get(ref) is None
         )
 
     def reset(self, ref: str) -> None:
@@ -2515,6 +2676,8 @@ class _VariantLine(MemoryBackend):
     def append_revision(self, expected_head: int | None, revision: Revision) -> None:
         """Persist a revision of the variant (compare-and-swap on its head)."""
         variant = self._variant
+        if variant._record.archived:
+            raise archived_error(variant.name)
         variant._store.backend.append_variant_revision(variant.name, expected_head, revision)
         record = variant._record
         variant._record = dataclasses.replace(
