@@ -343,8 +343,16 @@ class Session(Overlay):
         """Drop the changes. Idempotent."""
         planned("M4", "Session.discard")
 
-    def save_as_variant(self, name: str) -> Variant:
-        """Persist the session's changes as a named variant."""
+    def save_as_variant(
+        self,
+        name: str,
+        *,
+        track: Track = "head",
+        message: str = "",
+        author: str | None = None,
+    ) -> Variant:
+        """Persist the session's changes as the new variant ``name`` and close the session;
+        if rejected, the session stays open."""
         planned("M4", "Session.save_as_variant")
 
 
@@ -380,13 +388,21 @@ class Variant(Overlay):
         """Open a session whose commit updates this variant."""
         planned("M4", "Variant.session")
 
-    def log(self) -> list[Revision]:
+    def log(self, *, limit: int | None = None) -> list[Revision]:
         """The variant's own revision history, newest first (REQ-OVL-014)."""
         planned("M4", "Variant.log")
 
     def orphans(self) -> list[str]:
-        """Overrides whose base parameter was deleted (REQ-OVL-011)."""
+        """Overrides of parameters the base no longer has (REQ-OVL-011)."""
         planned("M4", "Variant.orphans")
+
+    def reset(self, ref: str) -> None:
+        """Release the override of a parameter: it follows the base again."""
+        planned("M4", "Variant.reset")
+
+    def reset_table(self, name: str) -> None:
+        """Release the override of a table and of its parameters."""
+        planned("M4", "Variant.reset_table")
 
     def promote(
         self,

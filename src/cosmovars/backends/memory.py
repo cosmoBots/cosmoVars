@@ -64,12 +64,13 @@ class MemoryBackend:
         """All tags by name."""
         return {tag.name: tag for tag in self._tags.values()}
 
-    def create_variant(self, variant: VariantRecord) -> None:
-        """Keep a new variant; one of the same name, ignoring case, raises ModelError."""
+    def create_variant(self, variant: VariantRecord, revision: Revision | None = None) -> None:
+        """Keep a new variant with its first ``revision``, if any; one of the same name,
+        ignoring case, raises ModelError."""
         existing = self._variants.setdefault(variant.name.casefold(), variant)
         if existing is not variant:
             raise ModelError(f"variant {existing.name!r} exists")
-        self._variant_log[variant.name.casefold()] = []
+        self._variant_log[variant.name.casefold()] = [] if revision is None else [revision]
 
     def variants(self) -> Mapping[str, VariantRecord]:
         """All variants by name."""

@@ -23,6 +23,9 @@ class Entity(enum.StrEnum):
     # key: the setting name, "default_units" (a tuple of units) or "semantics" (a Semantics,
     # ADR-0016); before/after: its value
     SETTING = "setting"
+    # Only in a variant: an override released, so the entity follows the base again.
+    # key: a Ref or a TableKey; before: the override (as for PARAMETER or TABLE); after: None
+    OVERRIDE = "override"
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +60,7 @@ class OperationKind(enum.StrEnum):
     MOUNT = "mount"
     SEMANTICS = "semantics"
     REVERT = "revert"  # target: the reverted revision, "r42"
+    RESET = "reset"  # target: the parameter or table that follows the base again
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +85,9 @@ class Revision:
     semantics: Semantics
     changes: Sequence[Change]
     operations: Sequence[Operation] = ()
+    #: In a variant, the revision of the main line it was made over; ``None`` on the
+    #: main line.
+    base: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,20 +118,33 @@ class VariantOverlay:
 
     params: Mapping[Ref, Parameter | None] = field(default_factory=dict)
     tables: Mapping[TableKey, str | None] = field(default_factory=dict)
+    #: Parameters the variant created: nothing existed when it first wrote them. The
+    #: others override a parameter of the base, and are orphans once the base drops it.
+    added: frozenset[Ref] = frozenset()
 
     def with_changes(self, changes: Sequence[Change]) -> VariantOverlay:
         """This overlay with a revision of the variant applied."""
-        params, tables = dict(self.params), dict(self.tables)
+        params, tables, added = dict(self.params), dict(self.tables), set(self.added)
         for change in changes:
+            key = change.key
             if change.entity is Entity.PARAMETER:
-                assert isinstance(change.key, Ref)
-                params[change.key] = change.after
+                assert isinstance(key, Ref)
+                if key not in params and change.before is None:
+                    added.add(key)
+                params[key] = change.after
             elif change.entity is Entity.TABLE:
-                assert isinstance(change.key, tuple)
-                tables[change.key] = change.after
+                assert isinstance(key, tuple)
+                tables[key] = change.after
+            elif change.entity is Entity.OVERRIDE:
+                if isinstance(key, Ref):
+                    params.pop(key, None)
+                    added.discard(key)
+                else:
+                    assert isinstance(key, tuple)
+                    tables.pop(key, None)
             else:
-                raise ModelError(f"a variant cannot change the {change.entity} {change.key!r}")
-        return VariantOverlay(params, tables)
+                raise ModelError(f"a variant cannot change the {change.entity} {key!r}")
+        return VariantOverlay(params, tables, frozenset(added))
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,9 +262,11 @@ class Backend(Protocol):
         """All tags by name."""
         ...
 
-    def create_variant(self, variant: VariantRecord) -> None:
-        """Persist a new variant. Raises :class:`~cosmovars.errors.ModelError` if one of
-        that name exists, ignoring case, or if its pinned revision cannot be kept."""
+    def create_variant(self, variant: VariantRecord, revision: Revision | None = None) -> None:
+        """Persist a new variant, with its first ``revision`` if it has one (its head and
+        overlay already include it), all at once. Raises
+        :class:`~cosmovars.errors.ModelError` if one of that name exists, ignoring case, or
+        if its pinned revision cannot be kept."""
         ...
 
     def variants(self) -> Mapping[str, VariantRecord]:

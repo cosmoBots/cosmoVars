@@ -8,20 +8,25 @@ from pathlib import Path
 import pytest
 
 from cosmovars import (
+    ConflictError,
     HeadMovedError,
+    LockedParameterError,
     ModelError,
     SemanticsUnavailableWarning,
     Store,
+    StrictCommitError,
     Variant,
     current_semantics,
 )
-from cosmovars.backends import Entity
+from cosmovars.backends import Entity, OperationKind
+from cosmovars.model import Ref, split_table
 
 pytestmark = pytest.mark.milestone("M4")
 STEP_4 = pytest.mark.milestone("M4", step=4)
 STEP_5 = pytest.mark.milestone("M4", step=5)
 STEP_6 = pytest.mark.milestone("M4", step=6)
 PERSISTENT = ["p.sqlite3", "p.cvstore"]
+ALL = ["memory", *PERSISTENT]
 
 
 @pytest.fixture
@@ -31,6 +36,11 @@ def base(store: Store) -> Store:
     store.set("t.b", "a * 10")
     store.set("u.x", "t.b + 1")
     return store
+
+
+def opened(tmp_path: Path, name: str) -> Store:
+    """A new store: in memory, or in the file ``name`` under ``tmp_path``."""
+    return Store() if name == "memory" else Store.open(tmp_path / name)
 
 
 def fill(store: Store) -> Store:
@@ -254,7 +264,7 @@ def test_variant_takes_no_writes_while_the_semantics_is_unavailable(
     assert store.backend.variant_revisions("v")[-1].semantics == current_semantics()
 
 
-# --- later steps ------------------------------------------------------------------------
+# --- step 5: sessions, save_as_variant, log, orphans, reset ----------------------------
 @STEP_5
 @pytest.mark.req("REQ-OVL-005")
 def test_variant_spans_tables_and_sessions_can_be_saved(base: Store) -> None:
@@ -292,6 +302,211 @@ def test_variant_has_its_own_history(base: Store) -> None:
     assert len(v.log()) == 2
 
 
+@STEP_5
+@pytest.mark.req("REQ-OVL-008", "REQ-OVL-010")
+def test_a_variant_session_rebases_on_the_head_it_follows(base: Store) -> None:
+    v = base.create_variant("v")
+    v.set("t.a", "2")
+    with v.session() as s:
+        s.set("u.x", "t.b + 5")
+        assert (s.value("u.x"), v.value("u.x")) == (25, 21)
+        base.set("t.b", "a * 100")  # the base moves meanwhile, elsewhere
+        report = s.commit("mine")
+    assert report.rebased
+    assert (report.revision, v.head) == (2, 2)
+    assert (v.value("u.x"), base.value("u.x")) == (205, 101)
+    assert [(r.message, r.base) for r in v.log()] == [("mine", base.head), ("", 5)]
+
+
+@STEP_5
+@pytest.mark.req("REQ-OVL-008")
+def test_a_variant_session_conflicts_with_the_base_and_the_variant(base: Store) -> None:
+    v = base.create_variant("v")
+    s = v.session()
+    s.set("t.b", "a * 2")
+    base.set("t.b", "a * 3")
+    assert [c.ref for c in s.conflicts()] == ["t.b"]
+    with pytest.raises(ConflictError):
+        s.commit()
+    s.commit(on_conflict="ours")
+    assert v.value("t.b") == 2
+    theirs = v.diff().definitions["t.b"][0]
+    assert theirs is not None
+    assert theirs.expression == "a * 3"
+    s = v.session()
+    s.set("t.a", "7")
+    v.set("t.a", "8")  # a direct write to the variant
+    with pytest.raises(ConflictError):
+        s.commit()
+    s.apply({"t.a": "theirs"})
+    s.commit()
+    assert v.value("t.a") == 8
+    with v.session() as s, pytest.raises(ModelError, match="cannot be saved"):
+        s.save_as_variant("w")
+
+
+@STEP_5
+def test_no_variant_session_inside_a_transaction(base: Store) -> None:
+    v = base.create_variant("v")
+    with base.transaction(), pytest.raises(ModelError, match="transaction"):
+        v.session()
+
+
+@STEP_5
+@pytest.mark.req("REQ-OVL-005", "REQ-DEP-009")
+@pytest.mark.parametrize("name", ALL)
+def test_save_as_variant_is_all_or_nothing(tmp_path: Path, name: str) -> None:
+    store = fill(opened(tmp_path, name))
+    store.create_variant("taken")
+    s = store.session()
+    s.set("t.a", "b")  # a cycle: rejected by the store's policy
+    with pytest.raises(StrictCommitError):
+        s.save_as_variant("v")
+    with pytest.raises(ModelError, match="exists"):
+        s.save_as_variant("Taken")
+    assert store.variants() == ["taken"]
+    s.set("t.a", "3")  # still open, with its changes
+    s.create_table("w")
+    s.set("w.y", "t.b")
+    v = s.save_as_variant("v", message="three", author="ana")
+    with pytest.raises(ModelError, match="closed"):
+        s.set("t.a", "4")
+    assert (v.head, v.author, v.message, v.value("w.y")) == (1, "ana", "three", 30)
+    assert store.value("t.a") == 1
+    assert store.variant("v") is v
+    v.set("t.a", "4")  # it writes like any variant
+    if name == "memory":
+        return
+    again = Store.open(tmp_path / name).variant("v")
+    assert (again.head, again.value("w.y"), again.orphans()) == (2, 40, [])
+    if name == "p.sqlite3":
+        first = again.log()[-1]
+        assert (first.id, first.base, first.message) == (1, 5, "three")
+
+
+@STEP_5
+@pytest.mark.req("REQ-OVL-005")
+def test_save_as_variant_without_changes_or_over_a_pinned_base(base: Store) -> None:
+    empty = base.session().save_as_variant("empty")
+    assert (empty.head, empty.diff().definitions) == (None, {})
+    s = base.session()
+    s.set("t.b", "a * 2")
+    old = s.save_as_variant("old", track=3)  # r3: tables t and u, and t.a
+    assert (old.base_revision, old.value("t.b"), old.find(tags=())) == (3, 2, ["t.a", "t.b"])
+    assert old.orphans() == []  # t.b did not exist in its base: the variant created it
+
+
+@STEP_5
+@pytest.mark.req("REQ-OVL-005")
+def test_save_as_variant_respects_a_lock_taken_meanwhile(base: Store) -> None:
+    s = base.session()
+    s.set("t.a", "2")
+    base.lock("t.a")
+    with pytest.raises(LockedParameterError):
+        s.save_as_variant("v")
+    assert base.variants() == []
+    s.discard()
+
+
+@STEP_5
+@pytest.mark.req("REQ-OVL-014")
+@pytest.mark.parametrize("name", ["memory", "p.sqlite3"])
+def test_variant_log_records_its_base(tmp_path: Path, name: str) -> None:
+    store = fill(opened(tmp_path, name))
+    pinned = store.create_variant("pin", track=3)
+    v = store.create_variant("v")
+    v.set("t.a", "2")
+    store.set("t.b", "a * 3")
+    v.set("t.a", "3")
+    pinned.set("t.a", "9")
+    assert [(r.id, r.base) for r in v.log()] == [(2, 6), (1, 5)]
+    assert [r.id for r in v.log(limit=1)] == [2]
+    assert [(r.id, r.base) for r in pinned.log()] == [(1, 3)]
+    assert store.log()[0].base is None
+
+
+@STEP_5
+def test_jsonfile_keeps_no_variant_history(tmp_path: Path) -> None:
+    v = fill(Store.open(tmp_path / "p.cvstore")).create_variant("v")
+    v.set("t.a", "2")
+    with pytest.raises(ModelError):
+        v.log()
+
+
+@STEP_5
+@pytest.mark.req("REQ-OVL-011", "REQ-OVL-006")
+def test_orphans_after_a_rename_in_the_base(base: Store) -> None:
+    v = base.create_variant("v")
+    v.set("t.b", "a * 2")
+    v.set("t.c", "1")  # created by the variant: never an orphan
+    base.rename("t.b", "bb")
+    assert v.orphans() == ["t.b"]
+    assert v.diff().orphans == ("t.b",)
+    assert (v.value("t.b"), v.value("u.x")) == (2, 11)  # u.x now reads t.bb
+    v.reset("t.b")
+    assert v.orphans() == []
+    assert v.find(tags=()) == ["t.a", "t.bb", "t.c", "u.x"]
+
+
+@STEP_5
+@pytest.mark.req("REQ-OVL-005")
+@pytest.mark.parametrize("name", ALL)
+def test_reset_releases_overrides(tmp_path: Path, name: str) -> None:
+    store = fill(opened(tmp_path, name))
+    v = store.create_variant("v")
+    v.set("t.a", "2")
+    v.set("t.c", "5")  # created by the variant
+    v.set_table_description("u", "mine")
+    v.set("u.x", "0")
+    v.create_table("w")
+    v.set("w.y", "1")
+    with pytest.raises(ModelError, match="does not override"):
+        v.reset("t.b")
+    v.reset("t.a")
+    v.reset("t.c")
+    assert (v.value("t.b"), "t.c" in v.find(tags=())) == (10, False)
+    v.reset_table("u")
+    assert (v.table_description("u"), v.value("u.x")) == ("", 11)
+    v.reset_table("w")
+    with pytest.raises(ModelError, match="overrides nothing"):
+        v.reset_table("t")
+    assert v.head == 10
+    assert v.tables() == store.tables()
+    assert v.diff().definitions == v.diff().tables == v.diff().values == {}
+    if name == "memory":
+        again = v
+    else:
+        again = Store.open(tmp_path / name).variant("v")
+        assert again.tables() == ["t", "u"]
+        assert again.find(tags=()) == store.find(tags=())
+        assert again.diff().definitions == {}
+    if name != "p.cvstore":
+        last = again.log()[1]  # reset_table("u")
+        assert [(c.entity, c.key, c.after) for c in last.changes] == [
+            (Entity.OVERRIDE, split_table("u"), None),
+            (Entity.OVERRIDE, Ref.parse("u.x"), None),
+        ]
+        assert last.changes[0].before == "mine"
+        assert last.changes[1].before.expression == "0"
+        assert [(o.kind, o.target) for o in last.operations] == [(OperationKind.RESET, "u")]
+
+
+@STEP_5
+@pytest.mark.req("REQ-OVL-011")
+def test_a_table_the_variant_deletes_stays_deleted(base: Store) -> None:
+    v = base.create_variant("v")
+    v.delete_table("u")
+    v.value("t.a")
+    base.set("u.z", "1")  # the base adds to it
+    assert v.tables() == ["t"]
+    assert v.find(tags=()) == ["t.a", "t.b"]
+    with pytest.raises(ModelError, match="reset_table"):
+        v.reset("u.x")
+    v.reset_table("u")
+    assert (v.value("u.x"), v.value("u.z")) == (11, 1)
+
+
+# --- later steps ------------------------------------------------------------------------
 @STEP_6
 @pytest.mark.req("REQ-OVL-012")
 def test_promote(base: Store) -> None:

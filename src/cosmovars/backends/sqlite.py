@@ -140,6 +140,7 @@ CREATE TABLE variant_revisions (
     message TEXT NOT NULL,
     semantics TEXT NOT NULL,
     operations TEXT NOT NULL,
+    base INTEGER,
     PRIMARY KEY (variant, id)
 );
 CREATE TABLE variant_changes (
@@ -281,7 +282,7 @@ class SQLiteBackend:
         return found
 
     def _revision(self, row: tuple[Any, ...], changes: list[Change]) -> Revision:
-        rev, parent, author, timestamp, message, semantics, operations = row
+        rev, parent, author, timestamp, message, semantics, operations, *base = row
         where = f"{self.path.name}: r{rev}"
         sem = loads(semantics, where)
         return Revision(
@@ -296,6 +297,7 @@ class SQLiteBackend:
                 Operation(OperationKind(op["kind"]), op["target"], op["detail"])
                 for op in loads(operations, where)
             ),
+            base=base[0] if base else None,
         )
 
     def _checkpoint(self, header: StoreHeader, revision: int, text: str) -> StoreState:
@@ -384,21 +386,33 @@ class SQLiteBackend:
         }
 
     # --- variants ---------------------------------------------------------------------
-    def create_variant(self, variant: VariantRecord) -> None:
-        """Insert a new variant; one of the same name, ignoring case, raises ModelError."""
+    def create_variant(self, variant: VariantRecord, revision: Revision | None = None) -> None:
+        """Insert a new variant with its first ``revision``, if any, in one transaction;
+        one of the same name, ignoring case, raises ModelError."""
         import sqlite3
 
         text = _dumps(variant_to_json(variant))
+        rows = None if revision is None else _revision_rows(revision)
         if not self.path.exists():
             self._create()
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             try:
-                db.execute("INSERT INTO variants VALUES (?, ?)", (variant.name, text))
-            except sqlite3.IntegrityError:
-                (found,) = db.execute(
-                    "SELECT name FROM variants WHERE name = ?", (variant.name,)
-                ).fetchone()
-                raise ModelError(f"variant {found!r} exists") from None
+                try:
+                    db.execute("INSERT INTO variants VALUES (?, ?)", (variant.name, text))
+                except sqlite3.IntegrityError:
+                    (found,) = db.execute(
+                        "SELECT name FROM variants WHERE name = ?", (variant.name,)
+                    ).fetchone()
+                    raise ModelError(f"variant {found!r} exists") from None
+                if revision is not None:
+                    assert rows is not None
+                    _insert_variant_revision(db, variant.name, revision, *rows)
+                db.execute("COMMIT")
+            except BaseException:
+                if db.in_transaction:
+                    db.execute("ROLLBACK")
+                raise
 
     def variants(self) -> Mapping[str, VariantRecord]:
         """All variants by name."""
@@ -427,19 +441,7 @@ class SQLiteBackend:
                 variant = self._variant_from_row(name, found[1])
                 if variant.head != expected_head:
                     raise HeadMovedError(expected_head, variant.head)
-                db.execute(
-                    "INSERT INTO variant_revisions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (name, *row),
-                )
-                db.executemany(
-                    "INSERT INTO variant_changes VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    [
-                        (name, revision.id, seq, change.entity.value, *stored)
-                        for seq, (change, stored) in enumerate(
-                            zip(revision.changes, rows, strict=True)
-                        )
-                    ],
-                )
+                _insert_variant_revision(db, name, revision, row, rows)
                 updated = dataclasses.replace(
                     variant,
                     head=revision.id,
@@ -466,7 +468,7 @@ class SQLiteBackend:
                 db.execute("COMMIT")
                 raise ModelError(f"no variant {name!r}")
             rows = db.execute(
-                "SELECT id, parent, author, timestamp, message, semantics, operations "
+                "SELECT id, parent, author, timestamp, message, semantics, operations, base "
                 "FROM variant_revisions WHERE variant = ? AND id > ? AND id <= ? ORDER BY id",
                 (name, since or 0, last),
             ).fetchall()
@@ -552,6 +554,28 @@ def _revision_rows(
     return row, rows
 
 
+def _insert_variant_revision(
+    db: sqlite3.Connection,
+    name: str,
+    revision: Revision,
+    row: tuple[Any, ...],
+    rows: list[tuple[str, str | None, str | None]],
+) -> None:
+    """Write a revision of the variant ``name`` and its changes, as given by
+    :func:`_revision_rows`."""
+    db.execute(
+        "INSERT INTO variant_revisions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (name, *row, revision.base),
+    )
+    db.executemany(
+        "INSERT INTO variant_changes VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            (name, revision.id, seq, change.entity.value, *stored)
+            for seq, (change, stored) in enumerate(zip(revision.changes, rows, strict=True))
+        ],
+    )
+
+
 def _change_row(change: Change) -> tuple[str, str | None, str | None]:
     """``key``, ``before`` and ``after`` of a change as stored in ``changes``."""
     if change.entity is Entity.PARAMETER:
@@ -571,6 +595,16 @@ def _change_row(change: Change) -> tuple[str, str | None, str | None]:
         values = [
             None if v is None else semantics_to_json(v) for v in (change.before, change.after)
         ]
+    elif change.entity is Entity.OVERRIDE and isinstance(change.key, Ref):
+        # The kind is stored: "aero.alas" may name a table or a parameter.
+        key = str(change.key)
+        p = change.before
+        definition = None if p is None else parameter_to_json(p)
+        values = [{"kind": "parameter", "definition": definition}, None]
+    elif change.entity is Entity.OVERRIDE:
+        assert isinstance(change.key, tuple)
+        key = qualified_table(change.key)
+        values = [{"kind": "table", "description": change.before}, None]
     else:
         raise ModelError(f"the sqlite backend cannot store {change.entity} {change.key!r}")
     before, after = (None if v is None else _dumps(v) for v in values)
@@ -608,6 +642,16 @@ def _change_from_row(
         return Change(kind, ref, params[0], params[1])
     if kind is Entity.TABLE:
         return Change(kind, split_table(key), values[0], values[1])
+    if kind is Entity.OVERRIDE:
+        before = values[0]
+        if not isinstance(before, dict) or before.get("kind") not in ("parameter", "table"):
+            raise ModelError(f"{where}: an override is of a parameter or of a table")
+        if before["kind"] == "table":
+            return Change(kind, split_table(key), before.get("description"), None)
+        ref = Ref.parse(key)
+        definition = before.get("definition")
+        param = None if definition is None else parameter_from_json(ref.name, definition, where)
+        return Change(kind, ref, param, None)
     if key == "semantics":
         sems = [None if v is None else semantics_from_json(v, where) for v in values]
         return Change(kind, key, sems[0], sems[1])

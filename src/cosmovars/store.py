@@ -105,6 +105,9 @@ class _Work:
     #: Parameters whose definition was installed or removed (to publish them).
     defined: dict[Ref, None] = field(default_factory=dict)
     tables_changed: bool = False
+    #: In a variant: the overrides it releases (``Entity.OVERRIDE`` changes). When there
+    #: are any, they are the revision's changes: the entities follow the base again.
+    released: list[Change] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -513,7 +516,7 @@ class Store(ParameterSpace):
         Returns the new errors the policy accepted. A write that leaves the definitions as
         they were publishes nothing: no revision.
         """
-        changes = self._changes(work)
+        changes = tuple(work.released) or self._changes(work)
         if not changes:
             return {}
         new_errors: dict[str, ErrorInfo] = {}
@@ -555,6 +558,7 @@ class Store(ParameterSpace):
                 semantics=semantics,
                 changes=changes,
                 operations=tuple(work.operations),
+                base=None if self._variant_of is None else self._variant_of.head,
             )
             self.backend.append_revision(self._head, revision)
             # A variant's values are those of its base revision with its overlay (ADR-0007).
@@ -1201,7 +1205,12 @@ class Store(ParameterSpace):
 
     @_locked
     def _overlaid(
-        self, overlay: VariantOverlay, line: _VariantLine, head: int | None, main: Store
+        self,
+        overlay: VariantOverlay,
+        line: Backend,
+        head: int | None,
+        main: Store,
+        refusal: str = "cannot read a variant inside a transaction",
     ) -> Store:
         """The private store of a variant: the published state of this store (its base)
         with ``overlay`` over it, evaluated incrementally (ADR-0007). Its writes are
@@ -1211,7 +1220,7 @@ class Store(ParameterSpace):
         An override whose table the base deleted keeps that table in the variant
         (REQ-OVL-011).
         """
-        space = self._copy(line, "cannot read a variant inside a transaction")
+        space = self._copy(line, refusal)
         space.strict = main.strict
         space._semantics = main._semantics
         space._header = main._header
@@ -1260,7 +1269,7 @@ class Store(ParameterSpace):
                 if base.tables.get(key) is not None:
                     self._set_table(work, key, base.tables[key])
             for ref in _changed(old.params, base.params):
-                if ref not in overlay.params:
+                if ref not in overlay.params and overlay.tables.get(ref.table_key, "") is not None:
                     self._put(work, ref, base.params.get(ref))
             for key in tables:
                 if base.tables.get(key) is None and key not in kept:
@@ -1343,7 +1352,7 @@ class Store(ParameterSpace):
         )
 
     def _overlay_of(self, overlay: Overlay) -> tuple[Store, _OverlayLog]:
-        if not isinstance(overlay, _StoreSession) or overlay._store is not self:
+        if not isinstance(overlay, _StoreSession) or not overlay._commits_into(self):
             raise ModelError("the session belongs to another store")
         fork = overlay._writer()
         assert fork._overlay is not None
@@ -1521,13 +1530,20 @@ class Store(ParameterSpace):
         case), an unknown revision or tag, or, in a jsonfile store, a revision that is
         neither the head nor tagged.
         """
+        self.backend.create_variant(self._new_variant(name, track, message, author))
+        return self.variant(name)
+
+    def _new_variant(
+        self, name: str, track: Track, message: str, author: str | None
+    ) -> VariantRecord:
+        """The record of a new, empty variant, after checking its name and ``track``."""
         validate_variant_name(name)
         if isinstance(track, int):
             if self.head is None or not 1 <= track <= self.head:
                 raise ModelError(f"no revision r{track}")
         elif track != "head" and track not in self.backend.tags():
             raise ModelError(f"no tag {track!r}")
-        record = VariantRecord(
+        return VariantRecord(
             name=name,
             track=track,
             created=datetime.now(UTC),
@@ -1536,8 +1552,19 @@ class Store(ParameterSpace):
             head=None,
             overlay=VariantOverlay(),
         )
-        self.backend.create_variant(record)
-        return self.variant(name)
+
+    def _tracked(self, track: Track) -> Store:
+        """The store a variant with this ``track`` reads its base from: this one, or a
+        pinned revision evaluated once (its definitions, not the frozen values of a tag)."""
+        if track == "head":
+            return self
+        revision = track
+        if isinstance(revision, str):
+            tag = self.backend.tags().get(revision)
+            if tag is None:
+                raise ModelError(f"no tag {revision!r}")
+            revision = tag.revision
+        return self.at(revision)._store
 
     def variant(self, name: str) -> Variant:
         """The variant ``name``; :class:`~cosmovars.errors.ModelError` if there is none.
@@ -2122,6 +2149,13 @@ class _StoreSession(_Delegating, Session):
         state = "closed" if self._space is None else f"over r{self._store.head}"
         return f"<Session {state}>"
 
+    def _target(self) -> Store:
+        """The store its commit goes into, up to date."""
+        return self._store
+
+    def _commits_into(self, store: Store) -> bool:
+        return store is self._store
+
     def _reader(self) -> Store:
         """The private store, with its values evaluated, to read them."""
         fork = self._writer()
@@ -2148,7 +2182,7 @@ class _StoreSession(_Delegating, Session):
         ``strict=None`` uses the store's policy (``Store.strict``, ADR-0005). If the commit
         is rejected the session stays open, with its changes.
         """
-        report = self._store._commit_overlay(
+        report = self._target()._commit_overlay(
             self, message, on_conflict=on_conflict, strict=strict, author=author
         )
         self._space = None
@@ -2167,8 +2201,9 @@ class _StoreSession(_Delegating, Session):
         fork = self._writer()
         log = fork._overlay
         assert log is not None
+        target = self._target()
         with fork._lock:
-            every = self._store._conflicts(fork._published, log, self._store._published)
+            every = target._conflicts(fork._published, log, target._published)
             return [c for c in every if not _settled(log, c)]
 
     def apply(self, resolution: Mapping[str, Literal["ours", "theirs"]]) -> None:
@@ -2176,7 +2211,7 @@ class _StoreSession(_Delegating, Session):
         version in the session; ``"ours"`` keeps the session's, until the head changes
         that version again (ADR-0007). Raises :class:`~cosmovars.errors.ModelError` for
         a ``ref`` with no conflict."""
-        self._store._resolve(self, resolution)
+        self._target()._resolve(self, resolution)
 
     def diff(self) -> Diff:
         """Definitions the session changed and values that differ from its base
@@ -2201,6 +2236,85 @@ class _StoreSession(_Delegating, Session):
         """Resolved values with the session's changes (its revision is ``None`` once the
         session has changed anything: those values belong to no revision)."""
         return self._reader().snapshot()
+
+    def save_as_variant(
+        self,
+        name: str,
+        *,
+        track: Track = "head",
+        message: str = "",
+        author: str | None = None,
+    ) -> Variant:
+        """Persist the session's changes as the new variant ``name`` and close the session
+        (ADR-0007); see :meth:`Store.create_variant` for ``track``.
+
+        All at once: the variant is evaluated in memory, the store's ``strict`` policy
+        applies, and the variant is persisted with its first revision. The session's
+        changes override its base where both changed something (no conflicts); a parameter
+        locked in the base since the session began raises
+        :class:`~cosmovars.errors.LockedParameterError`. If it is rejected the session
+        stays open, with its changes.
+        """
+        main = self._store
+        record = main._new_variant(name, track, message, author)
+        if name.casefold() in {n.casefold() for n in main.backend.variants()}:
+            raise ModelError(f"variant {name!r} exists")
+        fork = self._writer()
+        log = fork._overlay
+        assert log is not None
+        line = _NewVariantLine(main.backend, record)
+        with fork._lock:
+            if log.closed:
+                raise ModelError(_CLOSED)
+            space = main._tracked(track)._overlaid(
+                VariantOverlay(), line, None, main, "cannot save a session inside a transaction"
+            )
+            space._commit_locked(fork, log, message, "ours", None, author)
+            if line.created is None:  # nothing changed: an empty variant
+                try:
+                    main.backend.create_variant(record)
+                except BaseException:
+                    log.closed = False
+                    raise
+                line.created = record
+        variant = _StoreVariant(main, line.created)
+        space.backend = _VariantLine(variant)
+        variant._space = space
+        with main._lock:
+            main._variants[name] = variant
+        self._space = None
+        return variant
+
+
+class _VariantSession(_StoreSession):
+    """A session over a variant: its commit is one revision of the variant, over the
+    variant's state at that moment (with the head it follows, if it moved)."""
+
+    def __init__(self, variant: _StoreVariant, fork: Store) -> None:
+        super().__init__(variant._store, fork)
+        self._variant = variant
+
+    def __repr__(self) -> str:
+        state = "closed" if self._space is None else "open"
+        return f"<Session of the variant {self._variant.name!r}, {state}>"
+
+    def _target(self) -> Store:
+        return self._variant._writer()
+
+    def _commits_into(self, store: Store) -> bool:
+        line = store.backend
+        return isinstance(line, _VariantLine) and line._variant is self._variant
+
+    def save_as_variant(
+        self,
+        name: str,
+        *,
+        track: Track = "head",
+        message: str = "",
+        author: str | None = None,
+    ) -> Variant:
+        """Not for a session of a variant, which commits into it: ModelError."""
+        raise ModelError("a session of a variant commits into it; it cannot be saved as another")
 
 
 class _StoreVariant(_Delegating, Variant):
@@ -2253,20 +2367,119 @@ class _StoreVariant(_Delegating, Variant):
                 base = self._store._published
                 if space._variant_of is not base:
                     space._advance(base, self._record.overlay, self._store)
+            space.strict = self._store.strict
             return space
 
     def _base_store(self) -> Store:
         if self.track == "head":
             return self._store
         if self._base is None:
-            revision = self.track
-            if isinstance(revision, str):
-                tag = self._store.backend.tags().get(revision)
-                if tag is None:
-                    raise ModelError(f"no tag {revision!r}")
-                revision = tag.revision
-            self._base = self._store.at(revision)._store
+            self._base = self._store._tracked(self.track)
         return self._base
+
+    # --- editing (ADR-0007) --------------------------------------------------------------
+    def session(self) -> Session:
+        """Open a session over the variant: its commit is one revision of the variant,
+        rebased on the variant as it is then (and on the head it follows, if it moved)."""
+        with self._store._lock:
+            if self._store._work is not None:
+                raise ModelError("cannot open a session inside a transaction")
+        return _VariantSession(self, self._writer()._fork())
+
+    def log(self, *, limit: int | None = None) -> list[Revision]:
+        """Its own history, newest first: the last ``limit`` revisions, or all
+        (REQ-OVL-014). Each records the revision of the base it was made over
+        (``Revision.base``). Raises :class:`~cosmovars.errors.ModelError` for a jsonfile
+        store, whose history lives in git."""
+        head = self.head
+        since = None if limit is None or head is None else max(head - limit, 0)
+        return list(reversed(self._store.backend.variant_revisions(self.name, since)))
+
+    def orphans(self) -> list[str]:
+        """Overrides of parameters the base no longer has (deleted or renamed there), kept
+        by the variant (REQ-OVL-011). Parameters the variant created are not orphans."""
+        space = self._writer()
+        with space._lock:
+            return self._orphans(space)
+
+    def _orphans(self, space: Store) -> list[str]:
+        overlay, base = self._record.overlay, space._variant_of
+        assert base is not None
+        return sorted(
+            str(ref)
+            for ref, param in overlay.params.items()
+            if param is not None and ref not in overlay.added and base.params.get(ref) is None
+        )
+
+    def reset(self, ref: str) -> None:
+        """Release the override of the parameter ``ref``: it follows the base again (or
+        disappears, if the base does not have it). One revision of the variant. Raises
+        :class:`~cosmovars.errors.ModelError` if the variant does not override it, or if
+        the variant deleted its table (release the table with :meth:`reset_table`)."""
+        target = Ref.parse(ref)
+        key = target.table_key
+        space = self._writer()
+        with space._lock:
+            overlay, base = self._record.overlay, space._variant_of
+            assert base is not None
+            if target not in overlay.params:
+                raise ModelError(f"the variant does not override {ref!r}")
+            param = base.params.get(target)
+            if param is not None and key not in space._tables:
+                raise ModelError(
+                    f"the variant deletes the table {qualified_table(key)!r}: "
+                    "release it with reset_table"
+                )
+
+            def action(work: _Work) -> None:
+                work.operations.append(Operation(OperationKind.RESET, str(target)))
+                work.released.append(Change(Entity.OVERRIDE, target, overlay.params[target], None))
+                space._put(work, target, param)
+                orphaned_table = (
+                    key in space._tables
+                    and key not in base.tables
+                    and key not in overlay.tables
+                    and not any(r.table_key == key for r in space._params)
+                )
+                if orphaned_table:
+                    space._set_table(work, key, None)
+
+            space._write(action)
+
+    def reset_table(self, name: str) -> None:
+        """Release the override of the table ``name`` and of its parameters: the table
+        follows the base again (or disappears, if the base does not have it). One revision
+        of the variant. Raises :class:`~cosmovars.errors.ModelError` if the variant
+        overrides neither the table nor any of its parameters."""
+        key = split_table(name)
+        space = self._writer()
+        with space._lock:
+            overlay, base = self._record.overlay, space._variant_of
+            assert base is not None
+            released = [
+                Change(Entity.OVERRIDE, ref, param, None)
+                for ref, param in sorted(overlay.params.items())
+                if ref.table_key == key
+            ]
+            if key in overlay.tables:
+                released.insert(0, Change(Entity.OVERRIDE, key, overlay.tables[key], None))
+            if not released:
+                raise ModelError(f"the variant overrides nothing in the table {name!r}")
+            description = base.tables.get(key)
+            members = {r for r in space._params if r.table_key == key}
+            members |= {r for r in base.params.flat() if r.table_key == key}
+
+            def action(work: _Work) -> None:
+                work.operations.append(Operation(OperationKind.RESET, qualified_table(key)))
+                work.released.extend(released)
+                if description is not None:
+                    space._set_table(work, key, description)
+                for ref in sorted(members):
+                    space._put(work, ref, base.params.get(ref))
+                if description is None and key in space._tables:
+                    space._set_table(work, key, None)
+
+            space._write(action)
 
     def diff(self) -> Diff:
         """Definitions, tables and values that differ from its base (REQ-OVL-006); a
@@ -2275,6 +2488,7 @@ class _StoreVariant(_Delegating, Variant):
         with space._lock:  # the published state and the overlay, of the same write
             base, current = space._variant_of, space._published
             touched = sorted(self._record.overlay.params)
+            orphans = tuple(self._orphans(space))
         assert base is not None
         definitions = {}
         for ref in touched:
@@ -2282,7 +2496,8 @@ class _StoreVariant(_Delegating, Variant):
             if pair[0] != pair[1]:
                 definitions[str(ref)] = pair
         values = _value_changes(base.snapshot, current.snapshot)
-        return Diff(definitions=definitions, values=values, tables=_table_changes(base, current))
+        tables = _table_changes(base, current)
+        return Diff(definitions=definitions, values=values, tables=tables, orphans=orphans)
 
     def snapshot(self) -> Snapshot:
         """Resolved values of the variant; their revision is the one of the base."""
@@ -2305,6 +2520,26 @@ class _VariantLine(MemoryBackend):
         variant._record = dataclasses.replace(
             record, head=revision.id, overlay=record.overlay.with_changes(revision.changes)
         )
+
+
+class _NewVariantLine(MemoryBackend):
+    """Where a session being saved as a variant writes: its first revision creates the
+    variant, with it, in the store's backend (``save_as_variant``)."""
+
+    def __init__(self, backend: Backend, record: VariantRecord) -> None:
+        super().__init__()
+        self._backend = backend
+        self._record = record
+        self.created: VariantRecord | None = None
+
+    def append_revision(self, expected_head: int | None, revision: Revision) -> None:
+        """Persist the variant with ``revision`` as its first revision."""
+        assert expected_head is None
+        record = dataclasses.replace(
+            self._record, head=revision.id, overlay=VariantOverlay().with_changes(revision.changes)
+        )
+        self._backend.create_variant(record, revision)
+        self.created = record
 
 
 _CLOSED = "the session is closed: it was committed or discarded"

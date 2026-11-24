@@ -96,7 +96,7 @@ _TAG_FIELDS = {
     "definitions",
 }
 _VARIANT_FIELDS = {"track", "created", "author", "message", "head", "overlay", "base"}
-_OVERLAY_FIELDS = {"parameters", "tables"}
+_OVERLAY_FIELDS = {"parameters", "tables", "added"}
 _STATE_FIELDS = {"tables", "default_units", "semantics"}
 _VALUE_FIELDS = {
     "value",
@@ -313,8 +313,9 @@ class JsonFileBackend:
         return sorted(folder.glob("*.json")) if folder.is_dir() else []
 
     # --- variants ---------------------------------------------------------------------
-    def create_variant(self, variant: VariantRecord) -> None:
-        """Write ``variants/<name>.json``, created exclusively. A variant pinned to a
+    def create_variant(self, variant: VariantRecord, revision: Revision | None = None) -> None:
+        """Write ``variants/<name>.json``, created exclusively; its overlay already holds
+        ``revision``, which is not kept (git keeps the history). A variant pinned to a
         revision id keeps the definitions of that revision, which must be the head or have
         a tag, so the store can read it later without git."""
         data = variant_to_json(variant)
@@ -611,6 +612,8 @@ def variant_to_json(variant: VariantRecord) -> dict[str, Any]:
             },
         },
     }
+    if overlay.added:
+        data["overlay"]["added"] = sorted(str(ref) for ref in overlay.added)
     if variant.author:
         data["author"] = variant.author
     if variant.message:
@@ -644,6 +647,12 @@ def variant_from_json(name: str, data: Any, where: str) -> VariantRecord:
         if value is not None and not isinstance(value, str):
             raise ModelError(f"{where}: table {text!r} must be a description or null")
         tables[split_table(text)] = value
+    added = overlay.get("added", [])
+    if not isinstance(added, list) or not all(isinstance(a, str) for a in added):
+        raise ModelError(f"{where}: added must be a list of parameter references")
+    created_refs = frozenset(Ref.parse(text) for text in added)
+    if not created_refs <= params.keys():
+        raise ModelError(f"{where}: added names parameters the overlay does not hold")
     return VariantRecord(
         name=name,
         track=track,
@@ -651,7 +660,7 @@ def variant_from_json(name: str, data: Any, where: str) -> VariantRecord:
         author=_typed(obj, "author", str, where, ""),
         message=_typed(obj, "message", str, where, ""),
         head=head,
-        overlay=VariantOverlay(params, tables),
+        overlay=VariantOverlay(params, tables, created_refs),
     )
 
 
