@@ -7,6 +7,7 @@ import dataclasses
 import functools
 import re
 import threading
+import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
@@ -39,6 +40,7 @@ from cosmovars.errors import (
     CycleError,
     LockedParameterError,
     ModelError,
+    SemanticsUnavailableWarning,
     StrictCommitError,
     UnitError,
     UnresolvedReferenceError,
@@ -77,7 +79,7 @@ from cosmovars.overlay import (
     Track,
     Variant,
 )
-from cosmovars.semantics import ENGINE_SEMANTICS, Semantics, StoreHeader
+from cosmovars.semantics import Semantics, StoreHeader, current_semantics, semantics_of
 from cosmovars.units import get_unit_system, to_astropy
 from cosmovars.units.base import UnitSystem
 
@@ -85,7 +87,6 @@ Edges = dict[Node, frozenset[Ref] | None]
 
 #: A bare number: completed with the declared unit when saved (REQ-PAR-008).
 _BARE_NUMBER = re.compile(r"\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*")
-_CONSTANTS_EDITION = "CODATA-2022"
 #: What a probe of an operand may raise while completing literals (ADR-0018).
 _PROBE_ERRORS = (CosmovarsError, ArithmeticError, TypeError, ValueError)
 
@@ -234,11 +235,17 @@ class Store(ParameterSpace):
         self._overlay: _OverlayLog | None = None  # set only in a session's private store
         self._semantics: Semantics | None = None
         state = self.backend.load()
+        # The header in work (adopt_semantics changes it) and the semantics published.
         self._header = state.header
+        self._pinned = state.header.semantics
         self._head: int | None = state.head
         self._snapshot = Snapshot({}, state.head)
         self._default_units: tuple[str, ...] = tuple(state.default_units)
-        frozen = self.backend.frozen if isinstance(self.backend, _StateBackend) else None
+        frozen = None
+        if isinstance(self.backend, _StateBackend):
+            frozen = self.backend.frozen  # Store.at warns, as it reads a revision
+        elif self._pinned != self._current_semantics():
+            warnings.warn(_unavailable("the store", self._pinned), SemanticsUnavailableWarning, 2)
         self._load(state.tables, frozen)
         self._published = _Published(
             Layered(self._params),
@@ -310,8 +317,12 @@ class Store(ParameterSpace):
     # --- metadata -----------------------------------------------------------------------
     @property
     def header(self) -> StoreHeader:
-        """Format and semantics header (ADR-0016), as the backend loaded it."""
-        return self._header
+        """Format and semantics header (ADR-0016): ``semantics`` is the one the store is
+        pinned to, which only :meth:`adopt_semantics` changes."""
+        header = self._header
+        if header.semantics != self._pinned:  # an adoption in progress
+            header = dataclasses.replace(header, semantics=self._pinned)
+        return header
 
     @property
     def head(self) -> int | None:
@@ -507,6 +518,12 @@ class Store(ParameterSpace):
             self._overlay.operations.extend(work.operations)
             self._overlay.pending.update(work.changed)
         else:
+            semantics = self._header.semantics
+            if semantics != self._current_semantics():
+                raise ModelError(
+                    f"{_unavailable('the store', semantics)}: it takes no writes until it "
+                    "adopts the current one with adopt_semantics(current_semantics())"
+                )
             if work.changed:
                 if evaluated is not None:
                     snapshot, touched = evaluated
@@ -529,7 +546,7 @@ class Store(ParameterSpace):
                 author=author,
                 timestamp=datetime.now(UTC),
                 message=message,
-                semantics=self._current_semantics(),
+                semantics=semantics,
                 changes=changes,
                 operations=tuple(work.operations),
             )
@@ -538,6 +555,7 @@ class Store(ParameterSpace):
                 snapshot = snapshot.with_revision(revision_id)
             snapshot.revision = revision_id
             self._head = revision_id
+            self._pinned = semantics
         self._snapshot = snapshot
         before = self._published
         params = before.params
@@ -602,6 +620,10 @@ class Store(ParameterSpace):
                     Entity.SETTING, "default_units", published.default_units, self._default_units
                 )
             )
+        if self._pinned != self._header.semantics:
+            settings.append(
+                Change(Entity.SETTING, "semantics", self._pinned, self._header.semantics)
+            )
         return (
             *(change for change in tables if change.after is not None),
             *params,
@@ -642,12 +664,10 @@ class Store(ParameterSpace):
         return accepted
 
     def _current_semantics(self) -> Semantics:
+        """The semantics this store evaluates with: the only one available (ADR-0016)."""
         if self._semantics is None:
-            self._semantics = Semantics(
-                engine=ENGINE_SEMANTICS,
-                constants=_CONSTANTS_EDITION,
-                units=self._unit_system().fingerprint(),
-            )
+            units = self._units
+            self._semantics = current_semantics() if units is None else semantics_of(units)
         return self._semantics
 
     # --- definitions: the single place that touches parameters and graph -----------------
@@ -1150,6 +1170,7 @@ class Store(ParameterSpace):
         fork._overlay = _OverlayLog(self._published)
         fork._semantics = self._semantics
         fork._header = self._header
+        fork._pinned = self._pinned
         fork._head = self._head
         fork._snapshot = self._snapshot
         fork._default_units = self._default_units
@@ -1404,11 +1425,22 @@ class Store(ParameterSpace):
         """Read-only view of the store at a revision id or tag name (REQ-VER-002).
 
         Definitions come from the backend (from its closest full state, REQ-VER-008). A
-        revision is evaluated with the current semantics; a tag shows its frozen values,
-        not evaluated again (REQ-VER-007): ``at(tag.revision)`` evaluates them. Raises
-        :class:`~cosmovars.errors.ModelError` for an unknown tag or a revision the backend
-        does not have (a jsonfile store has only its head and the revisions of its tags).
+        revision is evaluated with the semantics it recorded; when that one is not
+        available, with the current one, and with a
+        :class:`~cosmovars.errors.SemanticsUnavailableWarning` (ADR-0016). A tag shows its
+        frozen values, not evaluated again (REQ-VER-007): ``at(tag.revision)`` evaluates
+        them. Raises :class:`~cosmovars.errors.ModelError` for an unknown tag or a revision
+        the backend does not have (a jsonfile store has only its head and the revisions of
+        its tags).
         """
+        view = self._at(revision)
+        if view.tag is None and view._store._pinned != self._current_semantics():
+            where = f"r{view.revision}"
+            warnings.warn(_unavailable(where, view._store._pinned), SemanticsUnavailableWarning, 2)
+        return view
+
+    def _at(self, revision: int | str) -> RevisionView:
+        """:meth:`at` without the warning."""
         if isinstance(revision, str):
             tag = self.backend.tags().get(revision)
             if tag is None:
@@ -1516,7 +1548,8 @@ class Store(ParameterSpace):
         semantics and the package version that computed them (REQ-VER-003, REQ-VER-007).
 
         The values of the head are the published ones; an older revision is evaluated
-        with the current semantics, as :meth:`at` does. A tag is not a revision: the head
+        as :meth:`at` does. The tag records the semantics that computed its values: the
+        current one, the only one available (ADR-0016). A tag is not a revision: the head
         does not move. Tags are immutable: they cannot be replaced or deleted.
 
         Raises :class:`~cosmovars.errors.ModelError` for an invalid name (letters, digits,
@@ -1580,9 +1613,75 @@ class Store(ParameterSpace):
         planned("M4", "Store.mounts")
 
     # --- semantics (ADR-0016) ------------------------------------------------------------
-    def adopt_semantics(self, semantics: Semantics, *, message: str = "") -> CommitReport:
-        """Switch to a new evaluation semantics with an impact report (REQ-SEM-006)."""
-        planned("M4", "Store.adopt_semantics")
+    def adopt_semantics(
+        self, semantics: Semantics, *, message: str = "", author: str | None = None
+    ) -> SemanticsReport:
+        """Pin the store to ``semantics`` with a new revision, and report the values that
+        change (REQ-SEM-006, REQ-SEM-007).
+
+        Only the current semantics (:func:`~cosmovars.current_semantics`) is available;
+        any other raises :class:`~cosmovars.errors.ModelError`. A store pinned to a
+        semantics that is not available evaluates with the current one and takes no writes
+        until it adopts it. The report compares the values of the head before and after,
+        and the frozen values of every tag of another semantics with its revision
+        evaluated with the new one. Adopting the semantics the store is pinned to creates
+        no revision.
+        """
+        current = self._current_semantics()
+        if semantics != current:
+            raise ModelError(
+                f"semantics {_describe(semantics)} is not available: this cosmovars "
+                f"evaluates with {_describe(current)} only"
+            )
+        with self._lock:
+            if self._work is not None:
+                raise ModelError("cannot adopt a semantics inside a transaction")
+            before = self._published
+            previous = self._pinned
+            if previous != semantics:
+                header = self._header
+                work = _Work(operations=[Operation(OperationKind.SEMANTICS)])
+                self._header = dataclasses.replace(header, semantics=semantics)
+                work.undo.append(lambda: setattr(self, "_header", header))
+                try:
+                    self._publish(work, message, author=author or "")
+                except BaseException:
+                    self._rollback(work)
+                    raise
+            published = self._published
+        tags: dict[str, dict[str, tuple[Any, Any]]] = {}
+        for name, tag in self.tags().items():
+            if tag.semantics == semantics:
+                continue  # its values were computed with it
+            evaluated = self._at(tag.revision)._store._published.snapshot
+            changes = _value_changes(Snapshot(tag.values, tag.revision), evaluated)
+            if changes:
+                tags[name] = changes
+        return SemanticsReport(
+            revision=published.head,
+            previous=previous,
+            semantics=semantics,
+            changed_values=_value_changes(before.snapshot, published.snapshot),
+            tags=tags,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class SemanticsReport:
+    """Outcome of :meth:`Store.adopt_semantics` (ADR-0016)."""
+
+    #: Head after adopting (the same as before if the store was pinned to it already).
+    revision: int | None
+    #: The semantics the store was pinned to.
+    previous: Semantics
+    #: The semantics adopted.
+    semantics: Semantics
+    #: Values of the head that change: ``ref -> (before, after)``. Empty while the
+    #: previous semantics is not available: the store already evaluated with the new one.
+    changed_values: Mapping[str, tuple[Any, Any]] = field(default_factory=dict)
+    #: Tags whose frozen values differ from their revision evaluated with the new
+    #: semantics: ``tag -> {ref: (frozen value, evaluated value)}``.
+    tags: Mapping[str, Mapping[str, tuple[Any, Any]]] = field(default_factory=dict)
 
 
 class RevisionView(ParameterSpace):
@@ -1703,6 +1802,18 @@ class _StateBackend(MemoryBackend):
 
     def append_revision(self, expected_head: int | None, revision: Revision) -> None:
         raise ModelError("a revision of the history is read-only")
+
+
+def _describe(semantics: Semantics) -> str:
+    return f"(engine {semantics.engine}, {semantics.constants}, units {semantics.units})"
+
+
+def _unavailable(what: str, semantics: Semantics) -> str:
+    """The message of a :class:`~cosmovars.errors.SemanticsUnavailableWarning`."""
+    return (
+        f"{what} is pinned to the semantics {_describe(semantics)}, which is not available: "
+        "its values are evaluated with the current one"
+    )
 
 
 def _frozen(value: ResolvedValue) -> ResolvedValue:

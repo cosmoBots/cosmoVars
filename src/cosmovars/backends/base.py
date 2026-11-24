@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import enum
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -19,7 +20,9 @@ class Entity(enum.StrEnum):
 
     PARAMETER = "parameter"  # key: Ref; before/after: Parameter
     TABLE = "table"  # key: TableKey; before/after: the description (str)
-    SETTING = "setting"  # key: the setting name ("default_units"); before/after: its value
+    # key: the setting name, "default_units" (a tuple of units) or "semantics" (a Semantics,
+    # ADR-0016); before/after: its value
+    SETTING = "setting"
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,7 +105,8 @@ class Tag:
 
 @dataclass(frozen=True, slots=True)
 class StoreState:
-    """Definitions of a store at one revision."""
+    """Definitions of a store at one revision; ``header.semantics`` is the semantics of
+    that revision (ADR-0016)."""
 
     header: StoreHeader
     head: int | None
@@ -128,6 +132,7 @@ def apply_changes(
     tables = {key: dict(table.parameters) for key, table in state.tables.items()}
     descriptions = {key: table.description for key, table in state.tables.items()}
     default_units = state.default_units
+    header = state.header
     touched: set[TableKey] = set()
     for change in reversed(changes) if reverse else changes:
         after = change.before if reverse else change.after
@@ -151,12 +156,14 @@ def apply_changes(
             touched.add(key)
         elif change.entity is Entity.SETTING and change.key == "default_units":
             default_units = tuple(after or ())
+        elif change.entity is Entity.SETTING and change.key == "semantics":
+            header = dataclasses.replace(header, semantics=after)
         else:
             raise ModelError(f"cannot apply a change of {change.entity} {change.key!r}")
     new_tables = {
         key: Table(key[1], key[0], descriptions[key], params) for key, params in tables.items()
     }
-    return StoreState(state.header, head, new_tables, default_units), touched
+    return StoreState(header, head, new_tables, default_units), touched
 
 
 class Backend(Protocol):

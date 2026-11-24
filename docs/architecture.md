@@ -60,10 +60,11 @@ Los imports solo de tipos (`TYPE_CHECKING`) cuentan igual. Un paquete nuevo es d
 | Grupo | Paquete / módulo | Responsabilidad |
 |---|---|---|
 | Base | `errors`, `_planned`, `_version`, `_names`, `_layered` | Excepciones y avisos, marcador de funcionalidad planificada, versión, nombres del lenguaje (funciones, constantes, reservados), mapa inmutable por capas del estado publicado |
-| Base | `_features`, `semantics` | Carga perezosa de extras (`require`), `FORMAT_VERSION`, `ENGINE_SEMANTICS`, cabecera del store |
+| Base | `_features` | Carga perezosa de extras (`require`) |
 | Núcleo (hoja) | `units` | Puerto `UnitSystem`, `Quantity`; motor propio `native`, solo stdlib (ADR-0004) |
 | Núcleo (hoja) | `model` | `Parameter`, `Table`, `Ref`, `ResolvedValue`, tipos, validación |
 | Núcleo (hoja) | `expr` | Parser AST con whitelist, extracción y reescritura de referencias, evaluador, funciones |
+| Núcleo | `semantics` | `FORMAT_VERSION`, `ENGINE_SEMANTICS`, `Semantics` y `current_semantics()` (con la huella del registro de unidades), cabecera del store (ADR-0016) |
 | Núcleo | `backends` | Protocol `Backend` (CAS `append_revision`), `memory`, `jsonfile`, `sqlite` (solo stdlib) |
 | Núcleo | `graph` | DAG del store, orden topológico, ciclos, dependientes |
 | Núcleo | `engine` | Evaluación completa/incremental, `Snapshot` inmutable |

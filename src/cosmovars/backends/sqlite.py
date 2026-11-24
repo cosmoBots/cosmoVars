@@ -28,6 +28,7 @@ Keep the file on a local volume, never on NFS/SMB: SQLite's locks are not reliab
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
@@ -53,6 +54,8 @@ from cosmovars.backends.jsonfile import (
     loads,
     parameter_from_json,
     parameter_to_json,
+    semantics_from_json,
+    semantics_to_json,
     state_from_json,
     state_to_json,
     tag_from_json,
@@ -60,7 +63,7 @@ from cosmovars.backends.jsonfile import (
 )
 from cosmovars.errors import HeadMovedError, ModelError
 from cosmovars.model import NamespacePath, Parameter, Ref, Table, qualified_table, split_table
-from cosmovars.semantics import Semantics, StoreHeader
+from cosmovars.semantics import StoreHeader
 
 if TYPE_CHECKING:
     import sqlite3
@@ -223,9 +226,16 @@ class SQLiteBackend:
                     state = self._checkpoint(header, start, text)
                 by_revision = self._changes(db, start, revision)
                 forward = True
+            (text,) = db.execute(
+                "SELECT semantics FROM revisions WHERE id = ?", (revision,)
+            ).fetchone()
             db.execute("COMMIT")
         changes = [c for rev in sorted(by_revision) for c in by_revision[rev]]
-        return apply_changes(state, changes, revision, reverse=not forward)[0]
+        state = apply_changes(state, changes, revision, reverse=not forward)[0]
+        where = f"{self.path.name}: r{revision} semantics"
+        semantics = semantics_from_json(loads(text, where), where)
+        header = dataclasses.replace(state.header, semantics=semantics)
+        return dataclasses.replace(state, header=header)
 
     def _changes(self, db: sqlite3.Connection, after: int, until: int) -> dict[int, list[Change]]:
         """The changes of the revisions in ``(after, until]``, by revision, in order."""
@@ -250,7 +260,7 @@ class SQLiteBackend:
             author=author,
             timestamp=datetime.fromisoformat(timestamp),
             message=message,
-            semantics=Semantics(sem["engine"], sem["constants"], sem["units"]),
+            semantics=semantics_from_json(sem, f"{where}: semantics"),
             changes=tuple(changes),
             operations=tuple(
                 Operation(OperationKind(op["kind"]), op["target"], op["detail"])
@@ -268,8 +278,7 @@ class SQLiteBackend:
         # Serialise everything first: a value JSON cannot hold fails before the database
         # is touched.
         rows = [_change_row(change) for change in revision.changes]
-        sem = revision.semantics
-        semantics = _dumps({"engine": sem.engine, "constants": sem.constants, "units": sem.units})
+        semantics = _dumps(semantics_to_json(revision.semantics))
         operations = _dumps(
             [
                 {"kind": op.kind.value, "target": op.target, "detail": dict(op.detail)}
@@ -304,18 +313,18 @@ class SQLiteBackend:
                         (revision.id, seq, change.entity.value, key, before, after),
                     )
                     default_units = _apply(db, change, default_units)
+                header = StoreHeader(
+                    format_version=header.format_version,
+                    semantics=revision.semantics,
+                    store_id=header.store_id,
+                    written_by=f"cosmovars {__version__}",
+                )
                 if _checkpoint_due(db):
                     state = StoreState(header, revision.id, self._head_tables(db), default_units)
                     db.execute(
                         "INSERT INTO checkpoints VALUES (?, ?)",
                         (revision.id, _dumps(state_to_json(state))),
                     )
-                header = StoreHeader(
-                    format_version=header.format_version,
-                    semantics=header.semantics,
-                    store_id=header.store_id,
-                    written_by=f"cosmovars {__version__}",
-                )
                 _write_meta(db, header, revision.id, default_units)
                 db.execute("COMMIT")
             except BaseException:
@@ -422,6 +431,11 @@ def _change_row(change: Change) -> tuple[str, str | None, str | None]:
     elif change.entity is Entity.SETTING and change.key == "default_units":
         key = change.key
         values = [None if v is None else list(v) for v in (change.before, change.after)]
+    elif change.entity is Entity.SETTING and change.key == "semantics":
+        key = change.key
+        values = [
+            None if v is None else semantics_to_json(v) for v in (change.before, change.after)
+        ]
     else:
         raise ModelError(f"the sqlite backend cannot store {change.entity} {change.key!r}")
     before, after = (None if v is None else _dumps(v) for v in values)
@@ -459,6 +473,9 @@ def _change_from_row(
         return Change(kind, ref, params[0], params[1])
     if kind is Entity.TABLE:
         return Change(kind, split_table(key), values[0], values[1])
+    if key == "semantics":
+        sems = [None if v is None else semantics_from_json(v, where) for v in values]
+        return Change(kind, key, sems[0], sems[1])
     return Change(kind, key, *(None if v is None else tuple(v) for v in values))
 
 
@@ -487,7 +504,7 @@ def _apply(
             db.execute(
                 "INSERT OR REPLACE INTO tables VALUES (?, ?, ?)", (namespace, name, change.after)
             )
-    else:  # default_units; _change_row already refused anything else
+    elif change.key == "default_units":  # _change_row already refused anything else
         default_units = tuple(change.after)
     return default_units
 

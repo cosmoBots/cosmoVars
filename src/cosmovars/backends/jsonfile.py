@@ -22,6 +22,7 @@ Any other layout of the same content reads the same: hand edits only need valid 
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import warnings
 from collections.abc import Mapping, Sequence
@@ -91,7 +92,7 @@ _TAG_FIELDS = {
     "values",
     "definitions",
 }
-_STATE_FIELDS = {"tables", "default_units"}
+_STATE_FIELDS = {"tables", "default_units", "semantics"}
 _VALUE_FIELDS = {
     "value",
     "unit",
@@ -480,11 +481,12 @@ def parameter_from_json(name: str, data: Any, where: str) -> Parameter:
 
 
 def state_to_json(state: StoreState) -> dict[str, Any]:
-    """The definitions of a state: ``{"tables": {qualified name: table}, "default_units"}``
-    (SQLite checkpoints and the definitions of a jsonfile tag)."""
+    """The definitions of a state: ``{"tables": {qualified name: table}, "default_units",
+    "semantics"}`` (SQLite checkpoints and the definitions of a jsonfile tag)."""
     return {
         "tables": {qualified_table(key): table_to_json(t) for key, t in state.tables.items()},
         "default_units": list(state.default_units),
+        "semantics": semantics_to_json(state.header.semantics),
     }
 
 
@@ -497,6 +499,9 @@ def state_from_json(header: StoreHeader, head: int, data: Any, where: str) -> St
         key = split_table(name)
         tables[key] = table_from_json(key, table, f"{where}: table {name!r}")
     units = _str_list(obj.get("default_units", []), f"{where}: default_units")
+    if "semantics" in obj:
+        semantics = semantics_from_json(obj["semantics"], f"{where}: semantics")
+        header = dataclasses.replace(header, semantics=semantics)
     return StoreState(header, head, tables, tuple(units))
 
 

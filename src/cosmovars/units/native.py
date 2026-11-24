@@ -408,7 +408,6 @@ class NativeUnitSystem:
     def __init__(self) -> None:
         self._zero: Dims = tuple(_ZERO for _ in BASE_DIMENSIONS)
         self._units: dict[str, _UnitDef] = {}
-        self._definitions: list[str] = []
         self._cache: dict[str, NativeUnit] = {}
         self._lookups: dict[str, tuple[Fraction, _UnitDef] | None] = {}
         # Units are immutable, so products and relations between two of them are cached:
@@ -455,7 +454,6 @@ class NativeUnitSystem:
 
     def _add(self, name: str, unit: _UnitDef, line: str) -> None:
         self._units[name] = unit
-        self._definitions.append(" ".join(line.split()))
         self._cache.clear()
         self._lookups.clear()
 
@@ -703,8 +701,7 @@ class NativeUnitSystem:
 
     def fingerprint(self) -> str:
         """Stable hash of the registry, recorded as semantics (ADR-0016)."""
-        payload = "\n".join([*BASE_DIMENSIONS, *self._definitions, repr(sorted(CONSTANTS.items()))])
-        return "native:" + hashlib.sha256(payload.encode()).hexdigest()[:16]
+        return registry_fingerprint()
 
     def _describe(self, unit: NativeUnit) -> str:
         parts = [(n, e) for n, e in zip(BASE_DIMENSIONS, unit.dims, strict=True) if e]
@@ -771,6 +768,14 @@ def _format_terms(terms: tuple[tuple[str, Fraction], ...]) -> str:
     if not num and not den:
         return ""
     return "/".join(["*".join(num) or "1", *den])
+
+
+def registry_fingerprint() -> str:
+    """Stable hash of the built-in units and constants, without building a registry (every
+    native unit system has the same one, ADR-0016)."""
+    definitions = [" ".join(line.split()) for line in DEFINITIONS.strip().splitlines()]
+    payload = "\n".join([*BASE_DIMENSIONS, *definitions, repr(sorted(CONSTANTS.items()))])
+    return "native:" + hashlib.sha256(payload.encode()).hexdigest()[:16]
 
 
 def create() -> NativeUnitSystem:
