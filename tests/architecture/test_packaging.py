@@ -66,11 +66,7 @@ def test_cli_version(capsys: pytest.CaptureFixture[str]) -> None:
     assert capsys.readouterr().out.strip() == f"cosmovars {cosmovars.__version__}"
 
 
-@pytest.mark.parametrize("command", sorted(set(COMMANDS) - set(_HANDLERS)))
-def test_planned_cli_commands_exit_cleanly(
-    command: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Until implemented, a command reports its milestone instead of a traceback."""
-    milestone, _ = COMMANDS[command]
-    assert main([command]) == 2
-    assert f"milestone {milestone}" in capsys.readouterr().err
+@pytest.mark.milestone("M4", step=9)
+def test_every_cli_command_has_a_handler() -> None:
+    """No command is left planned: each one, or each of its actions, has a handler."""
+    assert {key.split(" ")[0] for key in _HANDLERS} == set(COMMANDS)

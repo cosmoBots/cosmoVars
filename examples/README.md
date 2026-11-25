@@ -11,12 +11,13 @@ several tables, as a real project would, and shows what happens when something c
 | [04 · Optical systems](04-optical-systems.ipynb) | Inspection camera: magnification, field and resolution against requirements; choosing the sensor; diffraction and depth of field; exposure; tolerance and uncertainty |
 | [05 · Files, exchange and the command line](05-files-and-exchange.ipynb) | Water tank saved as files (`.cvstore`) and in SQLite (`.sqlite3`); hand edits and two writers; finding parameters; CSV, ODS and JSON export and import; the `cosmovars` command |
 | [06 · Sessions](06-sessions.ipynb) | Quadcopter design edited by several people: private sessions and their diff; commit and discard; automatic rebase of concurrent changes; conflicts and how to resolve them; consistency checks; a sheet edited while the store changed, and `cosmovars import --on-conflict` |
+| [07 · Versions, variants and shared stores](07-versions-variants-and-mounts.ipynb) | The quadcopter's history: log, reading an old revision, diff and revert; a tag frozen at a design review; variants that follow the design or stay pinned, compared, materialized, promoted with a conflict and archived; a catalogue of parts mounted in the design, with local overrides and a new edition; `cosmovars log`, `tag`, `variant` and `mount` |
 
 `show.py` is a display helper for the notebooks (a readable table of parameters), not
 part of cosmovars.
 
-Notebooks 05 and 06 write their files to `examples/output/05/` and `examples/output/06/`,
-which git ignores; each is emptied at the start of every run.
+Notebooks 05, 06 and 07 write their files to `examples/output/05/`, `examples/output/06/`
+and `examples/output/07/`, which git ignores; each is emptied at the start of every run.
 
 ## Opening them
 

@@ -86,12 +86,14 @@ def test_sessions_have_no_command() -> None:
         main(["session", "list"])
 
 
-@pytest.mark.milestone("M4", any_failure=True)  # the CLI exits with 2, no exception
+@pytest.mark.milestone("M4", step=9)
 @pytest.mark.req("REQ-OVL-009")
-def test_history_commands(store_path: Path) -> None:
-    assert main(["log", str(store_path)]) == 0
-    assert main(["tag", str(store_path), "v1"]) == 0
-    assert main(["variant", "list", str(store_path)]) == 0
+def test_history_commands(tmp_path: Path) -> None:
+    path = tmp_path / "p.sqlite3"  # a jsonfile store keeps no history: its log exits 2
+    Store.open(path).create_table("t")
+    assert main(["log", str(path)]) == 0
+    assert main(["tag", "create", str(path), "v1"]) == 0
+    assert main(["variant", "list", str(path)]) == 0
 
 
 @pytest.mark.milestone("M3", step=6)

@@ -82,16 +82,16 @@ Notebook de ejemplo de sesiones (`examples/06-sessions.ipynb`).
 - Comparación entre revisiones.
 
 Se hace en pasos pequeños (acordado el 2026-11-23):
-0. **Árbol de namespaces** (ADR-0020): namespaces anidados, referencias absolutas con `root.`, sin caída implícita a la raíz.
-1. **Historial**: `log()`, lectura de revisiones desde el estado completo más cercano, `at()`, `diff()`, `revert()`.
-2. **Tags**: inmutables, con valores, semántica y versión del paquete congelados.
-3. **Semántica**: cabecera con la semántica completa y `adopt_semantics`.
-4. **Variantes, base**: crear, persistir, seguir el head o anclarse, leer y escribir directamente (cada escritura, una revisión de la variante; acordado el 2026-11-24).
-5. **Variantes, edición**: `variant.session()`, `save_as_variant`, `log()`, huérfanos, quitar un override (`reset`, `reset_table`).
-6. **`promote()` y `materialize()`**.
-7. **Variantes, historial**: tags de variantes y `variant.at(n)` (aplazados desde el paso 5 el 2026-11-24).
-8. **Montajes**: fijados o siguiendo el head, overrides salvo `locked`, procedencia, anfitrión autocontenido.
-9. **CLI** (`log`, `tag`, `variant`, `mount`) y notebook de ejemplo.
+0. **Árbol de namespaces** (hecho el 2026-11-23; ADR-0020): namespaces anidados, referencias absolutas con `root.`, sin caída implícita a la raíz.
+1. **Historial** (hecho el 2026-11-23): `log()`, lectura de revisiones desde el estado completo más cercano, `at()`, `diff()`, `revert()`.
+2. **Tags** (hecho el 2026-11-23): inmutables, con valores, semántica y versión del paquete congelados.
+3. **Semántica** (hecho el 2026-11-24): cabecera con la semántica completa y `adopt_semantics`.
+4. **Variantes, base** (hecho el 2026-11-24): crear, persistir, seguir el head o anclarse, leer y escribir directamente (cada escritura, una revisión de la variante; acordado el 2026-11-24).
+5. **Variantes, edición** (hecho el 2026-11-24): `variant.session()`, `save_as_variant`, `log()`, huérfanos, quitar un override (`reset`, `reset_table`).
+6. **`promote()` y `materialize()`** (hecho el 2026-11-24).
+7. **Variantes, historial** (hecho el 2026-11-25): tags de variantes y `variant.at(n)` (aplazados desde el paso 5 el 2026-11-24).
+8. **Montajes** (hecho el 2026-11-25): fijados o siguiendo el head, overrides salvo `locked`, procedencia, anfitrión autocontenido.
+9. **CLI** (hecho el 2026-11-25): `log`, `diff`, `revert`, `tag`, `variant`, `mount` y `adopt-semantics`; `eval --at/--variant` y `set --variant`. Notebook de ejemplo 07.
 
 ## M5 — Servicio
 - API REST + OpenAPI (el `GET` de solo lectura del snapshot ya llega en el paso 2 de M2), sesiones de servicio con TTL.

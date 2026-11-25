@@ -102,7 +102,7 @@
 | REQ-OVL-006 | Se puede consultar el diff de una sesión o variante respecto a su base (definiciones y valores). | SHOULD | M3 | test | Análisis |
 | REQ-OVL-007 | Las sesiones son opcionales: se puede escribir directamente en el store (commit implícito por escritura). | MUST | M1 | test | ADR-0007 |
 | REQ-OVL-008 | El commit es determinista y no interactivo: aplica una política `on_conflict` (`fail` por defecto, `ours`, `theirs`) y rebase automático si no hay solapamiento. | MUST | M3 | test | ADR-0007 |
-| REQ-OVL-009 | La resolución interactiva de conflictos está disponible en API/UI y en la CLI (comandos tipo `import --on-conflict`, `variant promote`, `log`, `tag`; las sesiones no tienen comando propio porque no sobreviven entre invocaciones); la CLI es no interactiva por defecto y señala los conflictos con código de salida. | SHOULD | M3–M6 | test | ADR-0007 |
+| REQ-OVL-009 | La resolución interactiva de conflictos está disponible en API/UI y en la CLI (`import`, `revert`, `variant promote` y `mount update` con `--on-conflict`; las sesiones no tienen comando propio porque no sobreviven entre invocaciones); la CLI es no interactiva por defecto y señala los conflictos con el código de salida 3. | SHOULD | M3–M6 | test | ADR-0007 |
 | REQ-OVL-010 | Una variante puede seguir la base (`track="head"`, por defecto) o anclarse a una revisión/tag. | SHOULD | M4 | test | ADR-0007 |
 | REQ-OVL-011 | Si la base borra un parámetro que la variante sobrescribe, el override se conserva y se marca como huérfano. | SHOULD | M4 | test | ADR-0007 |
 | REQ-OVL-012 | Una variante se puede promover a la línea principal (`promote`) con las reglas de conflicto del commit. | SHOULD | M4 | test | ADR-0007 |
