@@ -5,7 +5,7 @@ from __future__ import annotations
 import enum
 import functools
 import re
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
@@ -149,12 +149,14 @@ def _check_depth(path: list[str] | NamespacePath, text: str) -> None:
         raise ModelError(f"{text!r}: at most {MAX_NAMESPACE_DEPTH} nested namespaces")
 
 
-def resolve_reference(text: str, origin: Ref) -> Ref:
+def resolve_reference(text: str, origin: Ref, mounts: Container[str] = ()) -> Ref:
     """Resolve a reference as written in an expression of ``origin`` (ADR-0020).
 
     ``name`` is in the same table, ``table.name`` in the same namespace and
     ``root.[ns.]table.name`` absolute. ``const.name`` is the constants table from
-    everywhere. Purely syntactic: whether the target exists is up to the reader.
+    everywhere. Inside a mount (``origin`` in one of the namespaces ``mounts`` names),
+    ``root`` is the root of the mounted store, so no reference leaves it (ADR-0015).
+    Purely syntactic: whether the target exists is up to the reader.
     """
     parts = text.split(".")
     if len(parts) == 1:
@@ -163,7 +165,8 @@ def resolve_reference(text: str, origin: Ref) -> Ref:
         table, name = parts
         return Ref((), table, name) if table == CONSTANTS_TABLE else Ref(origin.path, table, name)
     # The parser only lets longer references through with ROOT as their head.
-    return Ref(tuple(parts[1:-2]), parts[-2], parts[-1])
+    root = origin.path[:1] if origin.path and origin.path[0] in mounts else ()
+    return Ref((*root, *parts[1:-2]), parts[-2], parts[-1])
 
 
 def is_constant(ref: Ref) -> bool:
@@ -331,7 +334,7 @@ class Origin:
     """Provenance of a value that comes from a mounted store (ADR-0015)."""
 
     mount: str  # namespace of the mount, e.g. "corp"
-    at: str  # pinned revision or tag, e.g. "v1" or "42"
+    at: str  # the tag the mount is pinned to, or the revision of the source: "v1", "r42"
     override: bool = False  # True if the host overrides the definition locally
 
     def __str__(self) -> str:
@@ -390,6 +393,11 @@ def validate_parameter(param: Parameter) -> None:
                 raise ModelError(
                     f"{param.name!r} is {param.type.value}: {field_name} is for numeric parameters"
                 )
+
+
+def validate_mount_name(name: str) -> None:
+    """Check a mount name: a namespace of the root (identifier, not reserved; ADR-0015)."""
+    _check_name(name, "mount")
 
 
 def validate_tag_name(name: str) -> None:

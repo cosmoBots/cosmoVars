@@ -17,8 +17,11 @@ Tables:
   variant, over ``base``; the definitions are rebuilt from the history.
 - ``variants(name, variant)``: each variant as JSON (track, head, overlay), with its
   history in ``variant_revisions`` and ``variant_changes``, shaped like the main line's.
+- ``mounts(name, mount)``: each mount at the head as JSON (source, store id, track,
+  revision and the host's overrides); its copy of the source is in ``tables`` and
+  ``parameters``, under the namespace of the mount (ADR-0015).
 - ``checkpoints(revision, state)``: full definitions, as JSON (``{"tables": {qualified
-  name: jsonfile table}, "default_units"}``), written when the changes since the last one
+  name: jsonfile table}, "default_units", "mounts"}``), written when the changes since the last one
   reach ``CHECKPOINT_MIN_CHANGES`` or the number of parameters, whichever is larger.
   ``read()`` starts from the closest of the checkpoint before the revision and the head,
   so it replays about one state's worth of changes at most (REQ-VER-008).
@@ -45,6 +48,7 @@ from cosmovars.backends.base import (
     CHECKPOINT_MIN_CHANGES,
     Change,
     Entity,
+    MountState,
     Operation,
     OperationKind,
     Revision,
@@ -60,6 +64,8 @@ from cosmovars.backends.jsonfile import (
     header_from_json,
     header_to_json,
     loads,
+    mount_ref_from_json,
+    mount_ref_to_json,
     parameter_from_json,
     parameter_to_json,
     semantics_from_json,
@@ -123,6 +129,10 @@ CREATE TABLE changes (
     after TEXT,
     PRIMARY KEY (revision, seq)
 );
+CREATE TABLE mounts (
+    name TEXT PRIMARY KEY,
+    mount TEXT NOT NULL
+);
 CREATE TABLE checkpoints (
     revision INTEGER PRIMARY KEY REFERENCES revisions (id),
     state TEXT NOT NULL
@@ -183,9 +193,16 @@ class SQLiteBackend:
             db.execute("BEGIN")  # one consistent read
             header, head, default_units = self._header(db)
             tables = self._head_tables(db)
+            mounts = self._head_mounts(db)
             db.execute("COMMIT")
         self._seen = (header.store_id, head)
-        return StoreState(header=header, head=head, tables=tables, default_units=default_units)
+        return StoreState(header, head, tables, default_units, mounts)
+
+    def _head_mounts(self, db: sqlite3.Connection) -> dict[str, MountState]:
+        return {
+            name: _mount_from_text(text, f"{self.path.name}: mount {name!r}")
+            for name, text in db.execute("SELECT name, mount FROM mounts ORDER BY name")
+        }
 
     def _head_tables(self, db: sqlite3.Connection) -> dict[TableKey, Table]:
         descriptions = {
@@ -252,7 +269,8 @@ class SQLiteBackend:
                 (revision,),
             ).fetchone()[0]
             if _count_changes(db, revision, head) <= _count_changes(db, start, revision):
-                state = StoreState(header, head, self._head_tables(db), default_units)
+                tables, mounts = self._head_tables(db), self._head_mounts(db)
+                state = StoreState(header, head, tables, default_units, mounts)
                 by_revision = self._changes(db, revision, head)
                 forward = False
             else:
@@ -341,7 +359,8 @@ class SQLiteBackend:
                     written_by=f"cosmovars {__version__}",
                 )
                 if _checkpoint_due(db):
-                    state = StoreState(header, revision.id, self._head_tables(db), default_units)
+                    tables, mounts = self._head_tables(db), self._head_mounts(db)
+                    state = StoreState(header, revision.id, tables, default_units, mounts)
                     db.execute(
                         "INSERT INTO checkpoints VALUES (?, ?)",
                         (revision.id, _dumps(state_to_json(state))),
@@ -649,11 +668,21 @@ def _change_row(change: Change) -> tuple[str, str | None, str | None]:
             None if v is None else semantics_to_json(v) for v in (change.before, change.after)
         ]
     elif change.entity is Entity.OVERRIDE and isinstance(change.key, Ref):
-        # The kind is stored: "aero.alas" may name a table or a parameter.
+        # The kind is stored in ``before``: "aero.alas" may name a table or a parameter.
+        # A variant only releases overrides (``after`` is null); a mount also sets them
+        # (ADR-0015).
         key = str(change.key)
-        p = change.before
-        definition = None if p is None else parameter_to_json(p)
-        values = [{"kind": "parameter", "definition": definition}, None]
+        old, new = (None if p is None else parameter_to_json(p)
+                    for p in (change.before, change.after))  # fmt: skip
+        values = [
+            {"kind": "parameter", "definition": old},
+            None if new is None else {"kind": "parameter", "definition": new},
+        ]
+    elif change.entity is Entity.MOUNT:
+        key = str(change.key)
+        values = [
+            None if v is None else mount_ref_to_json(v) for v in (change.before, change.after)
+        ]
     elif change.entity is Entity.OVERRIDE:
         assert isinstance(change.key, tuple)
         key = qualified_table(change.key)
@@ -702,9 +731,16 @@ def _change_from_row(
         if before["kind"] == "table":
             return Change(kind, split_table(key), before.get("description"), None)
         ref = Ref.parse(key)
-        definition = before.get("definition")
-        param = None if definition is None else parameter_from_json(ref.name, definition, where)
-        return Change(kind, ref, param, None)
+        sides = []
+        for side in values:
+            definition = side.get("definition") if isinstance(side, dict) else None
+            sides.append(
+                None if definition is None else parameter_from_json(ref.name, definition, where)
+            )
+        return Change(kind, ref, sides[0], sides[1])
+    if kind is Entity.MOUNT:
+        refs = [None if v is None else mount_ref_from_json(_dict(v, where), where) for v in values]
+        return Change(kind, key, refs[0], refs[1])
     if key == "semantics":
         sems = [None if v is None else semantics_from_json(v, where) for v in values]
         return Change(kind, key, sems[0], sems[1])
@@ -736,9 +772,59 @@ def _apply(
             db.execute(
                 "INSERT OR REPLACE INTO tables VALUES (?, ?, ?)", (namespace, name, change.after)
             )
+    elif change.entity is Entity.MOUNT:
+        name = str(change.key)
+        if change.after is None:
+            db.execute("DELETE FROM mounts WHERE name = ?", (name,))
+        else:
+            found = db.execute("SELECT mount FROM mounts WHERE name = ?", (name,)).fetchone()
+            overrides = {} if found is None else _mount_from_text(found[0], name).overrides
+            db.execute(
+                "INSERT OR REPLACE INTO mounts VALUES (?, ?)",
+                (name, _mount_text(MountState(change.after, overrides))),
+            )
+    elif change.entity is Entity.OVERRIDE:
+        ref = change.key
+        assert isinstance(ref, Ref)
+        name = ref.path[0]
+        found = db.execute("SELECT mount FROM mounts WHERE name = ?", (name,)).fetchone()
+        if found is None:
+            raise ModelError(f"an override of {ref} without the mount {name!r}")
+        mount = _mount_from_text(found[0], name)
+        overrides = dict(mount.overrides)
+        if change.after is None:
+            overrides.pop(ref, None)
+        else:
+            overrides[ref] = change.after
+        db.execute(
+            "UPDATE mounts SET mount = ? WHERE name = ?",
+            (_mount_text(MountState(mount.ref, overrides)), name),
+        )
     elif change.key == "default_units":  # _change_row already refused anything else
         default_units = tuple(change.after)
     return default_units
+
+
+def _mount_text(mount: MountState) -> str:
+    """A mount as stored in ``mounts``: its reference and the host's overrides."""
+    overrides = {str(ref): parameter_to_json(p) for ref, p in sorted(mount.overrides.items())}
+    return _dumps({**mount_ref_to_json(mount.ref), "overrides": overrides})
+
+
+def _mount_from_text(text: str, where: str) -> MountState:
+    """The inverse of :func:`_mount_text`."""
+    data = _dict(loads(text, where), where)
+    overrides = {}
+    for key, definition in _dict(data.get("overrides", {}), where).items():
+        ref = Ref.parse(key)
+        overrides[ref] = parameter_from_json(ref.name, definition, where)
+    return MountState(mount_ref_from_json(data, where), overrides)
+
+
+def _dict(value: Any, where: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ModelError(f"{where}: must be a JSON object")
+    return value
 
 
 def _write_meta(

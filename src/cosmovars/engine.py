@@ -90,6 +90,12 @@ class Snapshot(Mapping[str, ResolvedValue]):
         layer.touched = touched
         return layer
 
+    def with_values(self, values: Mapping[Ref, ResolvedValue]) -> Snapshot:
+        """The same snapshot with ``values`` replaced (nothing re-evaluated)."""
+        if not values:
+            return self
+        return Snapshot._layer(self, dict(values), frozenset(), self.touched)
+
     def with_revision(self, revision: int | None) -> Snapshot:
         """The same values under another revision id (nothing was re-evaluated)."""
         same = Snapshot._layer(self, {}, frozenset(), frozenset())
@@ -204,9 +210,12 @@ def evaluate_incremental(
     graph: DependencyGraph,
     changed: Iterable[Ref],
     units: UnitSystem,
+    mounts: Collection[str] = (),
 ) -> Snapshot:
-    """Re-evaluate only the transitive dependents of ``changed`` (REQ-DEP-004/005)."""
-    run = _Run(previous, parameters, graph, units)
+    """Re-evaluate only the transitive dependents of ``changed`` (REQ-DEP-004/005).
+    ``mounts`` names the namespaces that are mounts, where ``root`` is the mount's
+    (ADR-0015)."""
+    run = _Run(previous, parameters, graph, units, mounts)
     return run.execute(changed)
 
 
@@ -219,11 +228,13 @@ class _Run:
         parameters: Mapping[Ref, Parameter],
         graph: DependencyGraph,
         units: UnitSystem,
+        mounts: Collection[str] = (),
     ) -> None:
         self.values = _Working(previous)
         self.parameters = parameters
         self.graph = graph
         self.units = units
+        self.mounts = mounts
 
     # --- driver ----------------------------------------------------------------------
     def execute(self, changed: Iterable[Ref]) -> Snapshot:
@@ -294,7 +305,7 @@ class _Run:
         overrides: Mapping[Ref, Any] | None = None,
     ) -> Callable[[str], Any]:
         def resolve(text: str) -> Any:
-            target = resolve_reference(text, origin)
+            target = resolve_reference(text, origin, self.mounts)
             if is_constant(target):
                 try:
                     return self.units.constant(target.name)

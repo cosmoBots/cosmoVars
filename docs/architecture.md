@@ -212,12 +212,17 @@ flowchart LR
 - **Variant**: overlay persistente con nombre; puede seguir la base que evoluciona o anclarse a una revisión (REQ-OVL-005). Vive en un store privado (base más overlay); siguiendo el head, avanza de forma incremental en la primera lectura tras un cambio. Se escribe como el store (cada escritura, una revisión de la variante) o mediante una sesión sobre la variante.
 
 ### Varios stores y montajes
-Puede haber varios stores (p.ej. uno por proyecto raíz). Un store puede **montar** otro como namespace de solo lectura de la raíz fijado a una revisión (`corp@v3`), con overrides locales que son un overlay sobre esa revisión. Dentro del montaje, `root` es la raíz del store montado (ADR-0020). La evaluación siempre ocurre dentro de un único store. Ver ADR-0015.
+Puede haber varios stores (p.ej. uno por proyecto raíz). Un store puede **montar** otro como namespace de solo lectura de la raíz fijado a una revisión o un tag (`corp@v3`), con overrides locales. Dentro del montaje, `root` es la raíz del store montado (ADR-0020); el anfitrión escribe `root.corp.tabla.param`. La evaluación siempre ocurre dentro de un único store. Ver ADR-0015.
+
+- **Estado**: el anfitrión guarda una copia de las definiciones del origen entre sus tablas, bajo el namespace del montaje, y en `StoreState.mounts` la referencia (`MountRef`: ruta, `store_id`, `track`, revisión) y los overrides. Lo efectivo es la copia con los overrides encima; un override igual a la copia no es override. El motor recibe los nombres de los montajes para resolver `root.` (`resolve_reference(text, origin, mounts)`).
+- **Escrituras**: `mount()` y `update_mount()` son revisiones del anfitrión; un montaje nunca se mueve al leer, ni siquiera con `track="head"`. `update_mount` mezcla cada override a tres bandas (copia anterior, copia nueva, override). Dentro de un montaje solo se puede hacer `set` sobre parámetros existentes no bloqueados en el origen, y `reset` para soltar el override.
+- **Procedencia**: tras cada escritura, el store etiqueta los valores montados con `Origin(mount, at, override)`; los tags lo congelan.
+- **Changeset**: un cambio `MOUNT` con la referencia, la copia como cambios `TABLE`/`PARAMETER` y los overrides como cambios `OVERRIDE` (ADR-0008).
 
 ## 7. Persistencia e import/export
 
-- `backends.Backend` (Protocol): `load() -> StoreState`, `append_revision(expected_head, revision)` (compare-and-swap, `HeadMovedError`), `revisions()`, `read(revision)`, `save_tag()`, `tags()`, `read_tag(name)` (definiciones de un tag, también de uno de variante).
-  - `memory` (tests, uso efímero), `jsonfile` (formato canónico: un directorio por store, un JSON por tabla, ordenado y estable para git), `sqlite` (servicio: transacciones, historial append-only).
+- `backends.Backend` (Protocol): `load() -> StoreState`, `append_revision(expected_head, revision)` (compare-and-swap, `HeadMovedError`), `revisions()`, `read(revision)`, `save_tag()`, `tags()`, `read_tag(name)` (definiciones de un tag, también de uno de variante). `StoreState` lleva las tablas (también las copias de los montajes), los ajustes y `mounts` (referencia y overrides de cada montaje).
+  - `memory` (tests, uso efímero), `jsonfile` (formato canónico: un directorio por store, un JSON por tabla y uno por montaje en `mounts/`, ordenado y estable para git), `sqlite` (servicio: transacciones, historial append-only; tabla `mounts`).
 - `io` (registro de formatos): `csv`, `json` y `ods` en núcleo (stdlib); `xlsx` y `yaml` como extras. Cada formato declara si soporta modo `definitions`, `values` o ambos (ADR-0009, ADR-0014).
 - Hojas de cálculo (`ods`, `xlsx`) comparten layout y lógica en `io/sheets.py`: una hoja por tabla, manifiesto `cosmovars`, hoja de control `cosmovars_base`. El import con manifiesto construye una `Session` y aplica el diff a tres bandas (ADR-0009).
 

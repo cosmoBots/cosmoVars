@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from cosmovars.backends.jsonfile import dumps, loads, parameter_from_json, parameter_to_json
 from cosmovars.errors import ModelError, UnknownFieldWarning
-from cosmovars.io.apply import Definition, apply_definitions
+from cosmovars.io.apply import Definition, apply_definitions, own_tables
 from cosmovars.io.csv_io import selected, table_of
 from cosmovars.io.registry import Mode
 
@@ -48,9 +48,12 @@ def document(
 ) -> dict[str, Any]:
     """The exported content as plain data: ``{"mode": …, "tables": {…}}``.
 
-    In ``definitions`` mode the tables without parameters are included too. Raises
+    In ``definitions`` mode the tables without parameters are included too, and those
+    of mounts are left out unless ``tables`` names them (ADR-0015). Raises
     :class:`~cosmovars.errors.ModelError` for a table that does not exist.
     """
+    if mode == "definitions" and tables is None:
+        tables = own_tables(store)
     by_ref = store.snapshot().by_ref()
     refs = sorted(selected(store, by_ref, tables))
     content: dict[str, dict[str, Any]] = {}

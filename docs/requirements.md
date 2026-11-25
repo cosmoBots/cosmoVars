@@ -128,7 +128,7 @@
 |---|---|---|---|---|---|
 | REQ-STO-001 | Puede haber varios stores independientes; la evaluación nunca resuelve símbolos de otro store directamente. | MUST | M1 | test | ADR-0015 |
 | REQ-STO-002 | Un store puede montar otro store como namespace de solo lectura, fijado a una revisión o tag. | SHOULD | M4 | test | ADR-0015 |
-| REQ-STO-003 | Un montaje puede seguir el head del store de origen (`track="head"`). | COULD | M4 | test | ADR-0015 |
+| REQ-STO-003 | Un montaje puede seguir el head del store de origen (`track="head"`): `update_mount` sin `track` lo lleva al último head del origen; nunca se mueve al leer. | COULD | M4 | test | ADR-0015 |
 | REQ-STO-004 | Actualizar la revisión de un montaje es un commit explícito en el anfitrión, con informe de los valores afectados. | SHOULD | M4 | test | ADR-0015 |
 | REQ-STO-005 | El anfitrión guarda una copia de las definiciones montadas y funciona sin acceso al store de origen. | SHOULD | M4 | test | ADR-0015 |
 | REQ-STO-006 | El anfitrión puede sobrescribir localmente parámetros montados, salvo los `locked`; las actualizaciones del montaje aplican las reglas de conflicto y huérfanos de los overlays. | SHOULD | M4 | test | ADR-0015 |
@@ -196,7 +196,7 @@
 | REQ-CON-002 | Las lecturas no se bloquean por evaluaciones en curso. | SHOULD | M1 | test | Features |
 | REQ-CON-003 | Las escrituras sobre el store se serializan o resuelven con concurrencia optimista. | MUST | M1 | test | Design drivers |
 | REQ-CON-004 | La evaluación de una sesión no bloquea a otros usuarios; el lock del store solo cubre comprobación de head, rebase, persistencia y publicación. | MUST | M3 | test | ADR-0006 |
-| REQ-CON-005 | Las variantes y montajes que siguen el head se reevalúan de forma perezosa en su siguiente lectura. | SHOULD | M4 | test | ADR-0006 |
+| REQ-CON-005 | Las variantes que siguen el head se reevalúan de forma perezosa en su siguiente lectura; los montajes que lo siguen solo se mueven con `update_mount` (ADR-0015). | SHOULD | M4 | test | ADR-0006 |
 
 ## Integración cosmoSys (INT)
 

@@ -11,7 +11,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from cosmovars.errors import ModelError
-from cosmovars.io.apply import Definition, apply_definitions, check_columns, row_definition
+from cosmovars.io.apply import (
+    Definition,
+    apply_definitions,
+    check_columns,
+    own_tables,
+    row_definition,
+)
 from cosmovars.io.registry import Mode
 from cosmovars.io.sheets import DEFINITION_COLUMNS, VALUE_COLUMNS, cell_text, definition_cells
 from cosmovars.model import Ref, qualified_table
@@ -38,6 +44,8 @@ def export(
     Rows follow reference order (root namespace first). Raises
     :class:`~cosmovars.errors.ModelError` for a table that does not exist.
     """
+    if mode == "definitions" and tables is None:
+        tables = own_tables(store)
     by_ref = store.snapshot().by_ref()
     refs = sorted(selected(store, by_ref, tables))
     header: tuple[str, ...]

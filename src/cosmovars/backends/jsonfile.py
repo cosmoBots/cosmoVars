@@ -4,7 +4,7 @@
 proyA.cvstore/
 ├── store.json            header (ADR-0016), head counter and default units
 ├── tables/<table>.json   and tables/<ns1>/<ns2>/<table>.json in a namespace
-├── mounts/<name>.json    pinned reference + copied definitions + overrides (M4)
+├── mounts/<name>.json    what it follows + copy of the source + overrides
 ├── variants/<name>.json  variant: track, head, overlay (+ base definitions if pinned)
 └── tags/<name>.json      revision (+ variant and base) + frozen values + semantics
                           + definitions (M4)
@@ -36,6 +36,8 @@ from cosmovars._version import __version__
 from cosmovars.backends.base import (
     Change,
     Entity,
+    MountRef,
+    MountState,
     Revision,
     StoreState,
     TableKey,
@@ -54,6 +56,7 @@ from cosmovars.model import (
     ErrorInfo,
     Notice,
     NoticeCode,
+    Origin,
     Parameter,
     ParamType,
     Ref,
@@ -68,6 +71,7 @@ from cosmovars.semantics import FORMAT_VERSION, Semantics, StoreHeader
 HEADER_FILE = "store.json"
 TABLES_DIR = "tables"
 TAGS_DIR = "tags"
+MOUNTS_DIR = "mounts"
 VARIANTS_DIR = "variants"
 LOCK_FILE = ".lock"
 
@@ -103,7 +107,9 @@ _TAG_FIELDS = {
 _VARIANT_FIELDS = {"track", "created", "author", "message", "head", "overlay", "base", "archived"}
 _OVERLAY_FIELDS = {"parameters", "tables", "ancestors"}
 _ANCESTOR_FIELDS = {"parameters", "tables"}
-_STATE_FIELDS = {"tables", "default_units", "semantics"}
+_STATE_FIELDS = {"tables", "default_units", "semantics", "mounts"}
+_MOUNT_FIELDS = {"source", "store_id", "track", "revision", "tables", "overrides"}
+_ORIGIN_FIELDS = {"mount", "at", "override"}
 _VALUE_FIELDS = {
     "value",
     "unit",
@@ -114,6 +120,7 @@ _VALUE_FIELDS = {
     "max",
     "notices",
     "error",
+    "origin",
 }
 _NOTICE_FIELDS = {"code", "message"}
 _ERROR_FIELDS = {"code", "message", "ref", "path", "field", "position"}
@@ -200,7 +207,23 @@ class JsonFileBackend:
                     continue
                 key = self._table_key(file)
                 tables[key] = table_from_json(key, _read_json(file, self.path), self._rel(file))
-        return StoreState(header=header, head=head, tables=tables, default_units=default_units)
+        mounts: dict[str, MountState] = {}
+        for file in self._mount_files():
+            name = file.stem
+            if file.suffix != ".json" or not _valid_name(name):
+                raise ModelError(
+                    f"{self._rel(file)}: unexpected file; mounts are mounts/<name>.json"
+                )
+            if any(key[0][:1] == (name,) or key == ((), name) for key in tables):
+                raise ModelError(f"{self._rel(file)}: {name!r} is also a table or a namespace")
+            mount, copy = mount_from_json(name, _read_json(file, self.path), self._rel(file))
+            mounts[name] = mount
+            tables.update(copy)
+        return StoreState(header, head, tables, default_units, mounts)
+
+    def _mount_files(self) -> list[Path]:
+        folder = self.path / MOUNTS_DIR
+        return sorted(f for f in folder.iterdir() if f.is_file()) if folder.is_dir() else []
 
     def _table_key(self, file: Path) -> TableKey:
         parts = file.relative_to(self.path / TABLES_DIR).parts
@@ -228,6 +251,7 @@ class JsonFileBackend:
         tables_dir = self.path / TABLES_DIR
         if tables_dir.is_dir():
             files += sorted(f for f in tables_dir.rglob("*") if f.is_file())
+        files += self._mount_files()
         for file in files:
             digest.update(self._rel(file).encode() + b"\0")
             digest.update(file.read_bytes() + b"\0")
@@ -250,6 +274,7 @@ class JsonFileBackend:
                     "(manual edit, git pull): open the store again"
                 )
                 raise error
+            old_mounts = self._state.mounts
             state, touched = _apply(self._state, revision.changes)
             header = StoreHeader(
                 format_version=state.header.format_version,
@@ -257,11 +282,22 @@ class JsonFileBackend:
                 store_id=state.header.store_id,
                 written_by=f"cosmovars {__version__}",
             )
-            state = StoreState(header, revision.id, state.tables, state.default_units)
+            state = dataclasses.replace(state, header=header, head=revision.id)
+            # A mount is one file: its reference, its copy and the host's overrides.
+            names = {*old_mounts, *state.mounts}
+            mounts = {key[0][0] for key in touched if key[0][:1] and key[0][0] in names}
+            for change in revision.changes:
+                if change.entity is Entity.MOUNT:
+                    mounts.add(str(change.key))
+                elif change.entity is Entity.OVERRIDE and isinstance(change.key, Ref):
+                    mounts.add(change.key.path[0])
+            touched = {key for key in touched if not (key[0][:1] and key[0][0] in names)}
             # Serialise everything before writing anything: a value JSON cannot hold
             # fails here and leaves the files as they were.
             texts = {key: dumps(table_to_json(state.tables[key])) for key in touched
                      if key in state.tables}  # fmt: skip
+            mount_texts = {name: dumps(mount_to_json(name, state)) for name in mounts
+                           if name in state.mounts}  # fmt: skip
             header_text = dumps(header_to_json(header, revision.id, state.default_units))
             for key in sorted(touched):
                 file = self._table_file(key)
@@ -271,6 +307,13 @@ class JsonFileBackend:
                 else:
                     file.unlink(missing_ok=True)
                     self._remove_empty_folders(file.parent)
+            for name in sorted(mounts):
+                file = self.path / MOUNTS_DIR / f"{name}.json"
+                if name in mount_texts:
+                    file.parent.mkdir(exist_ok=True)
+                    _replace(file, mount_texts[name])
+                else:
+                    file.unlink(missing_ok=True)
             _replace(self.path / HEADER_FILE, header_text)
             self._state, self._fingerprint = state, self._files_fingerprint()
 
@@ -606,11 +649,20 @@ def parameter_from_json(name: str, data: Any, where: str) -> Parameter:
 def state_to_json(state: StoreState) -> dict[str, Any]:
     """The definitions of a state: ``{"tables": {qualified name: table}, "default_units",
     "semantics"}`` (SQLite checkpoints and the definitions of a jsonfile tag)."""
-    return {
+    data: dict[str, Any] = {
         "tables": {qualified_table(key): table_to_json(t) for key, t in state.tables.items()},
         "default_units": list(state.default_units),
         "semantics": semantics_to_json(state.header.semantics),
     }
+    if state.mounts:
+        data["mounts"] = {
+            name: {
+                **mount_ref_to_json(mount.ref),
+                "overrides": {str(r): parameter_to_json(p) for r, p in mount.overrides.items()},
+            }
+            for name, mount in state.mounts.items()
+        }
+    return data
 
 
 def state_from_json(header: StoreHeader, head: int | None, data: Any, where: str) -> StoreState:
@@ -625,7 +677,75 @@ def state_from_json(header: StoreHeader, head: int | None, data: Any, where: str
     if "semantics" in obj:
         semantics = semantics_from_json(obj["semantics"], f"{where}: semantics")
         header = dataclasses.replace(header, semantics=semantics)
-    return StoreState(header, head, tables, tuple(units))
+    mounts = {}
+    for name, item in _object(obj.get("mounts", {}), f"{where}: mounts").items():
+        at = f"{where}: mount {name!r}"
+        mount = _object(item, at)
+        _warn_unknown(mount, _MOUNT_FIELDS - {"tables"}, at)
+        overrides = {}
+        for text, param in _object(mount.get("overrides", {}), f"{at}: overrides").items():
+            ref = Ref.parse(text)
+            overrides[ref] = parameter_from_json(ref.name, param, f"{at}: {text}")
+        mounts[name] = MountState(mount_ref_from_json(mount, at), overrides)
+    return StoreState(header, head, tables, tuple(units), mounts)
+
+
+def mount_ref_to_json(ref: MountRef) -> dict[str, Any]:
+    return {
+        "source": ref.source,
+        "store_id": ref.store_id,
+        "track": ref.track,
+        "revision": ref.revision,
+    }
+
+
+def mount_ref_from_json(obj: Mapping[str, Any], where: str) -> MountRef:
+    track = obj.get("track")
+    if not isinstance(track, (int, str)) or isinstance(track, bool):
+        raise ModelError(f"{where}: track must be an integer or text")
+    return MountRef(
+        source=_typed(obj, "source", str, where),
+        store_id=_typed(obj, "store_id", str, where),
+        track=track,
+        revision=_typed(obj, "revision", int, where),
+    )
+
+
+def mount_to_json(name: str, state: StoreState) -> dict[str, Any]:
+    """The file of the mount ``name`` of ``state``: what it follows, its copy of the
+    source (tables by their name inside the mount) and the host's overrides (references
+    inside the mount)."""
+    mount = state.mounts[name]
+    tables = {
+        qualified_table((key[0][1:], key[1])): table_to_json(table)
+        for key, table in sorted(state.tables.items())
+        if key[0][:1] == (name,)
+    }
+    overrides = {
+        str(Ref(ref.path[1:], ref.table, ref.name)): parameter_to_json(param)
+        for ref, param in sorted(mount.overrides.items())
+    }
+    data = {**mount_ref_to_json(mount.ref), "tables": tables}
+    if overrides:
+        data["overrides"] = overrides
+    return data
+
+
+def mount_from_json(name: str, data: Any, where: str) -> tuple[MountState, dict[TableKey, Table]]:
+    """The inverse of :func:`mount_to_json`: the mount and its copy, with full keys."""
+    obj = _object(data, where)
+    _warn_unknown(obj, _MOUNT_FIELDS, where)
+    tables: dict[TableKey, Table] = {}
+    for text, table in _object(obj.get("tables", {}), f"{where}: tables").items():
+        inner = split_table(text)
+        key = ((name, *inner[0]), inner[1])
+        tables[key] = table_from_json(key, table, f"{where}: table {text!r}")
+    overrides = {}
+    for text, param in _object(obj.get("overrides", {}), f"{where}: overrides").items():
+        inner_ref = Ref.parse(text)
+        ref = Ref((name, *inner_ref.path), inner_ref.table, inner_ref.name)
+        overrides[ref] = parameter_from_json(ref.name, param, f"{where}: {text}")
+    return MountState(mount_ref_from_json(obj, where), overrides), tables
 
 
 def semantics_to_json(semantics: Semantics) -> dict[str, Any]:
@@ -776,8 +896,8 @@ def tag_from_json(name: str, data: Any, where: str) -> Tag:
 
 
 def resolved_to_json(entry: ResolvedValue) -> dict[str, Any]:
-    """A resolved value without loss, for frozen values: every field but ``depends_on``
-    and ``origin``; the empty ones left out."""
+    """A resolved value without loss, for frozen values: every field but ``depends_on``;
+    the empty ones left out."""
     data: dict[str, Any] = {"value": entry.value, "status": entry.status.value}
     if entry.unit is not None:
         data["unit"] = entry.unit
@@ -800,6 +920,11 @@ def resolved_to_json(entry: ResolvedValue) -> dict[str, Any]:
             data["error"]["field"] = error.field
         if error.position is not None:
             data["error"]["position"] = list(error.position)
+    origin = entry.origin
+    if origin is not None:
+        data["origin"] = {"mount": origin.mount, "at": origin.at}
+        if origin.override:
+            data["origin"]["override"] = True
     return data
 
 
@@ -831,6 +956,16 @@ def resolved_from_json(data: Any, where: str) -> ResolvedValue:
             field=_typed(err, "field", str, f"{where}: error", None),
             position=None if position is None else (int(position[0]), int(position[1])),
         )
+    origin = None
+    if "origin" in obj:
+        at = f"{where}: origin"
+        org = _object(obj["origin"], at)
+        _warn_unknown(org, _ORIGIN_FIELDS, at)
+        origin = Origin(
+            _typed(org, "mount", str, at),
+            _typed(org, "at", str, at),
+            _typed(org, "override", bool, at, False),
+        )
     return ResolvedValue(
         value=obj.get("value"),
         unit=_typed(obj, "unit", str, where, None),
@@ -841,6 +976,7 @@ def resolved_from_json(data: Any, where: str) -> ResolvedValue:
         min=obj.get("min"),
         max=obj.get("max"),
         notices=tuple(notices),
+        origin=origin,
     )
 
 

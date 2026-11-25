@@ -25,6 +25,7 @@ from cosmovars.io.apply import (
     Definition,
     apply_definitions,
     check_columns,
+    own_tables,
     row_definition,
     write_definitions,
 )
@@ -102,10 +103,11 @@ class RowChange:
 def to_workbook(store: Store, *, tables: list[str] | None = None) -> Workbook:
     """Table sheets, manifest and hidden base sheet for ``store`` (or some tables).
 
-    Raises :class:`~cosmovars.errors.ModelError` for a table that does not exist and
+    Without ``tables``, those of mounts are left out (ADR-0015). Raises
+    :class:`~cosmovars.errors.ModelError` for a table that does not exist and
     :class:`~cosmovars.errors.SheetError` for one named like a control sheet.
     """
-    wanted = store.tables() if tables is None else tables
+    wanted = own_tables(store) if tables is None else tables
     known = set(store.tables())
     for table in wanted:
         if table not in known:

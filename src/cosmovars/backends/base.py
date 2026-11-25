@@ -23,9 +23,14 @@ class Entity(enum.StrEnum):
     # key: the setting name, "default_units" (a tuple of units) or "semantics" (a Semantics,
     # ADR-0016); before/after: its value
     SETTING = "setting"
-    # Only in a variant: an override released, so the entity follows the base again.
-    # key: a Ref or a TableKey; before: the override (as for PARAMETER or TABLE); after: None
+    # An override of something the line does not own: key: a Ref (or, in a variant, a
+    # TableKey); before/after: the override (as for PARAMETER or TABLE), None for none. In
+    # a variant it only releases one (after None): its writes are its overlay. On the main
+    # line it is the host's override of a mounted parameter (ADR-0015).
     OVERRIDE = "override"
+    # key: the mount name; before/after: its MountRef (what it follows), None for none
+    # (ADR-0015). Its copy of the source changes as PARAMETER and TABLE changes.
+    MOUNT = "mount"
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +66,8 @@ class OperationKind(enum.StrEnum):
     SEMANTICS = "semantics"
     REVERT = "revert"  # target: the reverted revision, "r42"
     RESET = "reset"  # target: the parameter or table that follows the base again
+    # target: the mount; detail: {"track": what it follows now, "revision": of the source}
+    UPDATE_MOUNT = "update_mount"
     PROMOTE = "promote"  # target: the variant; detail: {"head": its revision promoted}
     # target: the namespace; detail: {"variant": its name, "head": its revision copied}
     MATERIALIZE = "materialize"
@@ -188,14 +195,39 @@ def archived_error(name: str) -> ModelError:
 
 
 @dataclass(frozen=True, slots=True)
+class MountRef:
+    """What a mount follows (ADR-0015): the source store (``source``, its path relative
+    to the host when both are files, ``""`` when it has none; ``store_id``, its identity),
+    ``track`` (a revision id, a tag name or ``"head"``) and the revision of the source its
+    copy comes from."""
+
+    source: str
+    store_id: str
+    track: str | int
+    revision: int
+
+
+@dataclass(frozen=True, slots=True)
+class MountState:
+    """A mount in a :class:`StoreState`: what it follows and the host's overrides of its
+    parameters (full references). Its copy of the source is in the state's tables, under
+    the mount's namespace."""
+
+    ref: MountRef
+    overrides: Mapping[Ref, Parameter] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
 class StoreState:
     """Definitions of a store at one revision; ``header.semantics`` is the semantics of
-    that revision (ADR-0016)."""
+    that revision (ADR-0016). The tables of a mount hold its copy of the source; the
+    host's overrides are in ``mounts`` (ADR-0015)."""
 
     header: StoreHeader
     head: int | None
     tables: Mapping[TableKey, Table]
     default_units: tuple[str, ...] = ()  # ADR-0018
+    mounts: Mapping[str, MountState] = field(default_factory=dict)
 
 
 #: A backend that keeps full states of the definitions for :meth:`Backend.read`
@@ -217,6 +249,7 @@ def apply_changes(
     descriptions = {key: table.description for key, table in state.tables.items()}
     default_units = state.default_units
     header = state.header
+    mounts = {name: (m.ref, dict(m.overrides)) for name, m in state.mounts.items()}
     touched: set[TableKey] = set()
     for change in reversed(changes) if reverse else changes:
         after = change.before if reverse else change.after
@@ -242,12 +275,27 @@ def apply_changes(
             default_units = tuple(after or ())
         elif change.entity is Entity.SETTING and change.key == "semantics":
             header = dataclasses.replace(header, semantics=after)
+        elif change.entity is Entity.MOUNT:
+            name = change.key
+            assert isinstance(name, str)
+            if after is None:
+                mounts.pop(name, None)
+            else:
+                mounts[name] = (after, mounts[name][1] if name in mounts else {})
+        elif change.entity is Entity.OVERRIDE and isinstance(change.key, Ref):
+            ref = change.key
+            overrides = mounts[ref.path[0]][1]
+            if after is None:
+                overrides.pop(ref, None)
+            else:
+                overrides[ref] = after
         else:
             raise ModelError(f"cannot apply a change of {change.entity} {change.key!r}")
     new_tables = {
         key: Table(key[1], key[0], descriptions[key], params) for key, params in tables.items()
     }
-    return StoreState(header, head, new_tables, default_units), touched
+    new_mounts = {name: MountState(ref, overrides) for name, (ref, overrides) in mounts.items()}
+    return StoreState(header, head, new_tables, default_units, new_mounts), touched
 
 
 def overlay_of(revisions: Sequence[Revision]) -> VariantOverlay:
@@ -283,7 +331,7 @@ def overlay_state(state: StoreState, overlay: VariantOverlay) -> StoreState:
     new_tables = {
         key: Table(key[1], key[0], descriptions[key], params) for key, params in tables.items()
     }
-    return StoreState(state.header, state.head, new_tables, state.default_units)
+    return dataclasses.replace(state, tables=new_tables)
 
 
 def variant_state(base: StoreState | None, revisions: Sequence[Revision]) -> StoreState:

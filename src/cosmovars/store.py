@@ -5,6 +5,7 @@ from __future__ import annotations
 import builtins
 import dataclasses
 import functools
+import os
 import re
 import threading
 import warnings
@@ -16,13 +17,13 @@ from pathlib import Path
 from typing import Any, Concatenate, Literal
 
 from cosmovars._layered import Layered
-from cosmovars._names import ROOT
-from cosmovars._planned import planned
+from cosmovars._names import MAX_NAMESPACE_DEPTH, ROOT
 from cosmovars._version import __version__
 from cosmovars.backends.base import (
     Backend,
     Change,
     Entity,
+    MountRef,
     Operation,
     OperationKind,
     Revision,
@@ -57,16 +58,20 @@ from cosmovars.graph import DependencyGraph, Field, FieldRef, Node
 from cosmovars.model import (
     ErrorCode,
     ErrorInfo,
+    NamespacePath,
+    Origin,
     Parameter,
     ParamType,
     Ref,
     ResolvedValue,
+    Table,
     ToleranceSpec,
     is_constant,
     qualified_table,
     resolve_reference,
     split_table,
     tolerance_pair,
+    validate_mount_name,
     validate_table_name,
     validate_tag_name,
     validate_variant_name,
@@ -127,6 +132,45 @@ class _Published:
     snapshot: Snapshot
     default_units: tuple[str, ...]
     head: int | None
+    mounts: Mapping[str, _Mounted] = field(default_factory=dict)
+
+
+class _Mounted:
+    """A mount of a store (ADR-0015): what it follows and its copy of the source, with
+    full references and table keys. The store's definitions of its parameters are the
+    copy except where the host overrides them: an override equal to the copy is none.
+
+    Immutable by convention. A plain class, not a dataclass: creating a dataclass costs
+    about 2 ms of ``import cosmovars`` (docs/tradeoffs.md).
+    """
+
+    __slots__ = ("params", "ref", "tables")
+
+    def __init__(
+        self, ref: MountRef, params: Mapping[Ref, Parameter], tables: Mapping[TableKey, str]
+    ) -> None:
+        self.ref = ref
+        self.params = params
+        self.tables = tables
+
+
+class _Source:
+    """The source of a mount: its backend, its path as the host keeps it (relative to
+    the host when both are files, absolute otherwise, ``""`` without one), its identity
+    and its head. A plain class, like :class:`_Mounted`."""
+
+    __slots__ = ("backend", "head", "store_id", "text")
+
+    def __init__(self, backend: Backend, text: str, store_id: str, head: int | None) -> None:
+        self.backend = backend
+        self.text = text
+        self.store_id = store_id
+        self.head = head
+
+    @property
+    def where(self) -> str:
+        """How messages name it."""
+        return self.text or "the source"
 
 
 @dataclass
@@ -246,6 +290,7 @@ class Store(ParameterSpace):
         # Set only in a variant's private store: the base state it was built on.
         self._variant_of: _Published | None = None
         self._variants: dict[str, _StoreVariant] = {}
+        self._mounts: dict[str, _Mounted] = {}
         self._semantics: Semantics | None = None
         state = self.backend.load()
         # The header in work (adopt_semantics changes it) and the semantics published.
@@ -259,13 +304,14 @@ class Store(ParameterSpace):
             frozen = self.backend.frozen  # Store.at warns, as it reads a revision
         elif self._pinned != self._current_semantics():
             warnings.warn(_unavailable("the store", self._pinned), SemanticsUnavailableWarning, 2)
-        self._load(state.tables, frozen)
+        self._load(state, frozen)
         self._published = _Published(
             Layered(self._params),
             dict(self._tables),
             self._snapshot,
             self._default_units,
             self._head,
+            dict(self._mounts),
         )
         initial = tuple(default_units)
         if initial:
@@ -275,33 +321,60 @@ class Store(ParameterSpace):
                 )
             self.set_default_units(initial)
 
-    def _load(self, tables: Mapping[TableKey, Any], frozen: Snapshot | None = None) -> None:
-        """Start from the tables a backend holds (none for an in-memory store), evaluated,
-        or with the ``frozen`` values of a tag."""
+    def _load(self, state: StoreState, frozen: Snapshot | None = None) -> None:
+        """Start from the definitions a backend holds (none for an in-memory store),
+        evaluated, or with the ``frozen`` values of a tag. Mounts start from their copy
+        with the host's overrides over it (ADR-0015)."""
         if frozen is not None:
             self._snapshot = frozen
-        if not tables:
+        self._mounts = _mounted_of(state)
+        if not state.tables and not state.mounts:
             return
+        tables, params = _effective(state)
         work = _Work()
-        for key, table in tables.items():
-            self._tables[key] = table.description
-        for key, table in tables.items():
-            for name, param in table.parameters.items():
-                ref = Ref(key[0], key[1], name)
-                try:
-                    self._put(work, ref, param)
-                except CosmovarsError as exc:  # e.g. a hand-edited expression
-                    raise ModelError(f"{ref}: {exc}") from exc
+        self._tables.update(tables)
+        for ref, param in params.items():
+            try:
+                self._put(work, ref, param)
+            except CosmovarsError as exc:  # e.g. a hand-edited expression
+                raise ModelError(f"{ref}: {exc}") from exc
         if frozen is not None:
             return
-        self._snapshot = evaluate_incremental(
-            self._snapshot,
-            self._params,
-            self._graph,
-            work.changed,
-            self._unit_system(),
-        )
+        snapshot = self._evaluate(self._snapshot, work.changed)
+        self._snapshot = self._labelled(snapshot, work.changed)
         self._snapshot.revision = self._head
+
+    def _evaluate(self, previous: Snapshot, changed: Iterable[Ref]) -> Snapshot:
+        """Evaluate ``changed`` and their dependents over ``previous``."""
+        return evaluate_incremental(
+            previous, self._params, self._graph, changed, self._unit_system(), self._mounts
+        )
+
+    def _labelled(self, snapshot: Snapshot, refs: Iterable[Ref]) -> Snapshot:
+        """``snapshot`` with the provenance of the mounted values among ``refs`` set
+        (:class:`~cosmovars.Origin`, REQ-STO-007); nothing is evaluated."""
+        mounts = self._mounts
+        if not mounts:
+            return snapshot
+        found = snapshot.by_ref()
+        delta: dict[Ref, ResolvedValue] = {}
+        for ref in refs:
+            if not ref.path or ref.path[0] not in mounts:
+                continue
+            entry = found.get(ref)
+            if entry is None:
+                continue
+            origin = self._origin(ref)
+            if entry.origin != origin:
+                delta[ref] = dataclasses.replace(entry, origin=origin)
+        return snapshot.with_values(delta)
+
+    def _origin(self, ref: Ref) -> Origin:
+        """The provenance of the mounted parameter ``ref``."""
+        mounted = self._mounts[ref.path[0]]
+        track = mounted.ref.track
+        at = track if isinstance(track, str) and track != "head" else f"r{mounted.ref.revision}"
+        return Origin(ref.path[0], at, self._params.get(ref) != mounted.params.get(ref))
 
     def _unit_system(self) -> UnitSystem:
         if self._units is None:
@@ -426,7 +499,7 @@ class Store(ParameterSpace):
         system = self._unit_system()
 
         def resolve(text: str) -> Any:
-            target = resolve_reference(text, origin)
+            target = resolve_reference(text, origin, self._mounts)
             if is_constant(target):
                 return system.constant(target.name)
             param = self._params.get(target)
@@ -541,13 +614,7 @@ class Store(ParameterSpace):
                 if evaluated is not None:
                     snapshot, touched = evaluated
                 else:
-                    snapshot = evaluate_incremental(
-                        previous,
-                        self._params,
-                        self._graph,
-                        work.changed,
-                        self._unit_system(),
-                    )
+                    snapshot = self._evaluate(previous, work.changed)
                     touched = snapshot.touched
                 new_errors = self._check_strict(
                     previous, snapshot, self.strict if strict is None else strict, touched
@@ -576,9 +643,19 @@ class Store(ParameterSpace):
         return new_errors
 
     def _install(self, work: _Work, snapshot: Snapshot) -> None:
-        """Publish the state ``work`` left, with the values of ``snapshot``."""
-        self._snapshot = snapshot
+        """Publish the state ``work`` left, with the values of ``snapshot`` and the
+        provenance of the mounted ones."""
         before = self._published
+        mounts = before.mounts
+        if self._mounts or mounts:
+            moved = [n for n in self._mounts if mounts.get(n) is not self._mounts[n]]
+            refs: builtins.set[Ref] = {*snapshot.touched, *work.defined}
+            if moved:
+                refs.update(r for r in self._params if r.path and r.path[0] in moved)
+            snapshot = self._labelled(snapshot, refs)
+            if moved or len(mounts) != len(self._mounts):
+                mounts = dict(self._mounts)
+        self._snapshot = snapshot
         params = before.params
         if work.defined:
             params = params.child(
@@ -591,6 +668,7 @@ class Store(ParameterSpace):
             snapshot,
             self._default_units,
             self._head,
+            mounts,
         )
 
     def _settle(self) -> None:
@@ -600,13 +678,8 @@ class Store(ParameterSpace):
             log = self._overlay
             if log is None or not log.pending:
                 return
-            snapshot = evaluate_incremental(
-                self._snapshot,
-                self._params,
-                self._graph,
-                log.pending,
-                self._unit_system(),
-            )
+            snapshot = self._evaluate(self._snapshot, log.pending)
+            snapshot = self._labelled(snapshot, snapshot.touched)
             snapshot.revision = None
             log.evaluated.update(snapshot.touched)
             log.pending.clear()
@@ -622,17 +695,26 @@ class Store(ParameterSpace):
         applying them in order never leaves a parameter without its table.
         """
         published = self._published
+        # On the main line a mount changes as its reference, its copy of the source and
+        # the host's overrides (ADR-0015); a variant overrides mounted parameters as any.
+        names = {*published.mounts, *self._mounts} if self._variant_of is None else set()
+
+        def mounted(path: NamespacePath) -> bool:
+            return bool(path) and path[0] in names
+
         params = [
             Change(Entity.PARAMETER, ref, published.params.get(ref), self._params.get(ref))
             for ref in sorted(work.defined)
-            if published.params.get(ref) != self._params.get(ref)
+            if not mounted(ref.path) and published.params.get(ref) != self._params.get(ref)
         ]
         tables: list[Change] = []
         if work.tables_changed:
             for key in sorted({*published.tables, *self._tables}):
                 before, after = published.tables.get(key), self._tables.get(key)
-                if before != after:
+                if before != after and not mounted(key[0]):
                     tables.append(Change(Entity.TABLE, key, before, after))
+        mounts, copies, overrides = self._mount_changes(work, names)
+        tables.extend(copies)
         settings = []
         if published.default_units != self._default_units:
             settings.append(
@@ -645,11 +727,54 @@ class Store(ParameterSpace):
                 Change(Entity.SETTING, "semantics", self._pinned, self._header.semantics)
             )
         return (
+            *mounts,
             *(change for change in tables if change.after is not None),
             *params,
+            *overrides,
             *(change for change in tables if change.after is None),
             *settings,
         )
+
+    def _mount_changes(
+        self, work: _Work, names: Iterable[str]
+    ) -> tuple[list[Change], list[Change], list[Change]]:
+        """The changes of mounts (ADR-0015): their references (``MOUNT``), their copies of
+        the source (``TABLE`` and ``PARAMETER``, appended to the tables), and the host's
+        overrides (``OVERRIDE``: an effective definition that differs from the copy)."""
+        published = self._published
+        references: list[Change] = []
+        copies: list[Change] = []
+        candidates = {ref for ref in work.defined if ref.path and ref.path[0] in names}
+        for name in sorted(names):
+            old, new = published.mounts.get(name), self._mounts.get(name)
+            if old is new:
+                continue
+            old_ref, new_ref = (None if m is None else m.ref for m in (old, new))
+            if old_ref != new_ref:
+                references.append(Change(Entity.MOUNT, name, old_ref, new_ref))
+            old_tables, new_tables = (({} if m is None else m.tables) for m in (old, new))
+            for key in sorted({*old_tables, *new_tables}):
+                if old_tables.get(key) != new_tables.get(key):
+                    copies.append(
+                        Change(Entity.TABLE, key, old_tables.get(key), new_tables.get(key))
+                    )
+            old_params, new_params = (({} if m is None else m.params) for m in (old, new))
+            for ref in sorted({*old_params, *new_params}):
+                if old_params.get(ref) != new_params.get(ref):
+                    copies.append(
+                        Change(Entity.PARAMETER, ref, old_params.get(ref), new_params.get(ref))
+                    )
+                    candidates.add(ref)
+        overrides = []
+        for ref in sorted(candidates):
+            old, new = published.mounts.get(ref.path[0]), self._mounts.get(ref.path[0])
+            before = _override(ref, published.params.get(ref), old)
+            after = _override(ref, self._params.get(ref), new)
+            if before != after:
+                overrides.append(Change(Entity.OVERRIDE, ref, before, after))
+        tables = [c for c in copies if c.entity is Entity.TABLE]
+        params = [c for c in copies if c.entity is Entity.PARAMETER]
+        return references, tables, params + overrides
 
     @staticmethod
     def _check_strict(
@@ -743,7 +868,7 @@ class Store(ParameterSpace):
         found: builtins.set[Ref] = builtins.set()
         for text in texts:
             for span in parse(text).references:
-                target = resolve_reference(span.text, origin)
+                target = resolve_reference(span.text, origin, self._mounts)
                 if not is_constant(target):
                     found.add(target)
         return found
@@ -841,7 +966,11 @@ class Store(ParameterSpace):
         return TableView(self, name)
 
     def _check_table_slot(self, key: TableKey) -> None:
-        """A new table must not clash with a table or a namespace (REQ-TAB-007)."""
+        """A new table must not clash with a table, a namespace (REQ-TAB-007) or a mount
+        (ADR-0015)."""
+        self._check_unmounted(key[0], "create a table")
+        if not key[0] and key[1] in self._mounts:
+            raise ModelError(f"{key[1]!r} is a mount")
         if key in self._tables:
             raise ModelError(f"table {qualified_table(key)!r} already exists")
         path, name = key
@@ -859,6 +988,7 @@ class Store(ParameterSpace):
         key = split_table(name)
         if key not in self._tables:
             raise ModelError(f"no table {name!r}")
+        self._check_unmounted(key[0], "delete a table")
         members = [ref for ref in self._params if ref.table_key == key]
         locked = [str(ref) for ref in members if self._params[ref].locked]
         if locked:
@@ -880,6 +1010,7 @@ class Store(ParameterSpace):
         key = split_table(name)
         if key not in self._tables:
             raise ModelError(f"no table {name!r}")
+        self._check_unmounted(key[0], "rename a table")
         new_key = (key[0], new_name)
         validate_table_name(new_key)
         self._check_table_slot(new_key)
@@ -926,6 +1057,7 @@ class Store(ParameterSpace):
         key = split_table(name)
         if key not in self._tables:
             raise ModelError(f"no table {name!r}")
+        self._check_unmounted(key[0], "describe a table")
 
         def action(work: _Work) -> None:
             previous = self._tables[key]
@@ -977,6 +1109,15 @@ class Store(ParameterSpace):
         existing = self._params.get(target)
         if existing is not None and existing.locked:
             raise LockedParameterError(f"{ref} is locked: unlock it before editing")
+        mount = self._mount_of(target.path)
+        if mount is not None:
+            if existing is None:
+                raise ModelError(
+                    f"no parameter {ref!r} in the mount {mount!r}: a mount takes no new "
+                    "parameters, only overrides of its own"
+                )
+            if locked is not None and locked != existing.locked:
+                raise ModelError(f"{ref} is mounted: an override cannot lock or unlock it")
         new_type = type if type is not None else (existing.type if existing else ParamType.FLOAT)
         new_unit = (unit or None) if unit is not None else (existing.unit if existing else None)
         param = Parameter(
@@ -1062,6 +1203,7 @@ class Store(ParameterSpace):
         existing = self._params.get(target)
         if existing is None:
             raise ModelError(f"no parameter {ref!r}")
+        self._check_unmounted(target.path, "delete a parameter")
         if existing.locked:
             raise LockedParameterError(f"{ref} is locked: unlock it before deleting")
 
@@ -1085,6 +1227,7 @@ class Store(ParameterSpace):
         existing = self._params.get(target)
         if existing is None:
             raise ModelError(f"no parameter {ref!r}")
+        self._check_unmounted(target.path, "lock or unlock a parameter")
         if existing.locked == locked:
             return
         updated = dataclasses.replace(existing, locked=locked)
@@ -1103,6 +1246,7 @@ class Store(ParameterSpace):
         existing = self._params.get(target)
         if existing is None:
             raise ModelError(f"no parameter {ref!r}")
+        self._check_unmounted(target.path, "rename a parameter")
         if existing.locked:
             raise LockedParameterError(f"{ref} is locked: unlock it before renaming")
         renamed = Ref(target.path, target.table, new_name)
@@ -1132,6 +1276,20 @@ class Store(ParameterSpace):
 
         self._write(action)
 
+    def _mount_of(self, path: NamespacePath) -> str | None:
+        """The mount ``path`` is in, if any."""
+        return path[0] if path and path[0] in self._mounts else None
+
+    def _check_unmounted(self, path: NamespacePath, what: str) -> None:
+        """Refuse to ``what`` inside a mount: it is read-only but for overrides of its
+        parameters with :meth:`set` (ADR-0015)."""
+        mount = self._mount_of(path)
+        if mount is not None:
+            raise ModelError(
+                f"cannot {what} in the mount {mount!r}: a mount is read-only; override its "
+                "parameters with set() and release them with reset()"
+            )
+
     def _referrers(self, targets: Iterable[Ref]) -> builtins.set[Ref]:
         """Parameters whose expressions or fields reference any of ``targets``."""
         found: builtins.set[Ref] = builtins.set()
@@ -1153,7 +1311,7 @@ class Store(ParameterSpace):
             def edit(text: str, ref: Ref = ref) -> str:
                 return rewrite_references(
                     parse(text),
-                    lambda span: rewrite(span, resolve_reference(span.text, ref)),
+                    lambda span: rewrite(span, resolve_reference(span.text, ref, self._mounts)),
                 )
 
             changed = _edit(param, edit)
@@ -1198,6 +1356,7 @@ class Store(ParameterSpace):
         copy._overlay = None
         copy._variant_of = None
         copy._variants = {}
+        copy._mounts = dict(self._mounts)
         copy._semantics = self._semantics
         copy._header = self._header
         copy._pinned = self._pinned
@@ -1247,9 +1406,7 @@ class Store(ParameterSpace):
                 space._set_table(work, key, None)
         snapshot = space._snapshot
         if work.changed:
-            snapshot = evaluate_incremental(
-                snapshot, space._params, space._graph, work.changed, space._unit_system()
-            )
+            snapshot = space._evaluate(snapshot, work.changed)
             snapshot.revision = self._published.head
         space._install(work, snapshot)
         return space
@@ -1283,11 +1440,10 @@ class Store(ParameterSpace):
             self._header = main._header
             self._pinned = main._pinned
             self._variant_of = base
+            self._mounts = dict(base.mounts)
             snapshot = self._snapshot
             if work.changed:
-                snapshot = evaluate_incremental(
-                    snapshot, self._params, self._graph, work.changed, self._unit_system()
-                )
+                snapshot = self._evaluate(snapshot, work.changed)
                 snapshot.revision = base.head
             else:
                 snapshot = snapshot.with_revision(base.head)
@@ -1680,11 +1836,13 @@ class Store(ParameterSpace):
         if not found:
             raise ModelError(f"no revision r{revision}")
         target = found[0]
+        if any(change.entity is Entity.MOUNT for change in target.changes):
+            raise ModelError(f"r{revision} mounts or updates a mount: undo it with update_mount()")
         after = self.backend.read(revision)
         before, _ = apply_changes(after, target.changes, target.parent, reverse=True)
         log = _OverlayLog(_published_of(after))
         for change in target.changes:
-            if change.entity is Entity.PARAMETER:
+            if change.entity in (Entity.PARAMETER, Entity.OVERRIDE):
                 assert isinstance(change.key, Ref)
                 log.defined[change.key] = None
         ours = _published_of(before)
@@ -1779,26 +1937,302 @@ class Store(ParameterSpace):
         source: Store | str | Path,
         *,
         track: Track | None = None,
+        message: str = "",
+        author: str | None = None,
     ) -> Mount:
-        """Mount another store as the read-only namespace ``name``.
+        """Mount the store ``source`` (a store or its path) as the read-only namespace
+        ``name`` of the root, in one revision (REQ-STO-001, REQ-STO-002).
 
-        ``track`` pins the mount to a revision id or tag name, or follows the source head
-        with ``"head"``. ``None`` pins it to the source's current head.
+        The host keeps a copy of the source's definitions, so it is self-contained; its
+        expressions read ``root`` as the root of the mount, and the host refers to them as
+        ``root.name.table.param``. ``track`` pins the mount to a revision id or tag name
+        of the source, or makes it follow the head with ``"head"``; ``None`` pins it to
+        the current head. A mount moves only with :meth:`update_mount`.
+
+        Raises :class:`~cosmovars.errors.ModelError` for a name taken by a table, a
+        namespace or another mount, a source that is this store, has mounts of its own,
+        has no revision, or another semantics, a tag of a variant, or inside a
+        transaction.
         """
-        planned("M4", "Store.mount")
+        validate_mount_name(name)
+        with self._lock:
+            if self._work is not None:
+                raise ModelError("cannot mount inside a transaction")
+            if name in self._mounts:
+                raise ModelError(f"{name!r} is mounted already")
+            if any(key == ((), name) or key[0][:1] == (name,) for key in self._tables):
+                raise ModelError(f"{name!r} is a table or a namespace of the store")
+            mounted = self._read_source(name, self._source(source), track)
+            work = _Work()
+            detail = {"track": str(mounted.ref.track), "revision": str(mounted.ref.revision)}
+            work.operations.append(Operation(OperationKind.MOUNT, name, detail))
+            try:
+                self._install_mount(work, name, mounted, {})
+                self._publish(work, message, author=author or "")
+            except BaseException:
+                self._rollback(work)
+                raise
+        return self.mounts()[name]
 
     def update_mount(
-        self, name: str, *, track: Track | None = None, on_conflict: OnConflict = "fail"
+        self,
+        name: str,
+        *,
+        track: Track | None = None,
+        source: Store | str | Path | None = None,
+        on_conflict: OnConflict = "fail",
+        strict: Strict | None = None,
+        message: str = "",
+        author: str | None = None,
     ) -> CommitReport:
-        """Change what a mount follows; reports affected values (REQ-STO-004).
+        """Move the mount ``name`` to what ``track`` gives (as in :meth:`mount`), in one
+        revision, and report the values that change (REQ-STO-003, REQ-STO-004).
 
-        ``track`` as in :meth:`mount`; ``None`` re-pins it to the source's current head.
+        Without ``track`` a mount that follows the head moves to the source's last
+        revision; a pinned one stays. ``source`` reads the source from somewhere else (it
+        moved): it must be the same store. The host's overrides are merged three ways
+        (ancestor: the old copy; theirs: the new one; ours: the override): one the source
+        did not change, or that it no longer has (an orphan), is kept; one the source now
+        defines the same way is released; one the source changed otherwise is a conflict:
+        ``on_conflict="fail"`` raises :class:`~cosmovars.errors.ConflictError`, ``"ours"``
+        keeps it and ``"theirs"`` releases it. A parameter the source locked releases its
+        override with ``"theirs"`` and raises
+        :class:`~cosmovars.errors.LockedParameterError` otherwise. ``strict`` as in a
+        commit. Nothing changed, no revision.
         """
-        planned("M4", "Store.update_mount")
+        with self._lock:
+            if self._work is not None:
+                raise ModelError("cannot update a mount inside a transaction")
+            current = self._mounts.get(name)
+            if current is None:
+                raise ModelError(f"no mount {name!r}")
+            if source is None:
+                if not current.ref.source:
+                    raise ModelError(
+                        f"the source of the mount {name!r} has no path: give it with source="
+                    )
+                source = self._source_path(current.ref.source)
+            found = self._source(source)
+            if found.store_id != current.ref.store_id:
+                raise ModelError(f"{found.where} is not the store mounted as {name!r}")
+            mounted = self._read_source(name, found, current.ref.track if track is None else track)
+            keep: dict[Ref, Parameter] = {}
+            conflicts: list[str] = []
+            for ref, ours in self._params.items():
+                if not ref.path or ref.path[0] != name:
+                    continue
+                ancestor, theirs = current.params.get(ref), mounted.params.get(ref)
+                if ours == ancestor:
+                    continue  # not an override
+                if theirs is None or theirs == ancestor:
+                    keep[ref] = ours
+                elif theirs.locked:
+                    if on_conflict != "theirs":
+                        raise LockedParameterError(
+                            f"{ref} is locked in the source: release the override with "
+                            "on_conflict='theirs'"
+                        )
+                elif theirs != ours:
+                    conflicts.append(str(ref))
+                    if on_conflict == "ours":
+                        keep[ref] = ours
+            if conflicts and on_conflict == "fail":
+                raise ConflictError(conflicts)
+            before = self._published
+            work = _Work()
+            detail = {"track": str(mounted.ref.track), "revision": str(mounted.ref.revision)}
+            work.operations.append(Operation(OperationKind.UPDATE_MOUNT, name, detail))
+            try:
+                self._install_mount(work, name, mounted, keep)
+                new_errors = self._publish(work, message, strict=strict, author=author or "")
+            except BaseException:
+                self._rollback(work)
+                raise
+            published = self._published
+        return CommitReport(
+            revision=published.head,
+            changed_values=_value_changes(before.snapshot, published.snapshot),
+            new_errors=new_errors,
+        )
 
     def mounts(self) -> Mapping[str, Mount]:
-        """All mounts."""
-        planned("M4", "Store.mounts")
+        """All mounts by name, sorted, as published (:class:`~cosmovars.Mount`)."""
+        published = self._published
+        result: dict[str, Mount] = {}
+        for name, mounted in sorted(published.mounts.items()):
+            definitions: dict[str, Table] = {}
+            for key, description in sorted(mounted.tables.items()):
+                members = {
+                    ref.name: param for ref, param in mounted.params.items() if ref.table_key == key
+                }
+                inner = (key[0][1:], key[1])
+                definitions[qualified_table(inner)] = Table(
+                    key[1], key[0][1:], description, members
+                )
+            overrides: dict[str, Parameter] = {}
+            orphans: list[str] = []
+            for ref, param in published.params.flat().items():
+                if not ref.path or ref.path[0] != name or param == mounted.params.get(ref):
+                    continue
+                inner_ref = str(Ref(ref.path[1:], ref.table, ref.name))
+                overrides[inner_ref] = param
+                if ref not in mounted.params:
+                    orphans.append(inner_ref)
+            mount_ref = mounted.ref
+            result[name] = Mount(
+                name=name,
+                source=mount_ref.source,
+                store_id=mount_ref.store_id,
+                track=mount_ref.track,
+                revision=mount_ref.revision,
+                definitions=definitions,
+                overrides=dict(sorted(overrides.items())),
+                orphans=tuple(sorted(orphans)),
+            )
+        return result
+
+    @_locked
+    def reset(self, ref: str) -> None:
+        """Release the override of the mounted parameter ``ref``: it takes the source's
+        definition again, or disappears if the source no longer has it (an orphan). One
+        revision. Raises :class:`~cosmovars.errors.ModelError` if the store does not
+        override it (ADR-0015)."""
+        target = Ref.parse(ref)
+        mount = self._mount_of(target.path)
+        if mount is None:
+            raise ModelError(f"{ref!r} is not a mounted parameter")
+        mounted = self._mounts[mount]
+        param = mounted.params.get(target)
+        if target not in self._params or self._params[target] == param:
+            raise ModelError(f"the store does not override {ref!r}")
+        key = target.table_key
+
+        def action(work: _Work) -> None:
+            work.operations.append(Operation(OperationKind.RESET, str(target)))
+            self._put(work, target, param)
+            if key not in mounted.tables and not any(r.table_key == key for r in self._params):
+                self._set_table(work, key, None)
+
+        self._write(action)
+
+    def _source(self, source: Store | str | Path) -> _Source:
+        """The source of a mount, given as a store or its path (ADR-0015)."""
+        if isinstance(source, Store):
+            if source is self:
+                raise ModelError("a store cannot mount itself")
+            path = getattr(source.backend, "path", None)
+            text = self._source_text(path) if isinstance(path, Path) else ""
+            published = source._published
+            return _Source(source.backend, text, source.header.store_id, published.head)
+        path = Path(source)
+        if not path.exists():
+            raise ModelError(f"no store at {path}")
+        backend: Backend = (
+            SQLiteBackend(path) if path.suffix == ".sqlite3" else JsonFileBackend(path)
+        )
+        state = backend.load()
+        return _Source(backend, self._source_text(path), state.header.store_id, state.head)
+
+    def _host_dir(self) -> Path | None:
+        """The folder the host's file is in, if it has one."""
+        path = getattr(self.backend, "path", None)
+        return path.resolve().parent if isinstance(path, Path) else None
+
+    def _source_text(self, path: Path) -> str:
+        """``path`` as the host keeps it (see :meth:`_source`)."""
+        absolute = path.resolve()
+        host = self._host_dir()
+        if host is not None:
+            try:
+                return Path(os.path.relpath(absolute, host)).as_posix()
+            except ValueError:  # another drive (Windows)
+                pass
+        return absolute.as_posix()
+
+    def _source_path(self, text: str) -> Path:
+        """The path a kept source path (:meth:`_source_text`) names."""
+        path = Path(text)
+        host = self._host_dir()
+        return path if path.is_absolute() or host is None else host / path
+
+    def _read_source(self, name: str, source: _Source, track: Track | None) -> _Mounted:
+        """What the mount ``name`` holds following ``track`` in ``source``: its reference
+        and its copy, under the namespace ``name`` (ADR-0015)."""
+        if source.store_id == self._header.store_id:
+            raise ModelError("a store cannot mount itself")
+        backend, text, head = source.backend, source.where, source.head
+        if head is None:
+            raise ModelError(f"{text} has no revision to mount")
+        if track is None or track == "head":
+            revision = head
+            state = backend.read(revision)
+        elif isinstance(track, int):
+            revision = track
+            state = backend.read(revision)
+        else:
+            tag = backend.tags().get(track)
+            if tag is None:
+                raise ModelError(f"no tag {track!r} in {text}")
+            if tag.variant is not None:
+                raise ModelError(
+                    f"{track!r} is a tag of the variant {tag.variant!r}: a mount follows "
+                    "the main line"
+                )
+            revision = tag.revision
+            state = backend.read(revision)
+        if state.mounts:
+            raise ModelError(f"{text} has mounts: mounts do not nest")
+        if state.header.semantics != self._header.semantics:
+            raise ModelError(
+                f"r{revision} of {text} has the semantics "
+                f"{_describe(state.header.semantics)}, the store "
+                f"{_describe(self._header.semantics)}"
+            )
+        tables: dict[TableKey, str] = {}
+        params: dict[Ref, Parameter] = {}
+        for key, table in state.tables.items():
+            if len(key[0]) + 1 > MAX_NAMESPACE_DEPTH:
+                raise ModelError(
+                    f"{qualified_table(key)!r} is too deep to mount: at most "
+                    f"{MAX_NAMESPACE_DEPTH} nested namespaces"
+                )
+            new_key = ((name, *key[0]), key[1])
+            tables[new_key] = table.description
+            for param_name, param in table.parameters.items():
+                params[Ref(new_key[0], new_key[1], param_name)] = param
+        ref = MountRef(source.text, source.store_id, head if track is None else track, revision)
+        return _Mounted(ref, params, tables)
+
+    def _install_mount(
+        self, work: _Work, name: str, mounted: _Mounted, keep: Mapping[Ref, Parameter]
+    ) -> None:
+        """Make ``mounted`` the mount ``name``: its copy with the overrides ``keep`` over
+        it, undoably. An orphan override keeps its table, with no description."""
+        previous = self._mounts.get(name)
+
+        def undo() -> None:
+            if previous is None:
+                self._mounts.pop(name, None)
+            else:
+                self._mounts[name] = previous
+
+        work.undo.append(undo)
+        # First, so that the parameters installed resolve ``root`` inside the mount.
+        self._mounts[name] = mounted
+        tables = dict(mounted.tables)
+        for ref in keep:
+            tables.setdefault(ref.table_key, "")
+        params = {**mounted.params, **keep}
+        for ref in [r for r in self._params if r.path[:1] == (name,) and r not in params]:
+            self._put(work, ref, None)
+        for key, description in sorted(tables.items()):
+            if self._tables.get(key) != description:
+                self._set_table(work, key, description)
+        for ref, param in sorted(params.items()):
+            if self._params.get(ref) != param:
+                self._put(work, ref, param)
+        for key in [k for k in self._tables if k[0][:1] == (name,) and k not in tables]:
+            self._set_table(work, key, None)
 
     # --- semantics (ADR-0016) ------------------------------------------------------------
     def adopt_semantics(
@@ -1910,11 +2344,11 @@ def _unavailable(what: str, semantics: Semantics) -> str:
 
 
 def _frozen(value: ResolvedValue) -> ResolvedValue:
-    """A value as a tag keeps it: without ``depends_on`` (the definitions give it) and
-    ``origin``, so it reads back from any backend equal to what was frozen."""
-    if not value.depends_on and value.origin is None:
+    """A value as a tag keeps it: without ``depends_on`` (the definitions give it), so
+    it reads back from any backend equal to what was frozen; with its ``origin``."""
+    if not value.depends_on:
         return value
-    return dataclasses.replace(value, depends_on=frozenset(), origin=None)
+    return dataclasses.replace(value, depends_on=frozenset())
 
 
 def _table_changes(
@@ -1932,14 +2366,50 @@ def _table_changes(
 def _published_of(state: StoreState) -> _Published:
     """The definitions of ``state`` as a published state, without values: what a
     three-way merge compares (:meth:`Store.revert`)."""
+    tables, params = _effective(state)
+    empty = Snapshot({}, state.head)
+    return _Published(
+        Layered(params), tables, empty, state.default_units, state.head, _mounted_of(state)
+    )
+
+
+def _mounted_of(state: StoreState) -> dict[str, _Mounted]:
+    """The mounts of ``state``, each with its copy: the tables in its namespace."""
+    result: dict[str, _Mounted] = {}
+    for name, mount in state.mounts.items():
+        inside = {key: t for key, t in state.tables.items() if key[0][:1] == (name,)}
+        params = {
+            Ref(key[0], key[1], param_name): param
+            for key, table in inside.items()
+            for param_name, param in table.parameters.items()
+        }
+        tables = {key: table.description for key, table in inside.items()}
+        result[name] = _Mounted(mount.ref, params, tables)
+    return result
+
+
+def _effective(state: StoreState) -> tuple[dict[TableKey, str], dict[Ref, Parameter]]:
+    """The tables and parameters a store shows for ``state``: its own and the copies of
+    its mounts with the overrides over them; an orphan override keeps its table."""
+    tables = {key: table.description for key, table in state.tables.items()}
     params = {
         Ref(key[0], key[1], name): param
         for key, table in state.tables.items()
         for name, param in table.parameters.items()
     }
-    tables = {key: table.description for key, table in state.tables.items()}
-    empty = Snapshot({}, state.head)
-    return _Published(Layered(params), tables, empty, state.default_units, state.head)
+    for mount in state.mounts.values():
+        for ref, param in mount.overrides.items():
+            tables.setdefault(ref.table_key, "")
+            params[ref] = param
+    return tables, params
+
+
+def _override(ref: Ref, param: Parameter | None, mounted: _Mounted | None) -> Parameter | None:
+    """The host's override of the mounted parameter ``ref`` defined as ``param``: that
+    definition if it differs from the copy (ADR-0015)."""
+    if mounted is None or param is None or param == mounted.params.get(ref):
+        return None
+    return param
 
 
 class _Delegating(ParameterSpace):
@@ -2422,6 +2892,7 @@ class _StoreVariant(_Delegating, Variant):
                     affected.add((node.ref if isinstance(node, FieldRef) else node).table_key)
             tables = {key: space._tables[key] for key in affected if key in space._tables}
             params = {r: p for r, p in space._params.items() if r.table_key in tables}
+            mounts = dict(space._mounts)
 
         def moved(ref: Ref) -> Ref:
             if ref.table_key not in tables:
@@ -2432,7 +2903,7 @@ class _StoreVariant(_Delegating, Variant):
             target_of = moved(ref)
 
             def rewrite(span: ReferenceSpan) -> str | None:
-                target = moved(resolve_reference(span.text, ref))
+                target = moved(resolve_reference(span.text, ref, mounts))
                 if is_constant(target) or resolve_reference(span.text, target_of) == target:
                     return None
                 return f"{ROOT}.{target}"
@@ -2447,7 +2918,7 @@ class _StoreVariant(_Delegating, Variant):
         with main._lock:
             if main._work is not None:
                 raise ModelError("cannot materialize a variant inside a transaction")
-            if any(key[0][: len(path)] == path for key in main._tables):
+            if path[0] in main._mounts or any(key[0][: len(path)] == path for key in main._tables):
                 raise ModelError(f"the namespace {namespace!r} exists")
             work = _Work(operations=[Operation(OperationKind.MATERIALIZE, namespace, detail)])
             try:

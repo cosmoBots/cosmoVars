@@ -198,3 +198,10 @@ def _text(fields: Mapping[str, Any], key: str, current: str | None) -> str | Non
 
 def _strip(spec: str | tuple[str, str]) -> str | tuple[str, str]:
     return spec.strip() if isinstance(spec, str) else (spec[0].strip(), spec[1].strip())
+
+
+def own_tables(store: Store) -> list[str]:
+    """The tables a ``definitions`` export takes by default: those of the store, not
+    those of its mounts, which their source defines (ADR-0015)."""
+    mounts = store.mounts()
+    return [table for table in store.tables() if table.split(".", 1)[0] not in mounts]

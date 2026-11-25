@@ -11,17 +11,34 @@ from cosmovars.overlay import Track
 
 @dataclass(frozen=True, slots=True)
 class Mount:
-    """A shared store incorporated as a namespace of the host store.
+    """A shared store mounted as a namespace of the root of the host (ADR-0015).
 
-    ``track`` is what the mount follows, as for variants: a revision id or tag name (pinned,
-    the default) or ``"head"``. ``revision`` is the source revision the copy comes from.
-    ``definitions`` is the copy that keeps the host self-contained; ``overrides`` is the
-    local overlay (never on ``locked`` parameters).
+    ``source`` is where the source store is (its path relative to the host when both are
+    files; ``""`` when it has none) and ``store_id`` its identity. ``track`` is what the
+    mount follows: a revision id or tag name (pinned) or ``"head"``, which
+    :meth:`~cosmovars.Store.update_mount` moves to the source's last revision.
+    ``revision`` is the revision of the source its copy comes from.
+
+    ``definitions`` is that copy, which keeps the host self-contained, by table name
+    inside the mount (``"mat"``). ``overrides`` are the host's own definitions of mounted
+    parameters, by reference inside the mount (``"mat.rho_al"``), and ``orphans`` those of
+    parameters the source no longer has.
     """
 
     name: str
-    source: str  # store identifier or path
+    source: str
+    store_id: str
     track: Track
-    revision: int | None = None
+    revision: int
     definitions: Mapping[str, Table] = field(default_factory=dict)
     overrides: Mapping[str, Parameter] = field(default_factory=dict)
+    orphans: tuple[str, ...] = ()
+
+    @property
+    def at(self) -> str:
+        """What its values come from, as :class:`~cosmovars.Origin` writes it: the tag
+        it is pinned to, or the revision of the source (``"r42"``)."""
+        track = self.track
+        if isinstance(track, str) and track != "head":
+            return track
+        return f"r{self.revision}"
