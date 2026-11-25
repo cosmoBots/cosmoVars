@@ -281,14 +281,6 @@ def test_two_writers_cannot_take_the_same_tag(store_file: Path) -> None:
         second.tag("v1")
 
 
-@step2
-@pytest.mark.req("REQ-VER-003")
-def test_tags_of_variants_come_later(store: Store) -> None:
-    store.set("t.a", "1")
-    with pytest.raises(NotImplementedError):
-        store.tag("v1", variant="light")
-
-
 # --- diff ----------------------------------------------------------------------------------
 @step1
 @pytest.mark.req("REQ-VER-004")

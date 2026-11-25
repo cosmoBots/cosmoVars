@@ -33,6 +33,7 @@ from cosmovars.backends.base import (
     VariantRecord,
     apply_changes,
     archived_error,
+    variant_state,
 )
 from cosmovars.backends.jsonfile import JsonFileBackend
 from cosmovars.backends.memory import MemoryBackend
@@ -78,6 +79,7 @@ from cosmovars.overlay import (
     OnConflict,
     Overlay,
     ParameterSpace,
+    RevisionView,
     Session,
     Strict,
     TableView,
@@ -1543,8 +1545,8 @@ class Store(ParameterSpace):
         if isinstance(track, int):
             if self.head is None or not 1 <= track <= self.head:
                 raise ModelError(f"no revision r{track}")
-        elif track != "head" and track not in self.backend.tags():
-            raise ModelError(f"no tag {track!r}")
+        elif track != "head":
+            self._main_tag(track)
         return VariantRecord(
             name=name,
             track=track,
@@ -1560,13 +1562,21 @@ class Store(ParameterSpace):
         pinned revision evaluated once (its definitions, not the frozen values of a tag)."""
         if track == "head":
             return self
-        revision = track
-        if isinstance(revision, str):
-            tag = self.backend.tags().get(revision)
-            if tag is None:
-                raise ModelError(f"no tag {revision!r}")
-            revision = tag.revision
-        return self.at(revision)._store
+        revision = track if isinstance(track, int) else self._main_tag(track).revision
+        return _space(self.at(revision))
+
+    def _main_tag(self, name: str) -> Tag:
+        """The tag ``name`` of the main line, which a variant can be pinned to; a tag of a
+        variant raises :class:`~cosmovars.errors.ModelError`: no variants of variants."""
+        tag = self.backend.tags().get(name)
+        if tag is None:
+            raise ModelError(f"no tag {name!r}")
+        if tag.variant is not None:
+            raise ModelError(
+                f"the tag {name!r} is of the variant {tag.variant!r}: a variant can only be "
+                "pinned to the main line"
+            )
+        return tag
 
     def variant(self, name: str) -> Variant:
         """The variant ``name``; :class:`~cosmovars.errors.ModelError` if there is none.
@@ -1597,7 +1607,9 @@ class Store(ParameterSpace):
         return list(reversed(self.backend.revisions(since)))
 
     def at(self, revision: int | str) -> RevisionView:
-        """Read-only view of the store at a revision id or tag name (REQ-VER-002).
+        """Read-only view of the store at a revision id or tag name (REQ-VER-002). A tag
+        of a variant shows that variant as it was tagged (the view's ``variant`` and
+        ``base_revision`` say so); :meth:`Variant.at` reads its other revisions.
 
         Definitions come from the backend (from its closest full state, REQ-VER-008). A
         revision is evaluated with the semantics it recorded; when that one is not
@@ -1609,9 +1621,9 @@ class Store(ParameterSpace):
         its tags).
         """
         view = self._at(revision)
-        if view.tag is None and view._store._pinned != self._current_semantics():
-            where = f"r{view.revision}"
-            warnings.warn(_unavailable(where, view._store._pinned), SemanticsUnavailableWarning, 2)
+        pinned = _space(view)._pinned
+        if view.tag is None and pinned != self._current_semantics():
+            warnings.warn(_unavailable(f"r{view.revision}", pinned), SemanticsUnavailableWarning, 2)
         return view
 
     def _at(self, revision: int | str) -> RevisionView:
@@ -1620,10 +1632,12 @@ class Store(ParameterSpace):
             tag = self.backend.tags().get(revision)
             if tag is None:
                 raise ModelError(f"no tag {revision!r}")
-            frozen = Snapshot(tag.values, tag.revision)
-            state = self.backend.read(tag.revision)
+            state = self.backend.read_tag(tag.name)
+            frozen = Snapshot(tag.values, state.head)
             store = Store(_StateBackend(state, frozen), units=self._unit_system(), strict=False)
-            return RevisionView(store, tag.revision, tag=tag.name)
+            return RevisionView(
+                store, tag.revision, tag=tag.name, variant=tag.variant, base_revision=tag.base
+            )
         with self._lock:
             if revision == self._published.head and self._work is None:
                 return RevisionView(self._fork(), revision)  # values already evaluated
@@ -1633,8 +1647,9 @@ class Store(ParameterSpace):
 
     def diff(self, a: int | str, b: int | str) -> Diff:
         """Differences from revision ``a`` to revision ``b``: definitions, tables and the
-        values that change (REQ-VER-004). ``a`` may come after ``b``."""
-        before, after = self.at(a)._store._published, self.at(b)._store._published
+        values that change (REQ-VER-004). ``a`` may come after ``b``. Either may be a tag
+        of a variant, to compare scenarios."""
+        before, after = _space(self.at(a))._published, _space(self.at(b))._published
         definitions = {
             str(ref): (before.params.get(ref), after.params.get(ref))
             for ref in sorted(_changed(before.params, after.params))
@@ -1717,7 +1732,6 @@ class Store(ParameterSpace):
         revision: int | None = None,
         message: str = "",
         author: str | None = None,
-        variant: str | None = None,
     ) -> Tag:
         """Name a revision (the head by default) and freeze its resolved values, with the
         semantics and the package version that computed them (REQ-VER-003, REQ-VER-007).
@@ -1729,10 +1743,9 @@ class Store(ParameterSpace):
 
         Raises :class:`~cosmovars.errors.ModelError` for an invalid name (letters, digits,
         ``.``, ``_`` and ``-``; never like a revision id, ``r42``), a name taken by
-        another tag (ignoring case), an empty store or an unknown revision.
+        another tag (ignoring case), an empty store or an unknown revision. Tags of
+        variants (:meth:`Variant.tag`) share the namespace.
         """
-        if variant is not None:
-            planned("M4", "tags of a variant")
         validate_tag_name(name)
         published = self._published
         if published.head is None:
@@ -1740,7 +1753,7 @@ class Store(ParameterSpace):
         if revision is None or revision == published.head:
             number, snapshot = published.head, published.snapshot
         else:
-            number, snapshot = revision, self.at(revision)._store._published.snapshot
+            number, snapshot = revision, _space(self.at(revision))._published.snapshot
         tag = Tag(
             name=name,
             revision=number,
@@ -1756,7 +1769,7 @@ class Store(ParameterSpace):
         return tag
 
     def tags(self) -> Mapping[str, Tag]:
-        """All tags by name, sorted."""
+        """All tags by name, sorted: of the main line and of variants (``Tag.variant``)."""
         return dict(sorted(self.backend.tags().items()))
 
     # --- mounts (ADR-0015) ---------------------------------------------------------------
@@ -1828,7 +1841,9 @@ class Store(ParameterSpace):
         for name, tag in self.tags().items():
             if tag.semantics == semantics:
                 continue  # its values were computed with it
-            evaluated = self._at(tag.revision)._store._published.snapshot
+            state = self.backend.read_tag(name)
+            view = Store(_StateBackend(state), units=self._unit_system(), strict=False)
+            evaluated = view._published.snapshot
             changes = _value_changes(Snapshot(tag.values, tag.revision), evaluated)
             if changes:
                 tags[name] = changes
@@ -1859,110 +1874,6 @@ class SemanticsReport:
     tags: Mapping[str, Mapping[str, tuple[Any, Any]]] = field(default_factory=dict)
 
 
-class RevisionView(ParameterSpace):
-    """The store at one revision, read-only (:meth:`Store.at`, REQ-VER-002).
-
-    Reads work as on the store; writes raise :class:`~cosmovars.errors.ModelError`.
-    """
-
-    def __init__(self, store: Store, revision: int, *, tag: str | None = None) -> None:
-        self._store = store
-        #: The revision this view shows.
-        self.revision = revision
-        #: The tag it was read by, whose frozen values it shows; ``None`` for a revision.
-        self.tag = tag
-
-    def __repr__(self) -> str:
-        name = f" {self.tag!r}" if self.tag is not None else ""
-        return f"<RevisionView r{self.revision}{name}>"
-
-    def _read_only(self) -> ModelError:
-        return ModelError(f"r{self.revision} is a revision of the history: it is read-only")
-
-    def create_table(self, name: str, *, description: str = "") -> TableView:
-        """Refused: a revision is read-only."""
-        raise self._read_only()
-
-    def delete_table(self, name: str) -> None:
-        """Refused: a revision is read-only."""
-        raise self._read_only()
-
-    def rename_table(self, name: str, new_name: str) -> None:
-        """Refused: a revision is read-only."""
-        raise self._read_only()
-
-    def set_table_description(self, name: str, description: str) -> None:
-        """Refused: a revision is read-only."""
-        raise self._read_only()
-
-    def set(
-        self,
-        ref: str,
-        expression: str,
-        *,
-        type: ParamType | None = None,
-        unit: str | None = None,
-        description: str | None = None,
-        tags: Iterable[str] | None = None,
-        locked: bool | None = None,
-        tolerance: ToleranceSpec | None = None,
-        uncertainty: str | None = None,
-        min: str | None = None,
-        max: str | None = None,
-        meta: Mapping[str, Any] | None = None,
-    ) -> None:
-        """Refused: a revision is read-only."""
-        raise self._read_only()
-
-    def delete(self, ref: str) -> None:
-        """Refused: a revision is read-only."""
-        raise self._read_only()
-
-    def lock(self, ref: str) -> None:
-        """Refused: a revision is read-only."""
-        raise self._read_only()
-
-    def unlock(self, ref: str) -> None:
-        """Refused: a revision is read-only."""
-        raise self._read_only()
-
-    def rename(self, ref: str, new_name: str) -> None:
-        """Refused: a revision is read-only."""
-        raise self._read_only()
-
-    def tables(self) -> list[str]:
-        """Qualified names of the tables at this revision."""
-        return self._store.tables()
-
-    def table_description(self, name: str) -> str:
-        """Description of the table ``name`` at this revision."""
-        return self._store.table_description(name)
-
-    def parameter(self, ref: str) -> Parameter:
-        """Definition of a parameter at this revision."""
-        return self._store.parameter(ref)
-
-    def find(self, text: str | None = None, *, tags: Iterable[str] = ()) -> list[str]:
-        """As :meth:`Store.find`, at this revision."""
-        return self._store.find(text, tags=tags)
-
-    def snapshot(self) -> Snapshot:
-        """Resolved values at this revision."""
-        return self._store.snapshot()
-
-    def value(self, ref: str) -> Any:
-        """Resolved value of ``ref`` at this revision."""
-        return self._store.value(ref)
-
-    def unit(self, ref: str) -> str:
-        """Unit of the value of ``ref`` at this revision."""
-        return self._store.unit(ref)
-
-    def quantity(self, ref: str) -> Any:
-        """The value of ``ref`` at this revision as an ``astropy.units.Quantity``."""
-        return self._store.quantity(ref)
-
-
 class _StateBackend(MemoryBackend):
     """Hands a store the definitions of one revision, for :class:`RevisionView`, and the
     ``frozen`` values of a tag, which the store shows instead of evaluating."""
@@ -1977,6 +1888,13 @@ class _StateBackend(MemoryBackend):
 
     def append_revision(self, expected_head: int | None, revision: Revision) -> None:
         raise ModelError("a revision of the history is read-only")
+
+
+def _space(view: RevisionView) -> Store:
+    """The private store a view made by this module reads."""
+    space = view._store
+    assert isinstance(space, Store)
+    return space
 
 
 def _describe(semantics: Semantics) -> str:
@@ -2544,6 +2462,77 @@ class _StoreVariant(_Delegating, Variant):
                 main._rollback(work)
                 raise
             return CommitReport(revision=main._published.head, new_errors=new_errors)
+
+    def at(self, revision: int) -> RevisionView:
+        """Read-only view of the variant at its own ``revision`` (REQ-OVL-014): its
+        overrides then, over the revision of the main line it was made over
+        (``Revision.base``, the view's ``base_revision``), not over the one it reads now.
+        Evaluated with the semantics the revision recorded; when that one is not
+        available, with the current one and a
+        :class:`~cosmovars.errors.SemanticsUnavailableWarning` (ADR-0016). Its tags are
+        read with :meth:`Store.at`. Raises :class:`~cosmovars.errors.ModelError` for a
+        revision it does not have, or in a jsonfile store, which keeps no history."""
+        if not isinstance(revision, int) or isinstance(revision, bool):
+            raise ModelError(
+                f"a variant reads its revisions by id, not {revision!r}: read tags with Store.at"
+            )
+        head = self.head
+        if head is None or not 1 <= revision <= head:
+            raise ModelError(f"no revision r{revision} of the variant {self.name!r}")
+        store = self._store
+        history = store.backend.variant_revisions(self.name, None, revision)
+        made = history[-1]
+        if made.semantics != store._current_semantics():
+            where = f"r{revision} of the variant {self.name!r}"
+            warnings.warn(_unavailable(where, made.semantics), SemanticsUnavailableWarning, 2)
+        with self._lock:
+            space = self._space
+        if space is not None:
+            with space._lock:
+                built = space._variant_of
+                assert built is not None
+                if space._head == revision and built.head == made.base and space._work is None:
+                    fork = space._fork()  # its values are already evaluated
+                    return RevisionView(fork, revision, variant=self.name, base_revision=made.base)
+        base = None if made.base is None else store.backend.read(made.base)
+        state = variant_state(base, history)
+        view = Store(_StateBackend(state), units=store._unit_system(), strict=False)
+        return RevisionView(view, revision, variant=self.name, base_revision=made.base)
+
+    def tag(self, name: str, *, message: str = "", author: str | None = None) -> Tag:
+        """Tag the variant as it reads now, its last revision over the revision of the
+        main line it reads, and freeze its resolved values with the semantics and the
+        package version that computed them (REQ-VER-003, REQ-VER-007). The tag records
+        both revisions (``Tag.revision``, ``Tag.base``); :meth:`Store.at` reads it.
+
+        Tags of variants and of the main line share one namespace, with the same rules
+        (:meth:`Store.tag`). A tag is no write: an archived variant can be tagged. Raises
+        :class:`~cosmovars.errors.ModelError` for an invalid or taken name, or a variant
+        without revisions (tag its base with :meth:`Store.tag`).
+        """
+        validate_tag_name(name)
+        space = self._writer()
+        with space._lock:
+            head, base, published = space._head, space._variant_of, space._published
+        assert base is not None
+        if head is None:
+            raise ModelError(
+                f"the variant {self.name!r} has no revision to tag: tag its base with Store.tag"
+            )
+        tag = Tag(
+            name=name,
+            revision=head,
+            variant=self.name,
+            values={ref: _frozen(v) for ref, v in published.snapshot.by_ref().items()},
+            semantics=self._store._current_semantics(),
+            package_version=__version__,
+            created=datetime.now(UTC),
+            author=author or "",
+            message=message,
+            base=base.head,
+        )
+        self._store.backend.save_tag(tag)
+        return tag
 
     def log(self, *, limit: int | None = None) -> list[Revision]:
         """Its own history, newest first: the last ``limit`` revisions, or all

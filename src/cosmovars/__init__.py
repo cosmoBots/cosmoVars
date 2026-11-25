@@ -55,9 +55,17 @@ from cosmovars.model import (
     Table,
 )
 from cosmovars.mounts import Mount
-from cosmovars.overlay import CommitReport, Conflict, Diff, Session, TableView, Variant
+from cosmovars.overlay import (
+    CommitReport,
+    Conflict,
+    Diff,
+    RevisionView,
+    Session,
+    TableView,
+    Variant,
+)
 from cosmovars.semantics import Semantics, StoreHeader, current_semantics
-from cosmovars.store import RevisionView, SemanticsReport, Store
+from cosmovars.store import SemanticsReport, Store
 
 __all__ = [
     "CommitError",

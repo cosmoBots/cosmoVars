@@ -13,6 +13,7 @@ from cosmovars.backends.base import (
     VariantRecord,
     apply_changes,
     archived_error,
+    tag_state,
 )
 from cosmovars.errors import HeadMovedError, ModelError
 from cosmovars.semantics import StoreHeader
@@ -70,6 +71,13 @@ class MemoryBackend:
     def tags(self) -> Mapping[str, Tag]:
         """All tags by name."""
         return {tag.name: tag for tag in self._tags.values()}
+
+    def read_tag(self, name: str) -> StoreState:
+        """Definitions of the tag ``name``, rebuilt from the history."""
+        tag = self._tags.get(name.casefold())
+        if tag is None or tag.name != name:
+            raise ModelError(f"no tag {name!r}")
+        return tag_state(self, tag)
 
     def create_variant(self, variant: VariantRecord, revision: Revision | None = None) -> None:
         """Keep a new variant with its first ``revision``, if any; one of the same name,

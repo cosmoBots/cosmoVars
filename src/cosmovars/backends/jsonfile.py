@@ -6,7 +6,8 @@ proyA.cvstore/
 ├── tables/<table>.json   and tables/<ns1>/<ns2>/<table>.json in a namespace
 ├── mounts/<name>.json    pinned reference + copied definitions + overrides (M4)
 ├── variants/<name>.json  variant: track, head, overlay (+ base definitions if pinned)
-└── tags/<name>.json      revision + frozen values + semantics (M4)
+└── tags/<name>.json      revision (+ variant and base) + frozen values + semantics
+                          + definitions (M4)
 ```
 
 No internal history: users version these files with git. The head is an integer counter
@@ -43,6 +44,7 @@ from cosmovars.backends.base import (
     VariantRecord,
     apply_changes,
     archived_error,
+    overlay_state,
 )
 from cosmovars.errors import FormatVersionError, HeadMovedError, ModelError, UnknownFieldWarning
 from cosmovars.model import (
@@ -95,6 +97,8 @@ _TAG_FIELDS = {
     "package_version",
     "values",
     "definitions",
+    "variant",
+    "base",
 }
 _VARIANT_FIELDS = {"track", "created", "author", "message", "head", "overlay", "base", "archived"}
 _OVERLAY_FIELDS = {"parameters", "tables", "ancestors"}
@@ -151,7 +155,7 @@ class JsonFileBackend:
             return state
         for file in self._tag_files():
             data = _object(_read_json(file, self.path), self._rel(file))
-            if data.get("revision") == revision:
+            if data.get("revision") == revision and data.get("variant") is None:
                 definitions = data.get("definitions")
                 return state_from_json(state.header, revision, definitions, self._rel(file))
         for file in self._variant_files():
@@ -284,10 +288,13 @@ class JsonFileBackend:
     # --- tags -------------------------------------------------------------------------
     def save_tag(self, tag: Tag) -> None:
         """Write ``tags/<name>.json`` with the frozen values and the definitions of its
-        revision, which must be the head on disk or have a tag already. The file is
-        created exclusively: an existing tag, ignoring case, raises ModelError."""
+        revision, which must be the head on disk or have a tag already. A tag of a variant
+        keeps the definitions the variant shows: its overlay, which must still be at the
+        tagged revision, over its base (the head on disk, or the revision it is pinned to).
+        The file is created exclusively: an existing tag, ignoring case, raises
+        ModelError."""
         data = tag_to_json(tag)
-        data["definitions"] = state_to_json(self.read(tag.revision))
+        data["definitions"] = state_to_json(self._tagged_state(tag))
         text = dumps(data)
         folder = self.path / TAGS_DIR
         folder.mkdir(exist_ok=True)
@@ -309,6 +316,32 @@ class JsonFileBackend:
             data = _read_json(file, self.path)
             found[file.stem] = tag_from_json(file.stem, data, self._rel(file))
         return found
+
+    def _tagged_state(self, tag: Tag) -> StoreState:
+        """The definitions a new tag keeps."""
+        if tag.variant is None:
+            return self.read(tag.revision)
+        variant = self.variants().get(tag.variant)
+        if variant is None:
+            raise ModelError(f"no variant {tag.variant!r}")
+        if variant.head != tag.revision:
+            raise HeadMovedError(tag.revision, variant.head)
+        if tag.base is None:
+            base = StoreState(self._read().header, None, {})
+        else:
+            base = self.read(tag.base)
+        return overlay_state(base, variant.overlay)
+
+    def read_tag(self, name: str) -> StoreState:
+        """Definitions of the tag ``name``, from ``tags/<name>.json``."""
+        file = self.path / TAGS_DIR / f"{name}.json"
+        if file not in self._tag_files():
+            raise ModelError(f"no tag {name!r}")
+        data = _object(_read_json(file, self.path), self._rel(file))
+        tag = tag_from_json(name, data, self._rel(file))
+        head = tag.revision if tag.variant is None else tag.base
+        header = self._read().header
+        return state_from_json(header, head, data.get("definitions"), self._rel(file))
 
     def _tag_files(self) -> list[Path]:
         folder = self.path / TAGS_DIR
@@ -580,7 +613,7 @@ def state_to_json(state: StoreState) -> dict[str, Any]:
     }
 
 
-def state_from_json(header: StoreHeader, head: int, data: Any, where: str) -> StoreState:
+def state_from_json(header: StoreHeader, head: int | None, data: Any, where: str) -> StoreState:
     """The inverse of :func:`state_to_json`."""
     obj = _object(data, where)
     _warn_unknown(obj, _STATE_FIELDS, where)
@@ -700,7 +733,7 @@ def _overlay_entities_from(
 
 def tag_to_json(tag: Tag) -> dict[str, Any]:
     """A tag without its name (the file or row that holds it gives the name)."""
-    return {
+    data: dict[str, Any] = {
         "revision": tag.revision,
         "created": tag.created.isoformat(),
         "author": tag.author,
@@ -709,6 +742,11 @@ def tag_to_json(tag: Tag) -> dict[str, Any]:
         "package_version": tag.package_version,
         "values": {str(ref): resolved_to_json(v) for ref, v in sorted(tag.values.items())},
     }
+    if tag.variant is not None:
+        data["variant"] = tag.variant
+        if tag.base is not None:
+            data["base"] = tag.base
+    return data
 
 
 def tag_from_json(name: str, data: Any, where: str) -> Tag:
@@ -726,7 +764,8 @@ def tag_from_json(name: str, data: Any, where: str) -> Tag:
     return Tag(
         name=name,
         revision=revision,
-        variant=None,
+        variant=_typed(obj, "variant", str, where, None),
+        base=_typed(obj, "base", int, where, None),
         values=values,
         semantics=semantics_from_json(obj.get("semantics"), f"{where}: semantics"),
         package_version=_typed(obj, "package_version", str, where),

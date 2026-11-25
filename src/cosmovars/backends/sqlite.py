@@ -12,6 +12,9 @@ Tables:
   ``definition`` is the canonical JSON of a jsonfile parameter.
 - ``revisions`` and ``changes``: every revision and its changes (``before``/``after`` as
   JSON).
+- ``tags(name, revision, variant, base, tag)``: each tag as JSON, with its frozen
+  values. ``revision`` is a revision of the main line or, with ``variant``, of that
+  variant, over ``base``; the definitions are rebuilt from the history.
 - ``variants(name, variant)``: each variant as JSON (track, head, overlay), with its
   history in ``variant_revisions`` and ``variant_changes``, shaped like the main line's.
 - ``checkpoints(revision, state)``: full definitions, as JSON (``{"tables": {qualified
@@ -51,6 +54,7 @@ from cosmovars.backends.base import (
     VariantRecord,
     apply_changes,
     archived_error,
+    tag_state,
 )
 from cosmovars.backends.jsonfile import (
     header_from_json,
@@ -125,7 +129,9 @@ CREATE TABLE checkpoints (
 );
 CREATE TABLE tags (
     name TEXT PRIMARY KEY COLLATE NOCASE,
-    revision INTEGER NOT NULL REFERENCES revisions (id),
+    revision INTEGER NOT NULL,
+    variant TEXT REFERENCES variants (name),
+    base INTEGER REFERENCES revisions (id),
     tag TEXT NOT NULL
 );
 CREATE TABLE variants (
@@ -360,11 +366,21 @@ class SQLiteBackend:
                 found = db.execute("SELECT name FROM tags WHERE name = ?", (tag.name,)).fetchone()
                 if found:
                     raise ModelError(f"tag {found[0]!r} exists")
-                if not db.execute(
-                    "SELECT 1 FROM revisions WHERE id = ?", (tag.revision,)
-                ).fetchone():
-                    raise ModelError(f"no revision r{tag.revision}")
-                db.execute("INSERT INTO tags VALUES (?, ?, ?)", (tag.name, tag.revision, text))
+                if tag.variant is None:
+                    _check_revision(db, tag.revision)
+                else:
+                    found = db.execute(
+                        "SELECT 1 FROM variant_revisions WHERE variant = ? AND id = ?",
+                        (tag.variant, tag.revision),
+                    ).fetchone()
+                    if not found:
+                        raise ModelError(f"no revision r{tag.revision} of variant {tag.variant!r}")
+                    if tag.base is not None:
+                        _check_revision(db, tag.base)
+                db.execute(
+                    "INSERT INTO tags VALUES (?, ?, ?, ?, ?)",
+                    (tag.name, tag.revision, tag.variant, tag.base, text),
+                )
                 db.execute("COMMIT")
             except sqlite3.IntegrityError:
                 db.execute("ROLLBACK")
@@ -385,6 +401,13 @@ class SQLiteBackend:
             )
             for name, text in rows
         }
+
+    def read_tag(self, name: str) -> StoreState:
+        """Definitions of the tag ``name``, rebuilt from the history."""
+        tag = self.tags().get(name)
+        if tag is None:
+            raise ModelError(f"no tag {name!r}")
+        return tag_state(self, tag)
 
     # --- variants ---------------------------------------------------------------------
     def create_variant(self, variant: VariantRecord, revision: Revision | None = None) -> None:
@@ -576,6 +599,12 @@ def _revision_rows(
         _dumps(operations),
     )
     return row, rows
+
+
+def _check_revision(db: sqlite3.Connection, revision: int) -> None:
+    """Raise :class:`~cosmovars.errors.ModelError` if the main line lacks ``revision``."""
+    if not db.execute("SELECT 1 FROM revisions WHERE id = ?", (revision,)).fetchone():
+        raise ModelError(f"no revision r{revision}")
 
 
 def _insert_variant_revision(

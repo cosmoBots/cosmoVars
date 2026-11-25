@@ -14,7 +14,7 @@ from types import TracebackType
 from typing import Any, Literal, Protocol
 
 from cosmovars._planned import planned
-from cosmovars.backends.base import Entity, Revision
+from cosmovars.backends.base import Entity, Revision, Tag
 from cosmovars.engine import Snapshot
 from cosmovars.errors import ModelError
 from cosmovars.model import ErrorInfo, Parameter, ParamType, ToleranceSpec
@@ -401,6 +401,15 @@ class Variant(Overlay):
         """The variant's own revision history, newest first (REQ-OVL-014)."""
         planned("M4", "Variant.log")
 
+    def at(self, revision: int) -> RevisionView:
+        """Read-only view of the variant at its own ``revision``, over the revision of the
+        main line it was made over (REQ-OVL-014)."""
+        planned("M4", "Variant.at")
+
+    def tag(self, name: str, *, message: str = "", author: str | None = None) -> Tag:
+        """Tag the variant as it reads now and freeze its values (REQ-VER-003)."""
+        planned("M4", "Variant.tag")
+
     def orphans(self) -> list[str]:
         """Overrides of parameters the base no longer has (REQ-OVL-011)."""
         planned("M4", "Variant.orphans")
@@ -442,3 +451,124 @@ class Variant(Overlay):
         """Copy the affected tables into ``namespace`` as tables of the main line
         (REQ-OVL-013, ADR-0020)."""
         planned("M4", "Variant.materialize")
+
+
+class RevisionView(ParameterSpace):
+    """The store at one revision, read-only (:meth:`Store.at`, :meth:`Variant.at`,
+    REQ-VER-002).
+
+    Reads work as on the store; writes raise :class:`~cosmovars.errors.ModelError`. A
+    revision of a variant shows the variant over the revision of the main line it was
+    made over (``base_revision``), the revision its snapshot is labelled with.
+    """
+
+    def __init__(
+        self,
+        space: ParameterSpace,
+        revision: int,
+        *,
+        tag: str | None = None,
+        variant: str | None = None,
+        base_revision: int | None = None,
+    ) -> None:
+        self._store = space
+        #: The revision this view shows: of the main line, or of ``variant``.
+        self.revision = revision
+        #: The tag it was read by, whose frozen values it shows; ``None`` for a revision.
+        self.tag = tag
+        #: The variant whose revision it shows; ``None`` for the main line.
+        self.variant = variant
+        #: In a variant, the revision of the main line it shows the variant over.
+        self.base_revision = base_revision
+
+    def __repr__(self) -> str:
+        name = f" {self.tag!r}" if self.tag is not None else ""
+        line = f" of {self.variant!r}" if self.variant is not None else ""
+        return f"<RevisionView r{self.revision}{line}{name}>"
+
+    def _read_only(self) -> ModelError:
+        line = f" of the variant {self.variant!r}" if self.variant is not None else ""
+        return ModelError(f"r{self.revision}{line} is a revision of the history: it is read-only")
+
+    def create_table(self, name: str, *, description: str = "") -> TableView:
+        """Refused: a revision is read-only."""
+        raise self._read_only()
+
+    def delete_table(self, name: str) -> None:
+        """Refused: a revision is read-only."""
+        raise self._read_only()
+
+    def rename_table(self, name: str, new_name: str) -> None:
+        """Refused: a revision is read-only."""
+        raise self._read_only()
+
+    def set_table_description(self, name: str, description: str) -> None:
+        """Refused: a revision is read-only."""
+        raise self._read_only()
+
+    def set(
+        self,
+        ref: str,
+        expression: str,
+        *,
+        type: ParamType | None = None,
+        unit: str | None = None,
+        description: str | None = None,
+        tags: Iterable[str] | None = None,
+        locked: bool | None = None,
+        tolerance: ToleranceSpec | None = None,
+        uncertainty: str | None = None,
+        min: str | None = None,
+        max: str | None = None,
+        meta: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Refused: a revision is read-only."""
+        raise self._read_only()
+
+    def delete(self, ref: str) -> None:
+        """Refused: a revision is read-only."""
+        raise self._read_only()
+
+    def lock(self, ref: str) -> None:
+        """Refused: a revision is read-only."""
+        raise self._read_only()
+
+    def unlock(self, ref: str) -> None:
+        """Refused: a revision is read-only."""
+        raise self._read_only()
+
+    def rename(self, ref: str, new_name: str) -> None:
+        """Refused: a revision is read-only."""
+        raise self._read_only()
+
+    def tables(self) -> list[str]:
+        """Qualified names of the tables at this revision."""
+        return self._store.tables()
+
+    def table_description(self, name: str) -> str:
+        """Description of the table ``name`` at this revision."""
+        return self._store.table_description(name)
+
+    def parameter(self, ref: str) -> Parameter:
+        """Definition of a parameter at this revision."""
+        return self._store.parameter(ref)
+
+    def find(self, text: str | None = None, *, tags: Iterable[str] = ()) -> list[str]:
+        """As :meth:`Store.find`, at this revision."""
+        return self._store.find(text, tags=tags)
+
+    def snapshot(self) -> Snapshot:
+        """Resolved values at this revision."""
+        return self._store.snapshot()
+
+    def value(self, ref: str) -> Any:
+        """Resolved value of ``ref`` at this revision."""
+        return self._store.value(ref)
+
+    def unit(self, ref: str) -> str:
+        """Unit of the value of ``ref`` at this revision."""
+        return self._store.unit(ref)
+
+    def quantity(self, ref: str) -> Any:
+        """The value of ``ref`` at this revision as an ``astropy.units.Quantity``."""
+        return self._store.quantity(ref)

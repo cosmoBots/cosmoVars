@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
+import cosmovars
 from cosmovars import (
     ConflictError,
     HeadMovedError,
     LockedParameterError,
     ModelError,
+    RevisionView,
     SemanticsUnavailableWarning,
     Store,
     StrictCommitError,
@@ -20,13 +23,16 @@ from cosmovars import (
 )
 from cosmovars.backends import Entity, OperationKind
 from cosmovars.model import Ref, split_table
+from cosmovars.units import native
 
 pytestmark = pytest.mark.milestone("M4")
 STEP_4 = pytest.mark.milestone("M4", step=4)
 STEP_5 = pytest.mark.milestone("M4", step=5)
 STEP_6 = pytest.mark.milestone("M4", step=6)
+STEP_7 = pytest.mark.milestone("M4", step=7)
 PERSISTENT = ["p.sqlite3", "p.cvstore"]
 ALL = ["memory", *PERSISTENT]
+WITH_HISTORY = ["memory", "p.sqlite3"]
 
 
 @pytest.fixture
@@ -718,3 +724,228 @@ def test_materialize_needs_a_new_namespace(base: Store) -> None:
     assert base.head == head
     with base.transaction(), pytest.raises(ModelError, match="transaction"):
         v.materialize("other")
+
+
+# --- step 7: history of variants (at, tags) --------------------------------------------
+@STEP_7
+@pytest.mark.req("REQ-OVL-014")
+@pytest.mark.parametrize("name", WITH_HISTORY)
+def test_variant_at_reads_its_old_revisions(tmp_path: Path, name: str) -> None:
+    store = fill(opened(tmp_path, name))
+    v = store.create_variant("v")
+    v.set("t.a", "2")
+    v.set("t.a", "3")
+    v.create_table("w")
+    v.set("w.k", "t.b + 1")
+    first = v.at(1)
+    assert isinstance(first, RevisionView)
+    assert (first.revision, first.variant, first.base_revision) == (1, "v", store.head)
+    assert first.snapshot().revision == store.head
+    assert (first.value("t.b"), first.tables()) == (20, ["t", "u"])
+    assert v.at(4).value("w.k") == 31  # the variant as it is
+    with pytest.raises(ModelError, match="read-only"):
+        first.set("t.a", "9")
+    for wrong in (0, 5):
+        with pytest.raises(ModelError, match="no revision"):
+            v.at(wrong)
+    with pytest.raises(ModelError, match=r"Store\.at"):
+        v.at("v1")  # type: ignore[arg-type]
+
+
+@STEP_7
+@pytest.mark.req("REQ-OVL-014", "REQ-OVL-010")
+def test_variant_at_reads_over_the_base_it_was_made_over(base: Store) -> None:
+    v = base.create_variant("v")
+    v.set("u.x", "t.b + 100")
+    made = base.head
+    pinned = base.create_variant("pinned", track=made or 0)
+    pinned.set("t.a", "2")
+    base.set("t.a", "3")
+    assert v.value("u.x") == 130  # it follows the head
+    old = v.at(1)
+    assert (old.base_revision, old.value("u.x")) == (made, 110)
+    v.set("t.a", "5")
+    assert v.at(2).base_revision == v.log()[0].base == base.head
+    assert pinned.at(1).base_revision == made
+    assert pinned.at(1).value("t.b") == 20
+
+
+@STEP_7
+@pytest.mark.req("REQ-OVL-014", "REQ-OVL-011")
+def test_variant_at_shows_what_the_variant_showed(tmp_path: Path) -> None:
+    """Each revision, rebuilt from the history of a store opened afresh, shows what the
+    variant showed when it was made: overrides set, released and deleted."""
+    path = tmp_path / "p.sqlite3"
+    v = fill(Store.open(path)).create_variant("v")
+    steps: list[Callable[[], object]] = [
+        lambda: v.set("t.a", "2"),
+        lambda: v.set("u.y", "x * 2"),
+        lambda: v.create_table("w", description="mine"),
+        lambda: v.set_table_description("u", "described"),
+        lambda: v.reset("t.a"),
+        lambda: v.delete_table("u"),
+        lambda: v.reset_table("u"),
+        lambda: v.delete("t.b"),
+    ]
+    shown = []
+    for step in steps:
+        step()
+        shown.append((v.tables(), v.snapshot().by_ref()))
+    fresh = Store.open(path).variant("v")
+    assert fresh.head == len(steps)
+    for n, (tables, values) in enumerate(shown, start=1):
+        old = fresh.at(n)
+        assert (old.tables(), old.snapshot().by_ref()) == (tables, values)
+
+
+@STEP_7
+@pytest.mark.req("REQ-OVL-014")
+def test_jsonfile_keeps_no_old_revision_of_a_variant(tmp_path: Path) -> None:
+    v = fill(Store.open(tmp_path / "p.cvstore")).create_variant("v")
+    v.set("t.a", "2")
+    with pytest.raises(ModelError, match="no history"):
+        v.at(1)
+
+
+@STEP_7
+@pytest.mark.req("REQ-SEM-007")
+def test_variant_at_warns_when_its_semantics_is_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "p.sqlite3"
+    fill(Store.open(path)).create_variant("v").set("t.a", "2")
+    monkeypatch.setattr("cosmovars.semantics.ENGINE_SEMANTICS", 999)
+    with pytest.warns(SemanticsUnavailableWarning):
+        store = Store.open(path)
+    with pytest.warns(SemanticsUnavailableWarning, match="r1 of the variant 'v'"):
+        assert store.variant("v").at(1).value("t.b") == 20
+
+
+@STEP_7
+@pytest.mark.req("REQ-VER-003", "REQ-VER-007")
+@pytest.mark.parametrize("name", ALL)
+def test_tag_a_variant(tmp_path: Path, name: str) -> None:
+    store = fill(opened(tmp_path, name))
+    v = store.create_variant("light")
+    v.set("t.a", "2")
+    head = store.head
+    tag = v.tag("light-v1", message="PDR", author="ana")
+    assert (tag.variant, tag.revision, tag.base) == ("light", 1, head)
+    assert (tag.message, tag.author) == ("PDR", "ana")
+    assert tag.values[Ref.parse("t.b")].value == 20
+    assert (tag.semantics, tag.package_version) == (current_semantics(), cosmovars.__version__)
+    assert (store.head, v.head) == (head, 1)  # a tag is no revision
+    v.set("t.a", "3")
+    store.set("t.a", "5")
+    again = store if name == "memory" else Store.open(tmp_path / name)
+    assert again.tags()["light-v1"] == tag
+    view = again.at("light-v1")
+    assert (view.tag, view.variant, view.revision, view.base_revision) == (
+        "light-v1",
+        "light",
+        1,
+        head,
+    )
+    assert view.snapshot().revision == head
+    assert (view.value("t.b"), view.parameter("t.a").expression) == (20, "2")
+    assert (again.value("t.b"), again.variant("light").value("t.b")) == (50, 30)
+
+
+@STEP_7
+@pytest.mark.req("REQ-VER-003")
+def test_jsonfile_keeps_the_definitions_of_a_tag_of_a_variant(tmp_path: Path) -> None:
+    path = tmp_path / "p.cvstore"
+    store = fill(Store.open(path))
+    v = store.create_variant("light")
+    v.set("t.a", "2")
+    v.tag("light-v1")
+    data = json.loads((path / "tags" / "light-v1.json").read_text(encoding="utf-8"))
+    assert (data["variant"], data["revision"], data["base"]) == ("light", 1, store.head)
+    assert data["definitions"]["tables"]["t"]["parameters"]["a"]["expression"] == "2"
+    with pytest.raises(ModelError, match="not available"):
+        store.at(1)  # r1 of the main line, not the revision of the variant
+
+
+@STEP_7
+@pytest.mark.req("REQ-VER-003")
+def test_tags_of_variants_share_the_namespace(base: Store) -> None:
+    v = base.create_variant("light")
+    v.set("t.a", "2")
+    base.tag("v1")
+    with pytest.raises(ModelError, match="exists"):
+        v.tag("V1")
+    v.tag("light-v1")
+    with pytest.raises(ModelError, match="exists"):
+        base.tag("Light-V1")
+    for wrong in ("head", "r3", "a b"):
+        with pytest.raises(ModelError, match="invalid"):
+            v.tag(wrong)
+    assert list(base.tags()) == ["light-v1", "v1"]
+    assert [t.variant for t in base.tags().values()] == ["light", None]
+
+
+@STEP_7
+@pytest.mark.req("REQ-VER-003", "REQ-VER-004")
+def test_diff_between_scenarios(base: Store) -> None:
+    base.tag("v1")
+    v = base.create_variant("light")
+    v.set("t.a", "2")
+    v.tag("light-v1")
+    diff = base.diff("v1", "light-v1")
+    assert set(diff.definitions) == {"t.a"}
+    assert diff.values["t.b"] == (10, 20)
+
+
+@STEP_7
+@pytest.mark.req("REQ-VER-007")
+def test_a_tag_freezes_what_the_variant_reads_now(base: Store) -> None:
+    v = base.create_variant("light")
+    v.set("u.x", "t.b + 100")
+    base.set("t.a", "3")
+    tag = v.tag("now")
+    assert (tag.revision, tag.base) == (1, base.head)
+    assert base.at("now").value("u.x") == 130
+    assert v.at(1).value("u.x") == 110  # the revision, over the base it was made over
+
+
+@STEP_7
+@pytest.mark.req("REQ-OVL-010")
+def test_no_variant_is_pinned_to_a_tag_of_a_variant(base: Store) -> None:
+    v = base.create_variant("light")
+    v.set("t.a", "2")
+    v.tag("light-v1")
+    with pytest.raises(ModelError, match="main line"):
+        base.create_variant("other", track="light-v1")
+    assert base.variants() == ["light"]
+
+
+@STEP_7
+@pytest.mark.req("REQ-VER-003", "REQ-OVL-014")
+def test_archived_variants_can_be_read_and_tagged_but_not_empty_ones(base: Store) -> None:
+    v = base.create_variant("light")
+    v.set("t.a", "2")
+    v.archive()
+    assert v.at(1).value("t.b") == 20
+    assert v.tag("final").variant == "light"
+    with pytest.raises(ModelError, match="no revision to tag"):
+        base.create_variant("empty").tag("e1")
+    with base.transaction(), pytest.raises(ModelError, match="transaction"):
+        base.create_variant("other").tag("t1")
+
+
+@STEP_7
+@pytest.mark.req("REQ-SEM-007")
+def test_adopting_a_semantics_checks_the_tags_of_variants(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "p.sqlite3"
+    store = fill(Store.open(path))
+    v = store.create_variant("light")
+    v.set("t.g", "const.g0")
+    v.tag("light-v1")
+    g0 = native.CONSTANTS["g0"]
+    monkeypatch.setitem(native.CONSTANTS, "g0", (10.0, g0[1]))
+    with pytest.warns(SemanticsUnavailableWarning):
+        again = Store.open(path)
+    report = again.adopt_semantics(current_semantics())
+    assert report.tags == {"light-v1": {"t.g": (g0[0], 10.0)}}

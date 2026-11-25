@@ -100,10 +100,16 @@ class Tag:
     ``values`` are the resolved values when the tag was made, ``semantics`` and
     ``package_version`` what computed them (ADR-0016). A frozen value keeps everything but
     its ``depends_on``, which the definitions give, and its ``origin``.
+
+    A tag of a variant names a revision of the variant (``revision``, its own ids) over
+    the revision of the main line it read then (``base``). Tags of the main line and of
+    variants share one namespace.
     """
 
     name: str
+    #: A revision of the main line, or of the variant ``variant``.
     revision: int
+    #: The variant it tags; ``None`` for the main line.
     variant: str | None
     values: Mapping[Ref, ResolvedValue]
     semantics: Semantics
@@ -111,6 +117,9 @@ class Tag:
     created: datetime
     author: str = ""
     message: str = ""
+    #: In a tag of a variant, the revision of the main line the variant read; ``None`` on
+    #: the main line (and for a variant over an empty main line).
+    base: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,6 +250,62 @@ def apply_changes(
     return StoreState(header, head, new_tables, default_units), touched
 
 
+def overlay_of(revisions: Sequence[Revision]) -> VariantOverlay:
+    """The overlay of a variant after ``revisions``, its history from the first one."""
+    overlay = VariantOverlay()
+    for revision in revisions:
+        overlay = overlay.with_changes(revision.changes)
+    return overlay
+
+
+def overlay_state(state: StoreState, overlay: VariantOverlay) -> StoreState:
+    """The definitions a variant shows: ``state``, its base, with ``overlay`` over it, as
+    the private store of a variant builds them (ADR-0007). An override whose table the
+    base does not have keeps that table in the variant (REQ-OVL-011)."""
+    tables = {key: dict(table.parameters) for key, table in state.tables.items()}
+    descriptions = {key: table.description for key, table in state.tables.items()}
+    for key, description in overlay.tables.items():
+        if description is not None:
+            tables.setdefault(key, {})
+            descriptions[key] = description
+    for ref, param in overlay.params.items():
+        key = ref.table_key
+        if param is None:
+            tables.get(key, {}).pop(ref.name, None)
+            continue
+        if key not in tables:
+            tables[key], descriptions[key] = {}, ""
+        tables[key][ref.name] = param
+    for key, description in overlay.tables.items():
+        if description is None:
+            tables.pop(key, None)
+            descriptions.pop(key, None)
+    new_tables = {
+        key: Table(key[1], key[0], descriptions[key], params) for key, params in tables.items()
+    }
+    return StoreState(state.header, state.head, new_tables, state.default_units)
+
+
+def variant_state(base: StoreState | None, revisions: Sequence[Revision]) -> StoreState:
+    """The definitions of a variant at the last of ``revisions`` (its history from the
+    first one) over ``base``, the main line at the revision it read (``None``: an empty
+    main line). Its head is the base's and its semantics the one of that revision."""
+    semantics = revisions[-1].semantics
+    if base is None:
+        base = StoreState(StoreHeader(semantics=semantics), None, {})
+    state = overlay_state(base, overlay_of(revisions))
+    return dataclasses.replace(state, header=dataclasses.replace(base.header, semantics=semantics))
+
+
+def tag_state(backend: Backend, tag: Tag) -> StoreState:
+    """The definitions of ``tag`` from a backend with history: its revision, or the
+    revision of its variant over its base."""
+    if tag.variant is None:
+        return backend.read(tag.revision)
+    base = None if tag.base is None else backend.read(tag.base)
+    return variant_state(base, backend.variant_revisions(tag.variant, None, tag.revision))
+
+
 class Backend(Protocol):
     """What the core needs from persistence. The DB is a durable log, not a
     concurrency coordinator: the core serialises commits (ADR-0006, ADR-0009)."""
@@ -276,6 +341,12 @@ class Backend(Protocol):
 
     def tags(self) -> Mapping[str, Tag]:
         """All tags by name."""
+        ...
+
+    def read_tag(self, name: str) -> StoreState:
+        """Definitions of the tag ``name``: those of its revision, or, for a tag of a
+        variant, those the variant showed (its revision over its base), with the base as
+        head. Raises :class:`~cosmovars.errors.ModelError` if there is no such tag."""
         ...
 
     def create_variant(self, variant: VariantRecord, revision: Revision | None = None) -> None:
