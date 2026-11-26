@@ -180,6 +180,8 @@ class SQLiteBackend:
     directory must exist. A file that is not a cosmovars store is refused.
     """
 
+    keeps_history = True
+
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self._seen: tuple[str, int | None] | None = None  # (store_id, head) last loaded/written
@@ -593,7 +595,12 @@ class SQLiteBackend:
             rows = db.execute("SELECT key, value FROM meta").fetchall()
         except sqlite3.OperationalError:  # no meta table
             raise ModelError(f"{self.path} is not a cosmovars store") from None
-        return header_from_json({key: loads(value, where) for key, value in rows}, where)
+        meta = {key: loads(value, where) for key, value in rows}
+        header, default_units = header_from_json(meta, where, extra=frozenset({"head"}))
+        head = meta.get("head")
+        if head is not None and (not isinstance(head, int) or isinstance(head, bool) or head < 1):
+            raise ModelError(f"{where}: head must be a positive integer or null")
+        return header, head, default_units
 
 
 # --- applying a revision --------------------------------------------------------------
@@ -830,7 +837,7 @@ def _dict(value: Any, where: str) -> dict[str, Any]:
 def _write_meta(
     db: sqlite3.Connection, header: StoreHeader, head: int | None, default_units: Sequence[str]
 ) -> None:
-    data = header_to_json(header, head, default_units)
+    data = {**header_to_json(header, default_units), "head": head}
     db.executemany(
         "INSERT OR REPLACE INTO meta VALUES (?, ?)",
         [(key, _dumps(value)) for key, value in data.items()],

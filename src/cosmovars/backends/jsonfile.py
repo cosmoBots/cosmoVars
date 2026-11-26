@@ -2,19 +2,27 @@
 
 ```text
 proyA.cvstore/
-├── store.json            header (ADR-0016), head counter and default units
+├── .gitignore            written on creation: .local/ and .lock
+├── .local/head           head counter of this working copy (not versioned)
+├── store.json            header (ADR-0016) and default units
 ├── tables/<table>.json   and tables/<ns1>/<ns2>/<table>.json in a namespace
 ├── mounts/<name>.json    what it follows + copy of the source + overrides
-├── variants/<name>.json  variant: track, head, overlay (+ base definitions if pinned)
+├── variants/<name>.json  variant: track (head or a tag), head, overlay
 └── tags/<name>.json      revision (+ variant and base) + frozen values + semantics
-                          + definitions (M4)
+                          + definitions
 ```
 
 No internal history: users version these files with git. The head is an integer counter
-kept in ``store.json``, like in the other backends. A fingerprint of the files is taken
-on load; a write takes a lock file and raises :class:`~cosmovars.errors.HeadMovedError`
-if the head or the fingerprint changed (manual edit, ``git pull``), then replaces each
-file it touches through a temporary file and an atomic rename, ``store.json`` last.
+local to each working copy (``.local/head``): revision ids are local labels, and what is
+shared is named by tags or by ``head``. A copy without the counter (a fresh clone) starts
+at 1, or at ``None`` while the store has no tables, mounts or default units. Only the
+head can be read by number; tags are read by name, and their revision is informative.
+Variants and mounts follow ``head`` or a tag, never a revision id.
+
+A fingerprint of the versioned files is taken on load; a write takes a lock file and
+raises :class:`~cosmovars.errors.HeadMovedError` if the head or the fingerprint changed
+(manual edit, ``git pull``), then replaces each file it touches through a temporary file
+and an atomic rename, ``store.json`` only when it changes, and the counter last.
 
 Files are written in a canonical form (sorted keys, two-space indentation, one field per
 line, final newline, fields with their default value left out), so diffs stay small.
@@ -74,8 +82,12 @@ TAGS_DIR = "tags"
 MOUNTS_DIR = "mounts"
 VARIANTS_DIR = "variants"
 LOCK_FILE = ".lock"
+LOCAL_DIR = ".local"
+HEAD_FILE = "head"
+GITIGNORE_FILE = ".gitignore"
+_GITIGNORE = f"{LOCAL_DIR}/\n{LOCK_FILE}\n"
 
-_HEADER_FIELDS = {"format_version", "semantics", "store_id", "written_by", "head", "default_units"}
+_HEADER_FIELDS = {"format_version", "semantics", "store_id", "written_by", "default_units"}
 _SEMANTICS_FIELDS = {"engine", "constants", "units"}
 _TABLE_FIELDS = {"description", "parameters"}
 _PARAMETER_FIELDS = {
@@ -104,7 +116,7 @@ _TAG_FIELDS = {
     "variant",
     "base",
 }
-_VARIANT_FIELDS = {"track", "created", "author", "message", "head", "overlay", "base", "archived"}
+_VARIANT_FIELDS = {"track", "created", "author", "message", "head", "overlay", "archived"}
 _OVERLAY_FIELDS = {"parameters", "tables", "ancestors"}
 _ANCESTOR_FIELDS = {"parameters", "tables"}
 _STATE_FIELDS = {"tables", "default_units", "semantics", "mounts"}
@@ -129,9 +141,13 @@ _ERROR_FIELDS = {"code", "message", "ref", "path", "field", "position"}
 class JsonFileBackend:
     """Directory-based JSON backend.
 
-    Opening a path that does not exist creates the store (``store.json`` with an empty
-    head); its parent directory must exist. A directory without ``store.json`` is refused.
+    Opening a path that does not exist creates the store (``store.json`` and its
+    ``.gitignore``); its parent directory must exist. A directory without ``store.json``
+    is refused.
     """
+
+    #: Revisions are not kept: only the head and tags (by name) can be read.
+    keeps_history = False
 
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
@@ -155,24 +171,14 @@ class JsonFileBackend:
         )
 
     def read(self, revision: int) -> StoreState:
-        """The head, or a revision a tag points to (its file keeps the definitions); any
-        other revision raises :class:`~cosmovars.errors.ModelError`."""
+        """The head; any other revision raises :class:`~cosmovars.errors.ModelError`
+        (tags are read by name, with :meth:`read_tag`)."""
         state = self._read()
         if revision == state.head:
             return state
-        for file in self._tag_files():
-            data = _object(_read_json(file, self.path), self._rel(file))
-            if data.get("revision") == revision and data.get("variant") is None:
-                definitions = data.get("definitions")
-                return state_from_json(state.header, revision, definitions, self._rel(file))
-        for file in self._variant_files():
-            data = _object(_read_json(file, self.path), self._rel(file))
-            if data.get("track") == revision and "base" in data:
-                return state_from_json(state.header, revision, data["base"], self._rel(file))
         raise ModelError(
             f"revision {revision} is not available: a jsonfile store keeps only its "
-            f"head (r{state.head}) and the revisions of its tags and pinned variants; use "
-            "git for older versions"
+            f"head (r{state.head}); read tags by name, and use git for older versions"
         )
 
     def changed_on_disk(self) -> bool:
@@ -192,13 +198,14 @@ class JsonFileBackend:
             raise ModelError(
                 f"cannot create the store {self.path}: its parent does not exist"
             ) from None
-        _write_json(self.path / HEADER_FILE, header_to_json(StoreHeader(), None, ()))
+        _write_json(self.path / HEADER_FILE, header_to_json(StoreHeader(), ()))
+        _replace(self.path / GITIGNORE_FILE, _GITIGNORE)
 
     def _read(self) -> StoreState:
         header_path = self.path / HEADER_FILE
         if not header_path.is_file():
             raise ModelError(f"{self.path} is not a cosmovars store: it has no {HEADER_FILE}")
-        header, head, default_units = header_from_json(_read_json(header_path, self.path))
+        header, default_units = header_from_json(_read_json(header_path, self.path))
         tables: dict[TableKey, Table] = {}
         tables_dir = self.path / TABLES_DIR
         if tables_dir.is_dir():
@@ -219,7 +226,28 @@ class JsonFileBackend:
             mount, copy = mount_from_json(name, _read_json(file, self.path), self._rel(file))
             mounts[name] = mount
             tables.update(copy)
+        head = self._head(bool(tables or mounts or default_units))
         return StoreState(header, head, tables, default_units, mounts)
+
+    def _head(self, has_content: bool) -> int | None:
+        """The counter of this working copy; without one (a fresh clone), 1 if the store
+        has content and ``None`` if it has none."""
+        try:
+            text = (self.path / LOCAL_DIR / HEAD_FILE).read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            return 1 if has_content else None
+        if not text.isdecimal() or int(text) < 1:
+            raise ModelError(f"{LOCAL_DIR}/{HEAD_FILE}: must hold a positive integer")
+        return int(text)
+
+    def _has_content(self) -> bool:
+        """Whether the versioned files hold tables, mounts or default units."""
+        tables_dir = self.path / TABLES_DIR
+        if tables_dir.is_dir() and any(f.is_file() for f in tables_dir.rglob("*")):
+            return True
+        if self._mount_files():
+            return True
+        return bool(header_from_json(_read_json(self.path / HEADER_FILE, self.path))[1])
 
     def _mount_files(self) -> list[Path]:
         folder = self.path / MOUNTS_DIR
@@ -264,7 +292,7 @@ class JsonFileBackend:
             self.load()
         assert self._state is not None
         with _Lock(self.path / LOCK_FILE, expected_head):
-            current = header_from_json(_read_json(self.path / HEADER_FILE, self.path))[1]
+            current = self._head(self._has_content())
             if current != expected_head:
                 raise HeadMovedError(expected_head, current)
             if self._files_fingerprint() != self._fingerprint:
@@ -298,7 +326,7 @@ class JsonFileBackend:
                      if key in state.tables}  # fmt: skip
             mount_texts = {name: dumps(mount_to_json(name, state)) for name in mounts
                            if name in state.mounts}  # fmt: skip
-            header_text = dumps(header_to_json(header, revision.id, state.default_units))
+            header_text = dumps(header_to_json(header, state.default_units))
             for key in sorted(touched):
                 file = self._table_file(key)
                 if key in texts:
@@ -314,7 +342,11 @@ class JsonFileBackend:
                     _replace(file, mount_texts[name])
                 else:
                     file.unlink(missing_ok=True)
-            _replace(self.path / HEADER_FILE, header_text)
+            header_file = self.path / HEADER_FILE
+            if header_file.read_text(encoding="utf-8") != header_text:
+                _replace(header_file, header_text)
+            (self.path / LOCAL_DIR).mkdir(exist_ok=True)
+            _replace(self.path / LOCAL_DIR / HEAD_FILE, f"{revision.id}\n")
             self._state, self._fingerprint = state, self._files_fingerprint()
 
     def _table_file(self, key: TableKey) -> Path:
@@ -331,11 +363,10 @@ class JsonFileBackend:
     # --- tags -------------------------------------------------------------------------
     def save_tag(self, tag: Tag) -> None:
         """Write ``tags/<name>.json`` with the frozen values and the definitions of its
-        revision, which must be the head on disk or have a tag already. A tag of a variant
-        keeps the definitions the variant shows: its overlay, which must still be at the
-        tagged revision, over its base (the head on disk, or the revision it is pinned to).
-        The file is created exclusively: an existing tag, ignoring case, raises
-        ModelError."""
+        revision, which must be the head on disk. A tag of a variant keeps the definitions
+        the variant shows: its overlay, which must still be at the tagged revision, over
+        its base (the head on disk, or the tag it is pinned to). The file is created
+        exclusively: an existing tag, ignoring case, raises ModelError."""
         data = tag_to_json(tag)
         data["definitions"] = state_to_json(self._tagged_state(tag))
         text = dumps(data)
@@ -371,8 +402,10 @@ class JsonFileBackend:
             raise HeadMovedError(tag.revision, variant.head)
         if tag.base is None:
             base = StoreState(self._read().header, None, {})
-        else:
+        elif variant.track == "head":
             base = self.read(tag.base)
+        else:
+            base = self.read_tag(str(variant.track))
         return overlay_state(base, variant.overlay)
 
     def read_tag(self, name: str) -> StoreState:
@@ -393,13 +426,12 @@ class JsonFileBackend:
     # --- variants ---------------------------------------------------------------------
     def create_variant(self, variant: VariantRecord, revision: Revision | None = None) -> None:
         """Write ``variants/<name>.json``, created exclusively; its overlay already holds
-        ``revision``, which is not kept (git keeps the history). A variant pinned to a
-        revision id keeps the definitions of that revision, which must be the head or have
-        a tag, so the store can read it later without git."""
-        data = variant_to_json(variant)
+        ``revision``, which is not kept (git keeps the history). A variant follows the
+        head or a tag: revision ids are local to each working copy, so pinning to one
+        raises :class:`~cosmovars.errors.ModelError`."""
         if isinstance(variant.track, int):
-            data["base"] = state_to_json(self.read(variant.track))
-        text = dumps(data)
+            raise ModelError(pin_error("a variant"))
+        text = dumps(variant_to_json(variant))
         folder = self.path / VARIANTS_DIR
         folder.mkdir(exist_ok=True)
         for file in self._variant_files():
@@ -440,12 +472,8 @@ class JsonFileBackend:
             if variant.head != expected_head:
                 raise HeadMovedError(expected_head, variant.head)
             overlay = variant.overlay.with_changes(revision.changes)
-            updated = variant_to_json(
-                dataclasses.replace(variant, head=revision.id, overlay=overlay)
-            )
-            if "base" in data:
-                updated["base"] = data["base"]
-            _replace(file, dumps(updated))
+            updated = dataclasses.replace(variant, head=revision.id, overlay=overlay)
+            _replace(file, dumps(variant_to_json(updated)))
 
     def archive_variant(self, name: str) -> None:
         """Under the store's lock file: set ``archived`` in ``variants/<name>.json``."""
@@ -470,6 +498,14 @@ class JsonFileBackend:
 
 
 # --- applying a revision --------------------------------------------------------------
+def pin_error(what: str) -> str:
+    """Why ``what`` cannot be pinned to a revision id of a jsonfile store."""
+    return (
+        f"{what} cannot be pinned to a revision id of a jsonfile store: its revision ids "
+        "are local to each working copy; follow 'head' or pin to a tag"
+    )
+
+
 def _apply(state: StoreState, changes: Sequence[Change]) -> tuple[StoreState, set[TableKey]]:
     """The state after ``changes`` and the tables whose file must be rewritten."""
     descriptions = {key: table.description for key, table in state.tables.items()}
@@ -516,16 +552,14 @@ def _valid_name(name: str) -> bool:
 
 
 # --- JSON <-> model -------------------------------------------------------------------
-def header_to_json(
-    header: StoreHeader, head: int | None, default_units: Sequence[str]
-) -> dict[str, Any]:
-    """The header fields of ``store.json`` (also the ``meta`` table of SQLite stores)."""
+def header_to_json(header: StoreHeader, default_units: Sequence[str]) -> dict[str, Any]:
+    """The header fields of ``store.json`` (also the ``meta`` table of SQLite stores,
+    which adds the head)."""
     data: dict[str, Any] = {
         "format_version": header.format_version,
         "semantics": semantics_to_json(header.semantics),
         "store_id": header.store_id,
         "written_by": header.written_by,
-        "head": head,
     }
     if default_units:
         data["default_units"] = list(default_units)
@@ -533,9 +567,10 @@ def header_to_json(
 
 
 def header_from_json(
-    data: Any, where: str = HEADER_FILE
-) -> tuple[StoreHeader, int | None, tuple[str, ...]]:
-    """Header, head and default units, checking the format version; errors name ``where``."""
+    data: Any, where: str = HEADER_FILE, *, extra: frozenset[str] = frozenset()
+) -> tuple[StoreHeader, tuple[str, ...]]:
+    """Header and default units, checking the format version; errors name ``where``.
+    ``extra`` names more fields the caller reads itself (no unknown-field warning)."""
     obj = _object(data, where)
     version = obj.get("format_version")
     if not isinstance(version, int) or isinstance(version, bool):
@@ -547,7 +582,7 @@ def header_from_json(
             + ("newer than this cosmovars supports" if newer else "old; migrate it first")
             + f" (supported: {FORMAT_VERSION})"
         )
-    _warn_unknown(obj, _HEADER_FIELDS, where)
+    _warn_unknown(obj, _HEADER_FIELDS | extra, where)
     semantics = semantics_from_json(obj.get("semantics"), f"{where}: semantics")
     header = StoreHeader(
         format_version=version,
@@ -555,11 +590,8 @@ def header_from_json(
         store_id=_typed(obj, "store_id", str, where),
         written_by=_typed(obj, "written_by", str, where),
     )
-    head = obj.get("head")
-    if head is not None and (not isinstance(head, int) or isinstance(head, bool) or head < 1):
-        raise ModelError(f"{where}: head must be a positive integer or null")
     default_units = _str_list(obj.get("default_units", []), f"{where}: default_units")
-    return header, head, tuple(default_units)
+    return header, tuple(default_units)
 
 
 def table_to_json(table: Table) -> dict[str, Any]:
@@ -784,7 +816,7 @@ def variant_to_json(variant: VariantRecord) -> dict[str, Any]:
 
 
 def variant_from_json(name: str, data: Any, where: str) -> VariantRecord:
-    """The inverse of :func:`variant_to_json` (a pinned ``base`` is read by the backend)."""
+    """The inverse of :func:`variant_to_json`."""
     obj = _object(data, where)
     _warn_unknown(obj, _VARIANT_FIELDS, where)
     track = obj.get("track")

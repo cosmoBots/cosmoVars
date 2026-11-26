@@ -26,6 +26,8 @@ class MemoryBackend:
     thousands of revisions).
     """
 
+    keeps_history = True
+
     def __init__(self) -> None:
         self._header = StoreHeader()
         self._revisions: list[Revision] = []

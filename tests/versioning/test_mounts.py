@@ -314,6 +314,26 @@ def test_jsonfile_keeps_a_mount_in_one_file(tmp_path: Path, corp: Store) -> None
     assert data["overrides"]["mat.rho_al"]["expression"] == "2650[kg/m**3]"
 
 
+def test_a_jsonfile_source_is_followed_or_pinned_to_a_tag(tmp_path: Path) -> None:
+    """Revision ids of a jsonfile store are local to each working copy: a mount of one
+    follows its head or a tag, and without ``track`` it follows the head."""
+    lib = Store.open(tmp_path / "lib.cvstore")
+    lib.create_table("mat")
+    lib.set("mat.rho", "2700")
+    lib.tag("v1")
+    lib.set("mat.rho", "2800")
+    host = Store()
+    with pytest.raises(ModelError, match="local to each working copy"):
+        host.mount("now", lib, track=lib.head)
+    host.mount("now", lib)
+    host.mount("old", lib, track="v1")
+    assert {name: m.track for name, m in host.mounts().items()} == {"now": "head", "old": "v1"}
+    assert (host.value("now.mat.rho"), host.value("old.mat.rho")) == (2800, 2700)
+    lib.set("mat.rho", "2900")
+    host.update_mount("now")
+    assert host.value("now.mat.rho") == 2900
+
+
 def test_sqlite_rebuilds_mounts_from_history(tmp_path: Path, corp: Store) -> None:
     host = Store.open(tmp_path / "host.sqlite3")
     host.create_table("t")

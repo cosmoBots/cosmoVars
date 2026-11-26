@@ -21,7 +21,9 @@ Separar **persistencia** (backend del store, con fidelidad completa) de **import
 Estructura de `jsonfile` (acordado 2026-11-02):
 ```text
 proyA.cvstore/
-├── store.json              # cabecera: format_version, semantics, store_id, written_by (ADR-0016) + head
+├── .gitignore              # .local/ y .lock (desde 2026-11-26)
+├── .local/head             # head de esta copia, fuera de git (desde 2026-11-26)
+├── store.json              # cabecera: format_version, semantics, store_id, written_by (ADR-0016)
 ├── tables/
 │   ├── chasis.json         # un fichero por tabla de la raíz
 │   └── ligero/             # un subdirectorio por namespace (ADR-0010)
@@ -166,3 +168,11 @@ Alternativas descartadas:
   - **Conexiones**: una por operación, cerrada al terminar, en modo WAL y con espera de 5 s a otro escritor; al cerrar la última se vuelca el `-wal`, así que en Windows el fichero no queda abierto. CAS con `BEGIN IMMEDIATE` como se acordó; cualquier fallo hace `ROLLBACK`, y todo se serializa antes de abrir la transacción. Un bloqueo que dura más de la espera da `ModelError`, no `HeadMovedError`. Se descartó una conexión persistente por backend (fichero abierto y cuidado con los hilos del servicio).
   - **Servicio**: `StoreRegistry` sirve también `<nombre>.sqlite3` y lo reabre si cambia `(store_id, head)` (`SQLiteBackend.changed_on_disk()`; toda escritura avanza el head). Un nombre con directorio `.cvstore` y fichero `.sqlite3` a la vez da `ModelError`: nunca elige uno en silencio. Se descartó `PRAGMA data_version`, que necesita una conexión abierta.
   - `sqlite3` se importa al abrir un store, no con `import cosmovars`.
+- 2026-11-26 (revisión de arquitectura del 2026-11-25, §9.3, antes de 0.1.0): **el head de `jsonfile` es local a cada copia**; sustituye en eso a la entrada del 2026-11-03.
+  - El contador sale de `store.json` a `<store>/.local/head` (texto con el entero). Al crear el store se escribe su `.gitignore` con `.local/` y `.lock`.
+  - Sin fichero local (un clon nuevo), el head es 1 si el store tiene tablas, montajes o unidades por defecto, y `None` si no tiene nada.
+  - `store.json` solo se reescribe si cambia (cabecera o unidades por defecto), no en cada revisión. `format_version` sigue en 1: no había nada publicado.
+  - La huella cubre los ficheros versionados, no `.local/`. Tras un `git pull` el head local no se mueve; la huella sigue rechazando la escritura de quien abrió antes (`HeadMovedError`).
+  - **Regla**: en `jsonfile`, los números de revisión son etiquetas locales; lo compartido se identifica por nombre (tags) o por `head`. `read(n)` solo da el head; los tags se leen por nombre (`read_tag`) y su `revision` es informativa.
+  - Variantes y montajes con origen `jsonfile` se anclan solo a `head` o a un tag (`ModelError` con un número); desaparece la copia `base` de las variantes ancladas a un número. `mount()` sin `track` sobre un origen `jsonfile` sigue el head (`track="head"`), porque no puede fijarse a un número.
+  - `Backend.keeps_history` dice si un backend guarda sus revisiones (memoria y SQLite sí, `jsonfile` no). SQLite sigue guardando `head` en `meta`; `header_to_json` ya no lo incluye.

@@ -36,7 +36,7 @@ from cosmovars.backends.base import (
     archived_error,
     variant_state,
 )
-from cosmovars.backends.jsonfile import JsonFileBackend
+from cosmovars.backends.jsonfile import JsonFileBackend, pin_error
 from cosmovars.backends.memory import MemoryBackend
 from cosmovars.backends.sqlite import SQLiteBackend
 from cosmovars.engine import FIELDS, Snapshot, evaluate_incremental
@@ -1699,6 +1699,8 @@ class Store(ParameterSpace):
         """The record of a new, empty variant, after checking its name and ``track``."""
         validate_variant_name(name)
         if isinstance(track, int):
+            if not self.backend.keeps_history:
+                raise ModelError(pin_error("a variant"))
             if self.head is None or not 1 <= track <= self.head:
                 raise ModelError(f"no revision r{track}")
         elif track != "head":
@@ -1715,11 +1717,20 @@ class Store(ParameterSpace):
 
     def _tracked(self, track: Track) -> Store:
         """The store a variant with this ``track`` reads its base from: this one, or a
-        pinned revision evaluated once (its definitions, not the frozen values of a tag)."""
+        pinned revision evaluated once (its definitions, not the frozen values of a tag;
+        those of a tag are read by its name, which every backend keeps)."""
         if track == "head":
             return self
-        revision = track if isinstance(track, int) else self._main_tag(track).revision
-        return _space(self.at(revision))
+        if isinstance(track, int):
+            return _space(self.at(track))
+        tag = self._main_tag(track)
+        state = self.backend.read_tag(tag.name)
+        view = Store(_StateBackend(state), units=self._unit_system(), strict=False)
+        if view._pinned != self._current_semantics():
+            warnings.warn(
+                _unavailable(f"the tag {tag.name!r}", view._pinned), SemanticsUnavailableWarning, 3
+            )
+        return view
 
     def _main_tag(self, name: str) -> Tag:
         """The tag ``name`` of the main line, which a variant can be pinned to; a tag of a
@@ -1947,7 +1958,9 @@ class Store(ParameterSpace):
         expressions read ``root`` as the root of the mount, and the host refers to them as
         ``root.name.table.param``. ``track`` pins the mount to a revision id or tag name
         of the source, or makes it follow the head with ``"head"``; ``None`` pins it to
-        the current head. A mount moves only with :meth:`update_mount`.
+        the current head, or follows the head in a jsonfile source, whose revision ids are
+        local to each working copy (a revision id raises ModelError there). A mount moves
+        only with :meth:`update_mount`.
 
         Raises :class:`~cosmovars.errors.ModelError` for a name taken by a table, a
         namespace or another mount, a source that is this store, has mounts of its own,
@@ -2167,6 +2180,8 @@ class Store(ParameterSpace):
             revision = head
             state = backend.read(revision)
         elif isinstance(track, int):
+            if not backend.keeps_history:
+                raise ModelError(pin_error("a mount"))
             revision = track
             state = backend.read(revision)
         else:
@@ -2179,7 +2194,7 @@ class Store(ParameterSpace):
                     "the main line"
                 )
             revision = tag.revision
-            state = backend.read(revision)
+            state = backend.read_tag(tag.name)
         if state.mounts:
             raise ModelError(f"{text} has mounts: mounts do not nest")
         if state.header.semantics != self._header.semantics:
@@ -2200,7 +2215,9 @@ class Store(ParameterSpace):
             tables[new_key] = table.description
             for param_name, param in table.parameters.items():
                 params[Ref(new_key[0], new_key[1], param_name)] = param
-        ref = MountRef(source.text, source.store_id, head if track is None else track, revision)
+        if track is None:  # the current head, by id where ids are kept (not in jsonfile)
+            track = head if backend.keeps_history else "head"
+        ref = MountRef(source.text, source.store_id, track, revision)
         return _Mounted(ref, params, tables)
 
     def _install_mount(

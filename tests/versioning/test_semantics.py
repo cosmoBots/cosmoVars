@@ -198,6 +198,7 @@ def test_jsonfile_tags_keep_the_semantics_of_their_revision(
     newer_engine(monkeypatch)
     store = reopen(path)
     store.adopt_semantics(current_semantics())
-    assert store.backend.read(2).header.semantics == old
-    with pytest.warns(SemanticsUnavailableWarning, match="r2"):
-        store.at(2)
+    assert store.backend.read_tag("v1").header.semantics == old
+    pinned = store.create_variant("x", track="v1")
+    with pytest.warns(SemanticsUnavailableWarning, match="the tag 'v1'"):
+        assert pinned.value("t.a") == 1

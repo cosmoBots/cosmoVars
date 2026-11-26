@@ -358,6 +358,10 @@ class Backend(Protocol):
     """What the core needs from persistence. The DB is a durable log, not a
     concurrency coordinator: the core serialises commits (ADR-0006, ADR-0009)."""
 
+    #: Whether it keeps its revisions, so that any of them can be read by id and pinned
+    #: to; without history (jsonfile), only the head and tags, by name.
+    keeps_history: bool
+
     def load(self) -> StoreState:
         """Read the header and current definitions (migrating or refusing by format)."""
         ...

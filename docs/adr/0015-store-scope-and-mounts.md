@@ -81,3 +81,4 @@ store "corp"                       store "proyA"
   - **Sesiones y variantes**: pueden sobrescribir parámetros montados. En una variante el override es un override de la variante: no cambia el montaje del anfitrión. `materialize` de una tabla montada reescribe `root.` hacia la ruta absoluta del anfitrión (`root.corp.…`).
   - **Exportación**: en modo `definitions`, sin `tables`, se omiten las tablas montadas (las define su origen); el modo `values` las incluye. Importar una fila de una tabla montada sigue las reglas de `set`.
   - **Historial y persistencia**: ver ADR-0008 (`Entity.MOUNT`) y ADR-0009. `revert` de una revisión que monta o actualiza un montaje da `ModelError`.
+- 2026-11-26: un origen `jsonfile` se monta siguiendo su head o anclado a un tag, nunca a un número; sin `track`, sigue el head (ADR-0009).

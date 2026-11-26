@@ -265,7 +265,8 @@ def test_a_jsonfile_tag_keeps_its_definitions(tmp_path: Path) -> None:
     view = store.at("v1")
     assert view.value("t.a") == 1
     assert view.tables() == ["t"]
-    assert store.at(tagged).value("t.a") == 1  # the revision of a tag can be read
+    with pytest.raises(ModelError, match="read tags by name"):
+        store.at(tagged)  # revision ids are local: tags are read by name only
     assert (tmp_path / "s.cvstore" / "tags" / "v1.json").is_file()
 
 

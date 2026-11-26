@@ -103,7 +103,7 @@
 | REQ-OVL-007 | Las sesiones son opcionales: se puede escribir directamente en el store (commit implícito por escritura). | MUST | M1 | test | ADR-0007 |
 | REQ-OVL-008 | El commit es determinista y no interactivo: aplica una política `on_conflict` (`fail` por defecto, `ours`, `theirs`) y rebase automático si no hay solapamiento. | MUST | M3 | test | ADR-0007 |
 | REQ-OVL-009 | La resolución interactiva de conflictos está disponible en API/UI y en la CLI (`import`, `revert`, `variant promote` y `mount update` con `--on-conflict`; las sesiones no tienen comando propio porque no sobreviven entre invocaciones); la CLI es no interactiva por defecto y señala los conflictos con el código de salida 3. | SHOULD | M3–M6 | test | ADR-0007 |
-| REQ-OVL-010 | Una variante puede seguir la base (`track="head"`, por defecto) o anclarse a una revisión/tag. | SHOULD | M4 | test | ADR-0007 |
+| REQ-OVL-010 | Una variante puede seguir la base (`track="head"`, por defecto) o anclarse a una revisión/tag (en `jsonfile`, solo a un tag). | SHOULD | M4 | test | ADR-0007 |
 | REQ-OVL-011 | Si la base borra un parámetro que la variante sobrescribe, el override se conserva y se marca como huérfano. | SHOULD | M4 | test | ADR-0007 |
 | REQ-OVL-012 | Una variante se puede promover a la línea principal (`promote`) con las reglas de conflicto del commit. | SHOULD | M4 | test | ADR-0007 |
 | REQ-OVL-013 | Una variante se puede materializar como tablas nuevas en un namespace, independientes de la variante (`materialize`): copias de las tablas afectadas que conservan su ruta, con las referencias reescritas. | SHOULD | M4 | test | ADR-0007, ADR-0020 |
@@ -127,7 +127,7 @@
 | ID | Requisito | Prioridad | Hito | Verificación | Origen |
 |---|---|---|---|---|---|
 | REQ-STO-001 | Puede haber varios stores independientes; la evaluación nunca resuelve símbolos de otro store directamente. | MUST | M1 | test | ADR-0015 |
-| REQ-STO-002 | Un store puede montar otro store como namespace de solo lectura, fijado a una revisión o tag. | SHOULD | M4 | test | ADR-0015 |
+| REQ-STO-002 | Un store puede montar otro store como namespace de solo lectura, fijado a una revisión o tag (con origen `jsonfile`, solo a un tag). | SHOULD | M4 | test | ADR-0015 |
 | REQ-STO-003 | Un montaje puede seguir el head del store de origen (`track="head"`): `update_mount` sin `track` lo lleva al último head del origen; nunca se mueve al leer. | COULD | M4 | test | ADR-0015 |
 | REQ-STO-004 | Actualizar la revisión de un montaje es un commit explícito en el anfitrión, con informe de los valores afectados. | SHOULD | M4 | test | ADR-0015 |
 | REQ-STO-005 | El anfitrión guarda una copia de las definiciones montadas y funciona sin acceso al store de origen. | SHOULD | M4 | test | ADR-0015 |

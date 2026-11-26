@@ -160,15 +160,18 @@ def test_variants_persist(tmp_path: Path, name: str) -> None:
     path = tmp_path / name
     store = fill(Store.open(path))
     store.tag("v1")
+    store.tag("v1-pin")
+    # jsonfile pins only to tags: its revision ids are local to each working copy
+    pinned_to = store.head or 0 if name == "p.sqlite3" else "v1-pin"
     store.create_variant("track", author="ana").set("t.a", "2")
-    store.create_variant("pin", track=store.head or 0).set("u.x", "t.b + 100")
+    store.create_variant("pin", track=pinned_to).set("u.x", "t.b + 100")
     store.create_variant("tag", track="v1")
     store.set("t.a", "3")
     again = Store.open(path)
     assert again.variants() == ["pin", "tag", "track"]
     track, pin = again.variant("track"), again.variant("pin")
     assert (track.author, track.head, track.value("t.b")) == ("ana", 1, 20)
-    assert (pin.track, pin.value("u.x"), pin.value("t.a")) == (5, 110, 1)
+    assert (pin.track, pin.value("u.x"), pin.value("t.a")) == (pinned_to, 110, 1)
     assert again.variant("tag").value("t.a") == 1
     assert again.value("t.a") == 3
     pin.set("t.a", "4")
@@ -187,11 +190,27 @@ def test_sqlite_keeps_the_history_of_a_variant(tmp_path: Path) -> None:
     assert revisions[1].changes[0].entity is Entity.TABLE
 
 
-@STEP_4
-def test_jsonfile_pins_only_the_head_or_a_tagged_revision(tmp_path: Path) -> None:
+@STEP_7
+def test_jsonfile_tags_a_variant_pinned_to_a_tag(tmp_path: Path) -> None:
     store = fill(Store.open(tmp_path / "p.cvstore"))
-    with pytest.raises(ModelError, match="not available"):
-        store.create_variant("old", track=2)
+    store.tag("v1")
+    store.set("t.a", "5")
+    pinned = store.create_variant("pin", track="v1")
+    pinned.set("u.x", "t.b + 100")
+    pinned.tag("pin-1")
+    store.set("t.a", "6")
+    view = Store.open(tmp_path / "p.cvstore").at("pin-1")
+    assert (view.variant, view.value("t.a"), view.value("u.x")) == ("pin", 1, 110)
+
+
+@STEP_4
+def test_jsonfile_pins_only_to_a_tag(tmp_path: Path) -> None:
+    store = fill(Store.open(tmp_path / "p.cvstore"))
+    for revision in (2, store.head or 0):  # an old revision, and even the head
+        with pytest.raises(ModelError, match="local to each working copy"):
+            store.create_variant("old", track=revision)
+        with store.session() as s, pytest.raises(ModelError, match="local to each"):
+            s.save_as_variant("old", track=revision)
     assert store.variants() == []
 
 
