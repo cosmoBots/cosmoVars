@@ -531,7 +531,7 @@ def test_a_table_the_variant_deletes_stays_deleted(base: Store) -> None:
     assert (v.value("u.x"), v.value("u.z")) == (11, 1)
 
 
-# --- step 6: promote, archive, materialize ---------------------------------------------
+# --- step 6: promote and archive --------------------------------------------------------
 @STEP_6
 @pytest.mark.req("REQ-OVL-012")
 def test_promote(base: Store) -> None:
@@ -539,17 +539,6 @@ def test_promote(base: Store) -> None:
     v.set("t.a", "4")
     v.promote(message="adopt v")
     assert base.value("t.b") == 40
-
-
-@STEP_6
-@pytest.mark.req("REQ-OVL-013")
-def test_materialize_into_namespace(base: Store) -> None:
-    v = base.create_variant("v")
-    v.set("t.a", "4")
-    v.materialize("alt")
-    v.set("t.a", "9")
-    assert base.value("alt.t.b") == 40  # independent from the variant
-    assert base.value("t.b") == 10
 
 
 @STEP_6
@@ -676,73 +665,6 @@ def test_a_variant_archived_elsewhere_takes_no_writes(tmp_path: Path) -> None:
     Store.open(path).variant("v").archive()
     with pytest.raises(ModelError, match="archived"):
         mine.set("t.a", "2")
-
-
-@STEP_6
-@pytest.mark.req("REQ-OVL-013")
-def test_materialize_copies_the_affected_tables_and_rewrites_references(base: Store) -> None:
-    base.create_table("w")
-    base.set("w.k", "5")
-    base.set("u.y", "w.k + t.a")
-    base.create_table("aero.alas")
-    base.set("aero.alas.m", "root.t.a * 2")
-    base.create_table("libre")
-    base.set("libre.z", "w.k")
-    v = base.create_variant("v")
-    v.set("t.a", "2")
-    v.delete_table("libre")  # deleted in the variant: not copied
-    report = v.materialize("trial.ligero", message="copy", author="ana")
-    assert report.revision == base.head
-    copied = [t for t in base.tables() if t.startswith("trial.")]
-    assert copied == ["trial.ligero.aero.alas", "trial.ligero.t", "trial.ligero.u"]
-    expressions = {
-        ref: base.parameter(ref).expression
-        for ref in (
-            "trial.ligero.t.b",
-            "trial.ligero.u.x",
-            "trial.ligero.u.y",
-            "trial.ligero.aero.alas.m",
-        )
-    }
-    assert expressions == {
-        "trial.ligero.t.b": "a * 10",  # same table
-        "trial.ligero.u.x": "t.b + 1",  # same namespace, copied
-        "trial.ligero.u.y": "root.w.k + t.a",  # w is not copied: absolute to the original
-        "trial.ligero.aero.alas.m": "root.trial.ligero.t.a * 2",  # absolute, to the copy
-    }
-    assert (base.value("trial.ligero.u.y"), base.value("trial.ligero.aero.alas.m")) == (7, 4)
-    assert (base.value("t.a"), v.value("t.a")) == (1, 2)  # neither original nor variant
-    base.set("w.k", "6")  # what was not copied stays common
-    assert base.value("trial.ligero.u.y") == 8
-    op = base.log()[1].operations[0]
-    assert (op.kind, op.target, dict(op.detail)) == (
-        OperationKind.MATERIALIZE, "trial.ligero", {"variant": "v", "head": "2"}
-    )  # fmt: skip
-
-
-@STEP_6
-@pytest.mark.req("REQ-OVL-013", "REQ-OVL-011")
-def test_materialize_copies_what_the_variant_keeps_of_a_deleted_table(base: Store) -> None:
-    v = base.create_variant("v")
-    v.set("u.x", "0")
-    base.delete_table("u")
-    v.materialize("alt")
-    assert base.value("alt.u.x") == 0
-
-
-@STEP_6
-@pytest.mark.req("REQ-OVL-013")
-def test_materialize_needs_a_new_namespace(base: Store) -> None:
-    v = base.create_variant("v")
-    v.set("t.a", "2")
-    v.materialize("alt")
-    head = base.head
-    for namespace in ("alt", "t", "root", "const"):
-        with pytest.raises(ModelError):
-            v.materialize(namespace)
-    assert base.head == head
-    with base.transaction(), pytest.raises(ModelError, match="transaction"):
-        v.materialize("other")
 
 
 # --- step 7: history of variants (at, tags) --------------------------------------------

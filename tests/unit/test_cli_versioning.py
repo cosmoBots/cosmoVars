@@ -253,18 +253,6 @@ def test_variant_promote_under_strict(path: str, capsys: pytest.CaptureFixture[s
     assert out[-1].startswith("error t.c: ")
 
 
-@pytest.mark.req("REQ-OVL-013")
-def test_variant_materialize(path: str, capsys: pytest.CaptureFixture[str]) -> None:
-    run(capsys, "variant", "create", path, "fast")
-    run(capsys, "set", path, "t.a", "3[m]", "--variant", "fast")
-    assert run(capsys, "variant", "materialize", path, "fast", "alt") == (
-        0,
-        ["r4", "value alt.t.a: (none) -> 3000 mm", "value alt.t.b: (none) -> 6000 mm"],
-        "",
-    )
-    assert run(capsys, "variant", "materialize", path, "fast", "alt")[0] == 2  # it exists
-
-
 # --- mounts -----------------------------------------------------------------------------
 @pytest.mark.req("REQ-STO-002", "REQ-STO-004", "REQ-OVL-009")
 def test_mount_add_list_update_and_reset(

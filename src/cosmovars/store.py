@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Concatenate, Literal
 
 from cosmovars._layered import Layered
-from cosmovars._names import MAX_NAMESPACE_DEPTH, ROOT
+from cosmovars._names import MAX_NAMESPACE_DEPTH
 from cosmovars._version import __version__
 from cosmovars.backends.base import (
     Backend,
@@ -2879,77 +2879,6 @@ class _StoreVariant(_Delegating, Variant):
             report = self._store._commit_locked(fork, log, message, on_conflict, strict, author)
         moved = report.revision not in (start, None if start is None else start + 1)
         return dataclasses.replace(report, rebased=moved)
-
-    def materialize(
-        self,
-        namespace: str,
-        *,
-        message: str = "",
-        strict: Strict | None = None,
-        author: str | None = None,
-    ) -> CommitReport:
-        """Copy the tables it affects into ``namespace`` as tables of the main line, in
-        one revision (REQ-OVL-013, ADR-0020).
-
-        Affected tables: those it overrides, those of its overrides and those with a
-        parameter that depends on an override, transitively; a table it deletes is not
-        copied. Each copy keeps its path under ``namespace`` (``aero.alas`` →
-        ``ligero.aero.alas``) and the definitions the variant sees, with their references
-        rewritten: to a copied table, the copy; to any other, absolute to the original.
-        The namespace must not exist. Neither the originals nor the variant change.
-        """
-        path = tuple(namespace.split("."))
-        validate_table_name((path[:-1], path[-1]))
-        space = self._writer()
-        with space._lock:
-            overlay = self._record.overlay
-            affected = {ref.table_key for ref in overlay.params} | set(overlay.tables)
-            for ref in overlay.params:
-                for node in space._graph.dependents(ref, transitive=True):
-                    affected.add((node.ref if isinstance(node, FieldRef) else node).table_key)
-            tables = {key: space._tables[key] for key in affected if key in space._tables}
-            params = {r: p for r, p in space._params.items() if r.table_key in tables}
-            mounts = dict(space._mounts)
-
-        def moved(ref: Ref) -> Ref:
-            if ref.table_key not in tables:
-                return ref
-            return Ref((*path, *ref.path), ref.table, ref.name)
-
-        def copy(ref: Ref, param: Parameter) -> Parameter:
-            target_of = moved(ref)
-
-            def rewrite(span: ReferenceSpan) -> str | None:
-                target = moved(resolve_reference(span.text, ref, mounts))
-                if is_constant(target) or resolve_reference(span.text, target_of) == target:
-                    return None
-                return f"{ROOT}.{target}"
-
-            return _edit(param, lambda text: rewrite_references(parse(text), rewrite))
-
-        copies = {moved(ref): copy(ref, param) for ref, param in params.items()}
-        main = self._store
-        detail = {"variant": self.name}
-        if self.head is not None:
-            detail["head"] = str(self.head)
-        with main._lock:
-            if main._work is not None:
-                raise ModelError("cannot materialize a variant inside a transaction")
-            if path[0] in main._mounts or any(key[0][: len(path)] == path for key in main._tables):
-                raise ModelError(f"the namespace {namespace!r} exists")
-            work = _Work(operations=[Operation(OperationKind.MATERIALIZE, namespace, detail)])
-            try:
-                for key in sorted(tables):
-                    new_key = ((*path, *key[0]), key[1])
-                    main._check_table_slot(new_key)
-                    main._set_table(work, new_key, tables[key])
-                for ref in sorted(copies):
-                    main._put(work, ref, copies[ref])
-                new_errors = main._publish(work, message, strict=strict, author=author or "")
-            except BaseException:
-                main._rollback(work)
-                raise
-            return CommitReport(revision=main._published.head, new_errors=new_errors)
 
     def at(self, revision: int) -> RevisionView:
         """Read-only view of the variant at its own ``revision`` (REQ-OVL-014): its

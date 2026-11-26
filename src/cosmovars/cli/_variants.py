@@ -54,14 +54,6 @@ def _variant_arguments(cmd: argparse.ArgumentParser) -> None:
     _add_on_conflict(promote, "'ours' is the variant, 'theirs' the main line")
     _add_strict(promote)
     _add_message(promote)
-    materialize = actions.add_parser(
-        "materialize", help="copy the tables a variant affects into a new namespace"
-    )
-    _add_store(materialize)
-    materialize.add_argument("name", help="name of the variant")
-    materialize.add_argument("namespace", help="new namespace for the copies")
-    _add_strict(materialize)
-    _add_message(materialize)
     archive = actions.add_parser("archive", help="make a variant read-only and hide it")
     _add_store(archive)
     archive.add_argument("name", help="name of the variant")
@@ -116,18 +108,6 @@ def _variant_promote(ns: argparse.Namespace) -> int:
     def run() -> CommitReport:
         return variant.promote(
             ns.message, on_conflict=on_conflict, strict=_strict(ns.strict), author=ns.author
-        )
-
-    return _commit(store, run)
-
-
-def _variant_materialize(ns: argparse.Namespace) -> int:
-    store = _open(ns.store)
-    variant = store.variant(ns.name)
-
-    def run() -> CommitReport:
-        return variant.materialize(
-            ns.namespace, message=ns.message, strict=_strict(ns.strict), author=ns.author
         )
 
     return _commit(store, run)

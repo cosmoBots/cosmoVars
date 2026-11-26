@@ -106,7 +106,6 @@
 | REQ-OVL-010 | Una variante puede seguir la base (`track="head"`, por defecto) o anclarse a una revisión/tag (en `jsonfile`, solo a un tag). | SHOULD | M4 | test | ADR-0007 |
 | REQ-OVL-011 | Si la base borra un parámetro que la variante sobrescribe, el override se conserva y se marca como huérfano. | SHOULD | M4 | test | ADR-0007 |
 | REQ-OVL-012 | Una variante se puede promover a la línea principal (`promote`) con las reglas de conflicto del commit. | SHOULD | M4 | test | ADR-0007 |
-| REQ-OVL-013 | Una variante se puede materializar como tablas nuevas en un namespace, independientes de la variante (`materialize`): copias de las tablas afectadas que conservan su ruta, con las referencias reescritas. | SHOULD | M4 | test | ADR-0007, ADR-0020 |
 | REQ-OVL-014 | Cada variante tiene su propio historial de revisiones. | SHOULD | M4 | test | ADR-0007, ADR-0008 |
 
 ## Versionado (VER)

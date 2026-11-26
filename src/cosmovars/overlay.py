@@ -442,18 +442,6 @@ class Variant(Overlay):
         """Conflicts :meth:`promote` would hit against the head now."""
         raise NotImplementedError
 
-    def materialize(
-        self,
-        namespace: str,
-        *,
-        message: str = "",
-        strict: Strict | None = None,
-        author: str | None = None,
-    ) -> CommitReport:
-        """Copy the affected tables into ``namespace`` as tables of the main line
-        (REQ-OVL-013, ADR-0020)."""
-        raise NotImplementedError
-
 
 class RevisionView(ParameterSpace):
     """The store at one revision, read-only (:meth:`Store.at`, :meth:`Variant.at`,

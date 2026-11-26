@@ -95,3 +95,4 @@ Sobre el AST de la expresión, solo **literales numéricos** (con o sin signo), 
 
 ## Historial de acuerdos
 - 2026-11-08: **ámbito store**, completar con la **unidad por defecto de la dimensión** del otro operando (no con la unidad de ese operando: `largo + 5` → `largo + 5[mm]` aunque `largo` esté en `m`), al guardar y en todos los caminos de escritura; versionadas como contenido del store. Store vacío por defecto, o con una lista o un preset (`SI_DEFAULTS`, `ENGINEERING_DEFAULTS`) en el constructor. `min`/`max`/`abs` no se completan en v1. Lo completado se ve en la expresión guardada. Se acepta el ADR.
+- 2026-11-26: `materialize()` se retira (ADR-0007): los namespaces de un store son suyos o de sus montajes.

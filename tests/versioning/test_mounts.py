@@ -397,19 +397,12 @@ def test_sessions_override_mounted_parameters(host: Store) -> None:
     assert host.snapshot()["corp.mat.rho_al"].origin == Origin("corp", "v1", override=True)
 
 
-def test_variants_override_mounted_parameters_and_materialize_them(host: Store) -> None:
+def test_variants_override_mounted_parameters(host: Store) -> None:
     v = host.create_variant("light")
     v.set("corp.mat.rho_al", "2600[kg/m**3]")
     assert v.value("t.m") == pytest.approx(2600)
     assert host.value("t.m") == pytest.approx(2700)
     assert host.mounts()["corp"].overrides == {}
-    v.materialize("alt")
-    assert host.value("alt.corp.parts.beam.mass") == pytest.approx(5200)
-    assert host.value("alt.t.m") == pytest.approx(2600)
-    beam = host.parameter("alt.corp.parts.beam.mass")
-    assert beam.expression == "root.alt.corp.mat.rho_al * 2[m**3]"
-    with pytest.raises(ModelError, match="exists"):
-        v.materialize("corp")
 
 
 def test_definitions_exports_leave_mounts_out(host: Store, tmp_path: Path) -> None:

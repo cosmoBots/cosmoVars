@@ -1,6 +1,6 @@
 # ADR-0007: Sesiones, variantes, overlays copy-on-write y commit
 
-- **Estado**: Accepted (2026-11-02); detalles de `materialize()` decididos el 2026-11-24 (paso 6 de M4)
+- **Estado**: Accepted (2026-11-02); `materialize()`, decidido el 2026-11-24 (paso 6 de M4), se retiró el 2026-11-26
 - **Fecha**: 2026-11-02
 - **Requisitos relacionados**: REQ-OVL-001…014, REQ-CON-003
 
@@ -61,7 +61,7 @@ Acordado el 2026-11-02:
 - **Un solo nivel**: no hay variantes de variantes (por ahora). El diseño no lo impide.
 - Dos formas de "consolidar" una variante:
   - `promote(on_conflict=...)`: aplica los cambios de la variante a la línea principal, con las mismas reglas de conflicto que un commit. La variante puede archivarse después.
-  - `materialize(...)`: crea **tablas nuevas e independientes** en la línea principal copiando las tablas base y aplicando los cambios de la variante. El resultado deja de ser un overlay: ya no sigue a la base. Se apoya en **namespaces** (ADR-0010): `variant.materialize(namespace="ligero")` crea `ligero.chasis`, `ligero.materiales`…, manteniendo los nombres de tabla; las referencias entre tablas copiadas se resuelven solas por la regla relativa, sin reescribir expresiones.
+  - *(Retirado el 2026-11-26; ver el historial.)* `materialize(...)`: crea **tablas nuevas e independientes** en la línea principal copiando las tablas base y aplicando los cambios de la variante. El resultado deja de ser un overlay: ya no sigue a la base. Se apoya en **namespaces** (ADR-0010): `variant.materialize(namespace="ligero")` crea `ligero.chasis`, `ligero.materiales`…, manteniendo los nombres de tabla; las referencias entre tablas copiadas se resuelven solas por la regla relativa, sin reescribir expresiones.
 
 ```text
 head: r12 ──────────────────────▶ r13 ─────────────▶ r14
@@ -165,3 +165,4 @@ Variant "ligero" (track=head): overlay {materiales.densidad = 2.7[g/cm**3]}
   - `variant.diff(a, b)` entre revisiones de una variante se aplaza: ningún requisito lo pide, `log()` da los cambios de cada revisión y entre estados etiquetados basta `store.diff`.
 - 2026-11-25 (paso 9 de M4, C1–C16): **CLI de versionado**. Los comandos con varias acciones llevan un verbo antes del store (`cosmovars variant promote proyA.sqlite3 ligero --on-conflict ours`, `cosmovars tag create proyA.sqlite3 v1.0-PDR`); el ejemplo de la sección de interacción, sin store, era ilustrativo. Revisiones escritas `r42` y tags por su nombre; salida solo en texto; códigos 0/1/2/3, con 3 para los conflictos de `revert`, `variant promote` y `mount update` y 2 para un rechazo de `strict`. Se escribe en una variante con `set --variant` (una revisión de la variante, con una sesión por dentro) y se suelta un override con `variant reset`; `--author` solo donde la API lo acepta. Sesiones, `save_as_variant`, `conflicts()`/`apply()` y el modo `--interactive` siguen fuera de la CLI.
 - 2026-11-26: en `jsonfile` una variante se ancla solo a `head` o a un tag, no a un número de revisión, y su fichero ya no guarda la copia `base` (ADR-0009).
+- 2026-11-26 (revisión de arquitectura del 2026-11-25, §9.4, antes de 0.1.0): **se quita `materialize()`** de la API, de la CLI (`variant materialize`), de `OperationKind` (`MATERIALIZE`) y de los requisitos (REQ-OVL-013). Congelar una variante ya está cubierto: anclarla a un tag congela su base, `variant.tag()` congela el estado combinado y `variant.archive()` impide más cambios. `materialize` solo añadía la copia desconectada que las variantes quieren evitar. Para congelar se documenta "etiquétala y archívala"; cambiar el anclaje de una variante (`variant.update_track(track)`) queda para después de 0.1.

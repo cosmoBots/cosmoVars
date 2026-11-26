@@ -10,7 +10,7 @@ Formato basado en MADR ([plantilla](0000-template.md)). Cada ADR nace en estado 
 | [0004](0004-units-engine.md) | Motor de unidades | **Accepted** (2026-11-04) |
 | [0005](0005-dependency-graph.md) | Grafo de dependencias y evaluación incremental | **Accepted** (2026-11-02) |
 | [0006](0006-definitions-vs-snapshots.md) | Definiciones, snapshots y concurrencia | **Accepted** (2026-11-02) |
-| [0007](0007-sessions-variants-overlays.md) | Sesiones, variantes, overlays y commit | **Accepted** (2026-11-02), detalles de `materialize()` en M4 |
+| [0007](0007-sessions-variants-overlays.md) | Sesiones, variantes, overlays y commit | **Accepted** (2026-11-02); `materialize()` retirado el 2026-11-26 |
 | [0008](0008-versioning.md) | Versionado | **Accepted** (2026-11-02) |
 | [0009](0009-persistence-and-formats.md) | Persistencia e import/export | **Accepted** (2026-11-02) |
 | [0010](0010-table-namespacing.md) | Tablas y namespaces | Superseded by [0020](0020-namespace-tree.md) |

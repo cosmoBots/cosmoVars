@@ -31,7 +31,7 @@
 | **Changeset** | Conjunto de cambios | Diferencia de estado entre una revisión y su padre: antes y después de cada parámetro, tabla o ajuste tocado (ADR-0008). |
 | **Overlay** | Superposición | Mecanismo interno común a sesiones y variantes: capa copy-on-write sobre una revisión base que solo guarda lo que cambia y hereda el resto. |
 | **Session** | Sesión | Overlay efímero donde un usuario edita y evalúa cambios aislados hasta hacer `commit` o `discard`. |
-| **Variant** | Variante | Overlay persistente y con nombre (escenario de exploración) que puede abarcar varias tablas. Puede seguir la base o anclarse a una revisión. Se consolida con `promote` (a la línea principal) o `materialize` (tablas nuevas independientes). |
+| **Variant** | Variante | Overlay persistente y con nombre (escenario de exploración) que puede abarcar varias tablas. Puede seguir la base o anclarse a una revisión. Se consolida con `promote` (a la línea principal); para congelarla, se etiqueta y se archiva. |
 | **Commit** | Confirmación | Publicar los cambios de una sesión como nueva revisión del store (o de la variante sobre la que se abrió). |
 | **Conflict** | Conflicto | Un commit cuya revisión base ya no es la última y en la que otro commit tocó los mismos parámetros. |
 | **Tag** | Etiqueta | Nombre fijo e inmutable asociado a una revisión (p.ej. `v1.0-PDR`); no puede tener la forma `r<n>`. |

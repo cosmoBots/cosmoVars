@@ -69,8 +69,6 @@ class OperationKind(enum.StrEnum):
     # target: the mount; detail: {"track": what it follows now, "revision": of the source}
     UPDATE_MOUNT = "update_mount"
     PROMOTE = "promote"  # target: the variant; detail: {"head": its revision promoted}
-    # target: the namespace; detail: {"variant": its name, "head": its revision copied}
-    MATERIALIZE = "materialize"
 
 
 @dataclass(frozen=True, slots=True)
