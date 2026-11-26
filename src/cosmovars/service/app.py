@@ -16,7 +16,7 @@ from typing import Any
 from cosmovars._features import require
 from cosmovars._version import __version__
 from cosmovars.errors import CosmovarsError
-from cosmovars.semantics import ENGINE_SEMANTICS, FORMAT_VERSION
+from cosmovars.semantics import ENGINE_EDITION, FORMAT_VERSION
 from cosmovars.service.stores import StoreRegistry, UnknownStoreError, parse_refs, snapshot_payload
 
 #: Environment variable with the directory of stores, for ``uvicorn --factory``.
@@ -29,7 +29,7 @@ def health_payload() -> dict[str, Any]:
         "status": "ok",
         "version": __version__,
         "format_version": FORMAT_VERSION,
-        "engine_semantics": ENGINE_SEMANTICS,
+        "engine_semantics": ENGINE_EDITION,
     }
 
 

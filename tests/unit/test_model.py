@@ -14,7 +14,12 @@ from cosmovars import (
     Status,
     Store,
 )
-from cosmovars._names import ALLOWED_FUNCTIONS, MATH_CONSTANTS, RESERVED_NAMES
+from cosmovars._names import (
+    ALLOWED_FUNCTIONS,
+    FUTURE_FUNCTIONS,
+    MATH_CONSTANTS,
+    RESERVED_NAMES,
+)
 from cosmovars.backends import OperationKind
 from cosmovars.expr import parse
 from tests.support import error_code
@@ -40,6 +45,8 @@ def test_reserved_parameter_names_are_rejected(name: str) -> None:
 @pytest.mark.req("REQ-PAR-001")
 def test_reserved_names_cover_the_language() -> None:
     assert ALLOWED_FUNCTIONS | MATH_CONSTANTS | {"const", "and", "True", "None"} <= RESERVED_NAMES
+    assert {"sign", "clamp", "tanh", "interp", "db20"} <= RESERVED_NAMES  # future functions
+    assert not FUTURE_FUNCTIONS & ALLOWED_FUNCTIONS  # reserved, not callable yet
     assert not {"match", "case", "type", "_"} & RESERVED_NAMES  # soft keywords stay valid
 
 

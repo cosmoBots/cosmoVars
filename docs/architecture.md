@@ -64,7 +64,7 @@ Los imports solo de tipos (`TYPE_CHECKING`) cuentan igual. Un paquete nuevo es d
 | Núcleo (hoja) | `units` | Puerto `UnitSystem`, `Quantity`; motor propio `native`, solo stdlib (ADR-0004) |
 | Núcleo (hoja) | `model` | `Parameter`, `Table`, `Ref`, `ResolvedValue`, tipos, validación |
 | Núcleo (hoja) | `expr` | Parser AST con whitelist, extracción y reescritura de referencias, evaluador, funciones |
-| Núcleo | `semantics` | `FORMAT_VERSION`, `ENGINE_SEMANTICS`, `Semantics` y `current_semantics()` (con la huella del registro de unidades), cabecera del store (ADR-0016) |
+| Núcleo | `semantics` | `FORMAT_VERSION`, ediciones (`ENGINE_EDITION`, `UNITS_EDITION`, `CONSTANTS_EDITION`) y las compatibles, `Semantics`, `current_semantics()`, `compatible()`, cabecera del store (ADR-0016) |
 | Núcleo | `backends` | Protocol `Backend` (CAS `append_revision`), `memory`, `jsonfile`, `sqlite` (solo stdlib) |
 | Núcleo | `graph` | DAG del store, orden topológico, ciclos, dependientes |
 | Núcleo | `engine` | Evaluación completa/incremental, `Snapshot` inmutable |

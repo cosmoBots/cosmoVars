@@ -18,7 +18,7 @@ from cosmovars._version import __version__
 from cosmovars.backends import sqlite as sqlite_backend
 from cosmovars.backends.base import OperationKind
 from cosmovars.backends.sqlite import SQLiteBackend
-from cosmovars.units import get_unit_system
+from cosmovars.semantics import current_semantics
 
 pytestmark = pytest.mark.milestone("M4")
 step1 = pytest.mark.milestone("M4", step=1)
@@ -448,5 +448,5 @@ def test_revisions_record_their_semantics(store: Store) -> None:
     store.set("t.a", "1")
     semantics = store.log()[0].semantics
     assert "unset" not in (semantics.engine, semantics.constants, semantics.units)
-    assert semantics.units == get_unit_system().fingerprint()
+    assert semantics == current_semantics()
     assert {r.semantics for r in store.log()} == {semantics}

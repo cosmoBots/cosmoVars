@@ -10,7 +10,8 @@ import pytest
 
 from cosmovars import Store
 from cosmovars.cli import main
-from cosmovars.semantics import ENGINE_SEMANTICS
+from cosmovars.semantics import ENGINE_EDITION
+from tests.support import newer_engine
 
 pytestmark = pytest.mark.milestone("M4", step=9)
 
@@ -299,7 +300,7 @@ def test_mount_add_list_update_and_reset(
 def test_adopt_semantics(
     path: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("cosmovars.semantics.ENGINE_SEMANTICS", ENGINE_SEMANTICS + 1)
+    newer_engine(monkeypatch)
     code, _, err = run(capsys, "set", path, "t.a", "3[m]")
     assert code == 2
     assert "is not available" in err  # also the warning when opening it
@@ -308,11 +309,11 @@ def test_adopt_semantics(
     assert code == 0
     assert out[0] == "r4"
     assert re.fullmatch(
-        rf"semantics \(engine {ENGINE_SEMANTICS}, .*\) -> \(engine {ENGINE_SEMANTICS + 1}, .*\)",
+        rf"semantics \(engine {ENGINE_EDITION}, .*\) -> \(engine {ENGINE_EDITION + 1}, .*\)",
         out[1],
     )
     assert len(out) == 2  # a newer engine changes no value
     code, out, _ = run(capsys, "adopt-semantics", path)
     assert code == 0
-    assert out[0].startswith(f"already pinned to (engine {ENGINE_SEMANTICS + 1}, ")
+    assert out[0].startswith(f"already pinned to (engine {ENGINE_EDITION + 1}, ")
     assert run(capsys, "set", path, "t.a", "3[m]")[0] == 0

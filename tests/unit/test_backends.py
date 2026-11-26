@@ -20,7 +20,8 @@ from cosmovars.backends import Backend, Change, Entity, Revision
 from cosmovars.backends.jsonfile import JsonFileBackend
 from cosmovars.backends.memory import MemoryBackend
 from cosmovars.backends.sqlite import SQLiteBackend
-from cosmovars.semantics import ENGINE_SEMANTICS, FORMAT_VERSION, current_semantics
+from cosmovars.semantics import ENGINE_EDITION, FORMAT_VERSION, current_semantics
+from tests.support import newer_engine
 
 pytestmark = pytest.mark.milestone("M2")
 
@@ -122,7 +123,7 @@ def test_header_is_written(kind: str, tmp_path: Path) -> None:
     header = open_store(kind, tmp_path).header
     assert header == s.header
     assert header.format_version == FORMAT_VERSION
-    assert header.semantics.engine == ENGINE_SEMANTICS
+    assert header.semantics.engine == ENGINE_EDITION
     assert header.written_by.startswith("cosmovars ")
 
 
@@ -141,10 +142,10 @@ def test_newer_format_is_rejected(tmp_path: Path) -> None:
 @STEP_3
 @pytest.mark.req("REQ-SEM-005")
 def test_store_keeps_its_pinned_semantics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A newer engine reads ``ENGINE_SEMANTICS`` at call time (``current_semantics``)."""
+    """A newer engine reads ``ENGINE_EDITION`` at call time (``current_semantics``)."""
     open_store("sqlite", tmp_path).create_table("a")
-    monkeypatch.setattr("cosmovars.semantics.ENGINE_SEMANTICS", ENGINE_SEMANTICS + 1)
-    assert current_semantics().engine == ENGINE_SEMANTICS + 1  # the patch is effective
+    newer_engine(monkeypatch)
+    assert current_semantics().engine == ENGINE_EDITION + 1  # the patch is effective
     with pytest.warns(SemanticsUnavailableWarning):
         store = open_store("sqlite", tmp_path)
-    assert store.header.semantics.engine == ENGINE_SEMANTICS
+    assert store.header.semantics.engine == ENGINE_EDITION

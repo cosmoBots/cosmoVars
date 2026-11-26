@@ -15,7 +15,7 @@ Tomada tras el spike de M1 con pint, motor propio y astropy ([`studies/units.md`
    - `parse_unit(text) -> Unit`, `format_unit(unit) -> str`
    - `quantity(value, unit) -> Quantity`, `to(q, unit) -> Quantity`
    - aritmética (`+ - * / **`, negación) y comparación de `Quantity`, declaradas en el Protocol `Quantity`; `is_compatible(a, b)`, `is_dimensionless(u)`
-   - `constant(name)` y `fingerprint()` (huella para `Semantics.units`, ADR-0016).
+   - `constant(name)` y `fingerprint()` (huella; desde el 2026-11-26 solo identifica en `Semantics.units` un sistema propio: el nativo se identifica por su edición, ADR-0016).
    - Sin registro de unidades personalizadas en v1 (REQ-UNI-008 en *Futuro*).
 3. **Salida E2**: la cantidad del motor nunca sale de cosmovars. `value()` devuelve tipos base, `unit()` el texto de la unidad y `quantity()` una `astropy.units.Quantity` con el extra `astropy`, mediante un único conversor de borde interno.
 4. **Semántica**, detallada en el estudio §9.1:
@@ -54,7 +54,7 @@ El alcance de las **unidades por defecto** (estudio §9.3) queda fuera de este A
   - pasar las constantes de CODATA 2018 a 2022;
   - implementar `delta_degC`/`delta_degF`, la simplificación mínima, la regla H de ángulos (REQ-UNI-009; sustituye a los avisos de la tercera ronda) y la composición de factores con `Fraction` (estudio §10);
   - añadir astropy a `dev` y los tests de oráculo.
-- Mantenimiento: unas 500 líneas propias con tablas. Añadir unidades o cambiar constantes cambia la huella (ADR-0016).
+- Mantenimiento: unas 500 líneas propias con tablas. Añadir unidades o cambiar constantes cambia la huella; desde el 2026-11-26, añadir unidades es una edición nueva del catálogo y cambiar el valor de una constante, una edición nueva de constantes (ADR-0016).
 - Integración con pint, si algún usuario la pide: conversor de borde `to_pint()` como extra, en el backlog.
 
 ## Historial de acuerdos

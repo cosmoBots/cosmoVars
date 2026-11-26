@@ -94,3 +94,15 @@ def apply_changes(state: Definitions, changes: Iterable[Change]) -> Definitions:
 def inverse(changes: Sequence[Change]) -> list[Change]:
     """The changes that undo ``changes``: in reverse order, before and after swapped."""
     return [Change(c.entity, c.key, c.after, c.before) for c in reversed(changes)]
+
+
+def newer_engine(monkeypatch: Any, *, compatible: bool = False) -> int:
+    """Simulate a cosmovars with the next engine edition, which reads the current one if
+    ``compatible`` (ADR-0016); returns the new edition. ``monkeypatch`` is pytest's."""
+    from cosmovars import semantics
+
+    edition = semantics.ENGINE_EDITION + 1
+    known = semantics.ENGINE_COMPATIBLE if compatible else frozenset()
+    monkeypatch.setattr(semantics, "ENGINE_EDITION", edition)
+    monkeypatch.setattr(semantics, "ENGINE_COMPATIBLE", known | {edition})
+    return edition

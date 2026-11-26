@@ -91,7 +91,14 @@ from cosmovars.overlay import (
     Track,
     Variant,
 )
-from cosmovars.semantics import Semantics, StoreHeader, current_semantics, semantics_of
+from cosmovars.semantics import (
+    Semantics,
+    StoreHeader,
+    compatible,
+    current_semantics,
+    semantics_of,
+    upgraded,
+)
 from cosmovars.units import get_unit_system, to_astropy
 from cosmovars.units.base import UnitSystem
 
@@ -302,7 +309,7 @@ class Store(ParameterSpace):
         frozen = None
         if isinstance(self.backend, _StateBackend):
             frozen = self.backend.frozen  # Store.at warns, as it reads a revision
-        elif self._pinned != self._current_semantics():
+        elif not compatible(self._pinned, self._current_semantics()):
             warnings.warn(_unavailable("the store", self._pinned), SemanticsUnavailableWarning, 2)
         self._load(state, frozen)
         self._published = _Published(
@@ -604,12 +611,21 @@ class Store(ParameterSpace):
             self._overlay.operations.extend(work.operations)
             self._overlay.pending.update(work.changed)
         else:
-            semantics = self._header.semantics
-            if semantics != self._current_semantics():
+            semantics, current = self._header.semantics, self._current_semantics()
+            if not compatible(semantics, current):
                 raise ModelError(
                     f"{_unavailable('the store', semantics)}: it takes no writes until it "
                     "adopts the current one with adopt_semantics(current_semantics())"
                 )
+            if semantics != current:
+                if self._variant_of is None:  # the main line moves its header up
+                    header, semantics = self._header, upgraded(semantics, current)
+                    self._header = dataclasses.replace(header, semantics=semantics)
+                    work.undo.append(lambda: setattr(self, "_header", header))
+                    setting = Change(Entity.SETTING, "semantics", header.semantics, semantics)
+                    changes = (*changes, setting)
+                else:  # a revision of a variant records what computed it (ADR-0016)
+                    semantics = current
             if work.changed:
                 if evaluated is not None:
                     snapshot, touched = evaluated
@@ -1729,7 +1745,7 @@ class Store(ParameterSpace):
         tag = self._main_tag(track)
         state = self.backend.read_tag(tag.name)
         view = Store(_StateBackend(state), units=self._unit_system(), strict=False)
-        if view._pinned != self._current_semantics():
+        if not compatible(view._pinned, self._current_semantics()):
             warnings.warn(
                 _unavailable(f"the tag {tag.name!r}", view._pinned), SemanticsUnavailableWarning, 3
             )
@@ -1800,7 +1816,7 @@ class Store(ParameterSpace):
         """
         view = self._at(revision)
         pinned = _space(view)._pinned
-        if view.tag is None and pinned != self._current_semantics():
+        if view.tag is None and not compatible(pinned, self._current_semantics()):
             warnings.warn(_unavailable(f"r{view.revision}", pinned), SemanticsUnavailableWarning, 2)
         return view
 
@@ -2222,7 +2238,10 @@ class Store(ParameterSpace):
             state = backend.read_tag(tag.name)
         if state.mounts:
             raise ModelError(f"{text} has mounts: mounts do not nest")
-        if state.header.semantics != self._header.semantics:
+        source_semantics = state.header.semantics
+        if source_semantics.constants != self._header.semantics.constants or not compatible(
+            source_semantics, self._current_semantics()
+        ):
             raise ModelError(
                 f"r{revision} of {text} has the semantics "
                 f"{_describe(state.header.semantics)}, the store "
@@ -2931,7 +2950,7 @@ class _StoreVariant(_Delegating, Variant):
         store = self._store
         history = store.backend.variant_revisions(self.name, None, revision)
         made = history[-1]
-        if made.semantics != store._current_semantics():
+        if not compatible(made.semantics, store._current_semantics()):
             where = f"r{revision} of the variant {self.name!r}"
             warnings.warn(_unavailable(where, made.semantics), SemanticsUnavailableWarning, 2)
         with self._lock:

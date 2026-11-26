@@ -146,6 +146,8 @@
 | REQ-SEM-006 | Adoptar una semántica nueva es un commit explícito con informe de valores afectados. | SHOULD | M4 | test | ADR-0016 |
 | REQ-SEM-007 | Si la semántica fijada no está disponible, se avisa y se comparan los tags con sus valores congelados. | SHOULD | M4 | test | ADR-0016 |
 | REQ-SEM-008 | Una suite de valores de referencia en CI detecta cualquier cambio de valor no intencionado. | MUST | M1 | test | ADR-0016 |
+| REQ-SEM-009 | Cada componente de la semántica (motor, unidades, constantes) tiene ediciones; un store fijado a ediciones que el motor declara compatibles se abre sin aviso y admite escrituras, que suben su cabecera. Añadir unidades, constantes o funciones no obliga a adoptar. | SHOULD | M4 | test | ADR-0016 |
+| REQ-SEM-010 | CI guarda cada edición de los catálogos de unidades y constantes y comprueba que una edición compatible solo añade nombres que antes no se leían. | SHOULD | M4 | test | ADR-0016 |
 
 ## Persistencia e import/export (IO)
 

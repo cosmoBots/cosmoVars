@@ -1,7 +1,7 @@
 """Evaluation semantics and reproducibility (ADR-0016).
 
 Only the current semantics is available, so a newer cosmovars is simulated by patching
-it after the store is written: ``ENGINE_SEMANTICS``, or a constant of the catalogue, which
+it after the store is written: ``ENGINE_EDITION``, or a constant of the catalogue, which
 changes values and the fingerprint of the unit registry.
 """
 
@@ -13,10 +13,17 @@ from pathlib import Path
 
 import pytest
 
-from cosmovars import ModelError, SemanticsUnavailableWarning, Store, current_semantics
+from cosmovars import (
+    ModelError,
+    SemanticsUnavailableWarning,
+    Store,
+    StrictCommitError,
+    current_semantics,
+    semantics,
+)
 from cosmovars.backends import Entity
-from cosmovars.semantics import ENGINE_SEMANTICS
 from cosmovars.units import native
+from tests import support
 
 pytestmark = pytest.mark.milestone("M4", step=3)
 
@@ -25,13 +32,15 @@ G0 = native.CONSTANTS["g0"]
 
 
 def newer_engine(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A cosmovars whose engine semantics is newer: values do not change."""
-    monkeypatch.setattr("cosmovars.semantics.ENGINE_SEMANTICS", ENGINE_SEMANTICS + 1)
+    """A cosmovars whose engine edition is newer and not compatible: values do not change
+    here, but the store is pinned to an edition it does not declare."""
+    support.newer_engine(monkeypatch)
 
 
 def newer_constants(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A cosmovars with another value of ``const.g0``: values and the fingerprint change."""
+    """A cosmovars with another edition of constants, where ``const.g0`` changes."""
     monkeypatch.setitem(native.CONSTANTS, "g0", (10.0, G0[1]))
+    monkeypatch.setattr("cosmovars.semantics.CONSTANTS_EDITION", "cosmovars-test")
 
 
 def create(path: Path) -> Store:
@@ -62,7 +71,7 @@ def test_header_holds_the_complete_semantics(tmp_path: Path, name: str) -> None:
     semantics = open_quietly(tmp_path / name).header.semantics
     assert semantics == current_semantics()
     assert "unset" not in (semantics.constants, semantics.units)
-    assert semantics.units == native.create().fingerprint()
+    assert (semantics.engine, semantics.units, semantics.constants) == (1, 1, "cosmovars-1")
 
 
 @pytest.mark.req("REQ-SEM-006")
@@ -202,3 +211,102 @@ def test_jsonfile_tags_keep_the_semantics_of_their_revision(
     pinned = store.create_variant("x", track="v1")
     with pytest.warns(SemanticsUnavailableWarning, match="the tag 'v1'"):
         assert pinned.value("t.a") == 1
+
+
+# --- editions (ADR-0016, 2026-11-26) -----------------------------------------------------
+def compatible_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A cosmovars whose engine edition is newer and reads the current one."""
+    support.newer_engine(monkeypatch, compatible=True)
+
+
+@pytest.mark.req("REQ-SEM-009")
+@pytest.mark.parametrize("name", PERSISTENT)
+def test_a_compatible_edition_opens_quietly_and_a_write_moves_the_header_up(
+    tmp_path: Path, name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / name
+    create(path).set("t.a", "1")
+    old = open_quietly(path).header.semantics
+    compatible_engine(monkeypatch)
+    store = open_quietly(path)
+    assert store.header.semantics == old  # reading changes nothing
+    assert open_quietly(path).header.semantics == old
+    store.set("t.a", "2")
+    new = dataclasses.replace(old, engine=old.engine + 1)
+    assert store.header.semantics == new == current_semantics()
+    assert open_quietly(path).header.semantics == new
+    if name == "p.sqlite3":  # jsonfile keeps no history
+        revision = store.log()[0]
+        assert revision.semantics == new
+        setting = [c for c in revision.changes if c.entity is Entity.SETTING]
+        assert [(c.key, c.before, c.after) for c in setting] == [("semantics", old, new)]
+        store.set("t.a", "3")  # already up: no more settings
+        assert all(c.entity is not Entity.SETTING for c in store.log()[0].changes)
+
+
+@pytest.mark.req("REQ-SEM-009")
+def test_a_failed_write_leaves_the_header_as_it_was(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = Store(strict=True)
+    store.create_table("t")
+    old = store.header.semantics
+    compatible_engine(monkeypatch)
+    with pytest.raises(StrictCommitError):
+        store.set("t.a", "1 / 0")  # rejected after the header moved up in the work
+    assert store.header.semantics == old
+    assert store.head == 1
+
+
+@pytest.mark.req("REQ-SEM-009")
+def test_a_write_in_a_variant_records_the_current_semantics_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "p.sqlite3"
+    create(path).create_variant("v")
+    old = open_quietly(path).header.semantics
+    compatible_engine(monkeypatch)
+    store = open_quietly(path)
+    store.variant("v").set("t.a", "1")
+    assert store.variant("v").log()[0].semantics == current_semantics()
+    assert store.header.semantics == old  # the main line moves it on its next write
+
+
+@pytest.mark.req("REQ-SEM-009")
+def test_compatibility_of_each_component(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = current_semantics()
+    assert semantics.compatible(now, now)
+    newer = dataclasses.replace(now, engine=now.engine + 1)
+    assert not semantics.compatible(newer, now)  # written by a later cosmovars
+    assert not semantics.compatible(dataclasses.replace(now, constants="other"), now)
+    assert not semantics.compatible(dataclasses.replace(now, units=2), now)
+    monkeypatch.setattr(semantics, "UNITS_EDITION", 2)
+    monkeypatch.setattr(semantics, "UNITS_COMPATIBLE", frozenset({1, 2}))
+    assert semantics.compatible(now, current_semantics())
+    own = dataclasses.replace(now, units="mine:abc")  # a unit system of the caller's own
+    assert semantics.compatible(own, own)
+    assert not semantics.compatible(own, dataclasses.replace(now, units="mine:def"))
+    assert not semantics.compatible(own, now)
+    up = semantics.upgraded(dataclasses.replace(now, constants="kept"), current_semantics())
+    assert (up.units, up.constants) == (2, "kept")
+
+
+@pytest.mark.req("REQ-SEM-009")
+def test_a_native_unit_system_given_to_a_store_has_the_native_edition() -> None:
+    assert Store(units=native.create()).header.semantics == current_semantics()
+
+
+@pytest.mark.req("REQ-SEM-009")
+def test_a_source_of_a_compatible_edition_can_be_mounted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = create(tmp_path / "lib.sqlite3")
+    source.set("t.a", "1")
+    compatible_engine(monkeypatch)
+    host = Store()
+    host.mount("lib", tmp_path / "lib.sqlite3")
+    assert host.value("lib.t.a") == 1
+    other = Store()
+    other.create_table("t")
+    other.set("t.a", "1")
+    monkeypatch.setattr("cosmovars.semantics.CONSTANTS_EDITION", "cosmovars-test")
+    with pytest.raises(ModelError, match="semantics"):
+        Store().mount("other", other)

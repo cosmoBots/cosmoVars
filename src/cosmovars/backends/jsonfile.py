@@ -790,8 +790,19 @@ def semantics_from_json(data: Any, where: str) -> Semantics:
     return Semantics(
         engine=_typed(sem, "engine", int, where),
         constants=_typed(sem, "constants", str, where),
-        units=_typed(sem, "units", str, where),
+        units=_units_edition(sem, where),
     )
+
+
+def _units_edition(sem: Mapping[str, Any], where: str) -> int | str:
+    """``units``: a native edition (a positive integer) or the fingerprint of a unit
+    system of the caller's own (text)."""
+    units = sem.get("units")
+    if isinstance(units, str):
+        return units
+    if isinstance(units, int) and not isinstance(units, bool) and units >= 1:
+        return units
+    raise ModelError(f"{where}: units must be a positive integer or text")
 
 
 def variant_to_json(variant: VariantRecord) -> dict[str, Any]:

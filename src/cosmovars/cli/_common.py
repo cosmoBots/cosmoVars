@@ -22,7 +22,7 @@ from cosmovars.overlay import (
     Strict,
     Track,
 )
-from cosmovars.semantics import current_semantics
+from cosmovars.semantics import compatible, current_semantics
 from cosmovars.store import Store
 
 OK, IN_ERROR, CANNOT_RUN, CONFLICTS = 0, 1, 2, 3
@@ -94,7 +94,7 @@ def _open(path_text: str) -> Store:
 def _check_writable(store: Store, path: str) -> None:
     """Refuse a write to a store pinned to a semantics that is not available, naming the
     command that adopts the current one (ADR-0016)."""
-    if store.header.semantics != current_semantics():
+    if not compatible(store.header.semantics, current_semantics()):
         raise _CannotRunError(
             f"{path} is pinned to a semantics that is not available: it takes no writes "
             f"until it adopts the current one with 'cosmovars adopt-semantics {path}'"

@@ -36,7 +36,7 @@
 | **Conflict** | Conflicto | Un commit cuya revisión base ya no es la última y en la que otro commit tocó los mismos parámetros. |
 | **Tag** | Etiqueta | Nombre fijo e inmutable asociado a una revisión (p.ej. `v1.0-PDR`); no puede tener la forma `r<n>`. |
 | **Branch** | Rama | No es un concepto propio en v1: el papel de rama lo cumple la `Variant`. |
-| **Semantics** | Semántica | Todo lo que puede cambiar un valor resuelto además de las definiciones: versión del motor, edición del catálogo de constantes y huella del registro de unidades. Cada store queda fijado a la suya (ADR-0016). |
+| **Semantics** | Semántica | Todo lo que puede cambiar un valor resuelto además de las definiciones: edición del motor, edición del catálogo de constantes y edición del catálogo de unidades (o la huella de un sistema de unidades propio). Cada store queda fijado a la suya; las ediciones compatibles solo añaden nombres (ADR-0016). |
 | **StoreHeader** | Cabecera del store | `format_version`, `semantics`, `store_id` y `written_by`, escrita por todos los backends (ADR-0016). |
 | **Backend** | Backend | Implementación de persistencia del store (memoria, JSON, SQLite). |
 | **Format** | Formato | Codificador/decodificador de import/export (CSV, JSON, ODS; XLSX y YAML como extras). ODS es el formato de hoja de cálculo de referencia (ADR-0009). |

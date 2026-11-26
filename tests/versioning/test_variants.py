@@ -24,6 +24,7 @@ from cosmovars import (
 from cosmovars.backends import Entity, OperationKind
 from cosmovars.model import Ref, split_table
 from cosmovars.units import native
+from tests.support import newer_engine
 
 pytestmark = pytest.mark.milestone("M4")
 STEP_4 = pytest.mark.milestone("M4", step=4)
@@ -277,7 +278,7 @@ def test_variant_takes_no_writes_while_the_semantics_is_unavailable(
 ) -> None:
     path = tmp_path / "p.sqlite3"
     fill(Store.open(path)).create_variant("v").set("t.a", "2")
-    monkeypatch.setattr("cosmovars.semantics.ENGINE_SEMANTICS", 999)
+    newer_engine(monkeypatch)
     with pytest.warns(SemanticsUnavailableWarning):
         store = Store.open(path)
     v = store.variant("v")
@@ -755,7 +756,7 @@ def test_variant_at_warns_when_its_semantics_is_unavailable(
 ) -> None:
     path = tmp_path / "p.sqlite3"
     fill(Store.open(path)).create_variant("v").set("t.a", "2")
-    monkeypatch.setattr("cosmovars.semantics.ENGINE_SEMANTICS", 999)
+    newer_engine(monkeypatch)
     with pytest.warns(SemanticsUnavailableWarning):
         store = Store.open(path)
     with pytest.warns(SemanticsUnavailableWarning, match="r1 of the variant 'v'"):
@@ -886,6 +887,7 @@ def test_adopting_a_semantics_checks_the_tags_of_variants(
     v.tag("light-v1")
     g0 = native.CONSTANTS["g0"]
     monkeypatch.setitem(native.CONSTANTS, "g0", (10.0, g0[1]))
+    monkeypatch.setattr("cosmovars.semantics.CONSTANTS_EDITION", "cosmovars-test")
     with pytest.warns(SemanticsUnavailableWarning):
         again = Store.open(path)
     report = again.adopt_semantics(current_semantics())

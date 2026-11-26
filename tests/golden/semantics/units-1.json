@@ -1,0 +1,356 @@
+{
+  "edition": 1,
+  "prefixes": {
+    "E": "1000000000000000000",
+    "G": "1000000000",
+    "M": "1000000",
+    "P": "1000000000000000",
+    "Q": "1000000000000000000000000000000",
+    "R": "1000000000000000000000000000",
+    "T": "1000000000000",
+    "Y": "1000000000000000000000000",
+    "Z": "1000000000000000000000",
+    "a": "1/1000000000000000000",
+    "c": "1/100",
+    "d": "1/10",
+    "da": "10",
+    "f": "1/1000000000000000",
+    "h": "100",
+    "k": "1000",
+    "m": "1/1000",
+    "n": "1/1000000000",
+    "p": "1/1000000000000",
+    "q": "1/1000000000000000000000000000000",
+    "r": "1/1000000000000000000000000000",
+    "u": "1/1000000",
+    "y": "1/1000000000000000000000000",
+    "z": "1/1000000000000000000000"
+  },
+  "units": {
+    "A": {
+      "dims": {
+        "current": "1"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "C": {
+      "dims": {
+        "current": "1",
+        "time": "1"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "F": {
+      "dims": {
+        "current": "2",
+        "length": "-2",
+        "mass": "-1",
+        "time": "4"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "H": {
+      "dims": {
+        "current": "-2",
+        "length": "2",
+        "mass": "1",
+        "time": "-2"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "Hz": {
+      "dims": {
+        "time": "-1"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "J": {
+      "dims": {
+        "length": "2",
+        "mass": "1",
+        "time": "-2"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "K": {
+      "dims": {
+        "temperature": "1"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "L": {
+      "dims": {
+        "length": "3"
+      },
+      "factor": "1/1000",
+      "prefixable": true
+    },
+    "N": {
+      "dims": {
+        "length": "1",
+        "mass": "1",
+        "time": "-2"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "Pa": {
+      "dims": {
+        "length": "-1",
+        "mass": "1",
+        "time": "-2"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "S": {
+      "dims": {
+        "current": "2",
+        "length": "-2",
+        "mass": "-1",
+        "time": "3"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "T": {
+      "dims": {
+        "current": "-1",
+        "mass": "1",
+        "time": "-2"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "V": {
+      "dims": {
+        "current": "-1",
+        "length": "2",
+        "mass": "1",
+        "time": "-3"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "W": {
+      "dims": {
+        "length": "2",
+        "mass": "1",
+        "time": "-3"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "Wb": {
+      "dims": {
+        "current": "-1",
+        "length": "2",
+        "mass": "1",
+        "time": "-2"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "arcmin": {
+      "dims": {
+        "angle": "1"
+      },
+      "factor": "45451282604019/156250000000000000"
+    },
+    "arcsec": {
+      "dims": {
+        "angle": "1"
+      },
+      "factor": "15150427534673/3125000000000000000"
+    },
+    "bar": {
+      "dims": {
+        "length": "-1",
+        "mass": "1",
+        "time": "-2"
+      },
+      "factor": "100000",
+      "prefixable": true
+    },
+    "cd": {
+      "dims": {
+        "luminosity": "1"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "d": {
+      "dims": {
+        "time": "1"
+      },
+      "factor": "86400"
+    },
+    "deg": {
+      "dims": {
+        "angle": "1"
+      },
+      "factor": "3490658503988659/200000000000000000"
+    },
+    "degC": {
+      "dims": {
+        "temperature": "1"
+      },
+      "factor": "1",
+      "offset": "5463/20"
+    },
+    "degF": {
+      "dims": {
+        "temperature": "1"
+      },
+      "factor": "5/9",
+      "offset": "45967/100"
+    },
+    "delta_degC": {
+      "dims": {
+        "temperature": "1"
+      },
+      "factor": "1"
+    },
+    "delta_degF": {
+      "dims": {
+        "temperature": "1"
+      },
+      "factor": "5/9"
+    },
+    "eV": {
+      "dims": {
+        "length": "2",
+        "mass": "1",
+        "time": "-2"
+      },
+      "factor": "801088317/5000000000000000000000000000",
+      "prefixable": true
+    },
+    "ft": {
+      "dims": {
+        "length": "1"
+      },
+      "factor": "381/1250"
+    },
+    "g": {
+      "dims": {
+        "mass": "1"
+      },
+      "factor": "1/1000",
+      "prefixable": true
+    },
+    "h": {
+      "dims": {
+        "time": "1"
+      },
+      "factor": "3600"
+    },
+    "inch": {
+      "dims": {
+        "length": "1"
+      },
+      "factor": "127/5000"
+    },
+    "lbf": {
+      "dims": {
+        "length": "1",
+        "mass": "1",
+        "time": "-2"
+      },
+      "factor": "8896443230521/2000000000000"
+    },
+    "m": {
+      "dims": {
+        "length": "1"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "min": {
+      "dims": {
+        "time": "1"
+      },
+      "factor": "60"
+    },
+    "mol": {
+      "dims": {
+        "amount": "1"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "ohm": {
+      "dims": {
+        "current": "-2",
+        "length": "2",
+        "mass": "1",
+        "time": "-3"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "percent": {
+      "dims": {},
+      "factor": "1/100"
+    },
+    "ppm": {
+      "dims": {},
+      "factor": "1/1000000"
+    },
+    "psi": {
+      "dims": {
+        "length": "-1",
+        "mass": "1",
+        "time": "-2"
+      },
+      "factor": "6894757293168361/1000000000000"
+    },
+    "rad": {
+      "dims": {
+        "angle": "1"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "rev": {
+      "dims": {
+        "angle": "1"
+      },
+      "factor": "3141592653589793/500000000000000"
+    },
+    "rpm": {
+      "dims": {
+        "angle": "1",
+        "time": "-1"
+      },
+      "factor": "3141592653589793/30000000000000000"
+    },
+    "s": {
+      "dims": {
+        "time": "1"
+      },
+      "factor": "1",
+      "prefixable": true
+    },
+    "sr": {
+      "dims": {
+        "angle": "2"
+      },
+      "factor": "1"
+    },
+    "t": {
+      "dims": {
+        "mass": "1"
+      },
+      "factor": "1000",
+      "prefixable": true
+    }
+  }
+}

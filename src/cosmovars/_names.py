@@ -28,6 +28,16 @@ ALLOWED_FUNCTIONS: frozenset[str] = frozenset(FUNCTIONS)
 
 MATH_CONSTANTS: frozenset[str] = frozenset({"pi", "e", "tau"})
 
+#: Names kept for functions that may come later, so that adding one never collides with
+#: a parameter (ADR-0016: adding a function is then a compatible change). Not callable.
+FUTURE_FUNCTIONS: frozenset[str] = frozenset(
+    {
+        "sign", "trunc", "clamp", "log2",
+        "sinh", "cosh", "tanh", "asinh", "acosh", "atanh",
+        "interp", "lookup", "db10", "db20",
+    }
+)  # fmt: skip
+
 #: Table with the physical constants provided by the library, visible from every
 #: namespace (ADR-0003, ADR-0020).
 CONSTANTS_TABLE = "const"
@@ -41,5 +51,9 @@ MAX_NAMESPACE_DEPTH = 8
 #: Names no parameter, table or namespace may take (REQ-PAR-001). Python keywords include
 #: ``True``/``False``/``None``; soft keywords (``match``, ``type``…) stay valid names.
 RESERVED_NAMES: frozenset[str] = (
-    frozenset(keyword.kwlist) | ALLOWED_FUNCTIONS | MATH_CONSTANTS | {CONSTANTS_TABLE, ROOT}
+    frozenset(keyword.kwlist)
+    | ALLOWED_FUNCTIONS
+    | FUTURE_FUNCTIONS
+    | MATH_CONSTANTS
+    | {CONSTANTS_TABLE, ROOT}
 )
