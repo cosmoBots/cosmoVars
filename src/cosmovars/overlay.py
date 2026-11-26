@@ -13,7 +13,6 @@ from datetime import datetime
 from types import TracebackType
 from typing import Any, Literal, Protocol
 
-from cosmovars._planned import planned
 from cosmovars.backends.base import Entity, Revision, Tag
 from cosmovars.engine import Snapshot
 from cosmovars.errors import ModelError
@@ -81,31 +80,34 @@ class ParameterSpace:
     Names are always qualified here: ``table.param`` / ``ns.table.param`` for parameters,
     ``table`` / ``ns.table`` for tables. A :class:`TableView` offers the same operations
     with names relative to one table (ADR-0002).
+
+    An interface: the store, sessions, variants and revision views implement it; the
+    methods here raise ``NotImplementedError``.
     """
 
     def create_table(self, name: str, *, description: str = "") -> TableView:
         """Create the table ``name`` (``table`` or ``ns.table``) and return its view."""
-        planned("M4", "create_table")
+        raise NotImplementedError
 
     def delete_table(self, name: str) -> None:
         """Delete a table (REQ-TAB-002)."""
-        planned("M4", "delete_table")
+        raise NotImplementedError
 
     def rename_table(self, name: str, new_name: str) -> None:
         """Rename a table within its namespace, rewriting every reference (REQ-TAB-002)."""
-        planned("M4", "rename_table")
+        raise NotImplementedError
 
     def tables(self) -> list[str]:
         """Qualified names of all tables (REQ-TAB-004)."""
-        planned("M4", "tables")
+        raise NotImplementedError
 
     def table_description(self, name: str) -> str:
         """Description of the table ``name`` (``table`` or ``ns.table``)."""
-        planned("M4", "table_description")
+        raise NotImplementedError
 
     def set_table_description(self, name: str, description: str) -> None:
         """Replace the description of the table ``name``."""
-        planned("M4", "set_table_description")
+        raise NotImplementedError
 
     def table(self, name: str) -> TableView:
         """Live view of an existing table, with names relative to it."""
@@ -138,53 +140,53 @@ class ParameterSpace:
         :class:`~cosmovars.errors.ExpressionError` for invalid syntax and
         :class:`~cosmovars.errors.UnitError` for unknown units (ADR-0002).
         """
-        planned("M4", "set")
+        raise NotImplementedError
 
     def delete(self, ref: str) -> None:
         """Delete a parameter; its dependents end up in error (ADR-0005)."""
-        planned("M4", "delete")
+        raise NotImplementedError
 
     def lock(self, ref: str) -> None:
         """Make a parameter a constant: ``set``, ``delete`` and ``rename`` are refused."""
-        planned("M4", "lock")
+        raise NotImplementedError
 
     def unlock(self, ref: str) -> None:
         """Allow editing a locked parameter again; recorded as its own change."""
-        planned("M4", "unlock")
+        raise NotImplementedError
 
     def rename(self, ref: str, new_name: str) -> None:
         """Rename a parameter, rewriting every reference in the store (ADR-0005)."""
-        planned("M4", "rename")
+        raise NotImplementedError
 
     def parameter(self, ref: str) -> Parameter:
         """Definition of a parameter."""
-        planned("M4", "parameter")
+        raise NotImplementedError
 
     def find(self, text: str | None = None, *, tags: Iterable[str] = ()) -> list[str]:
         """Qualified references of the parameters whose reference or description holds
         every word of ``text`` (ignoring case and accents) and that have every tag of
         ``tags`` (REQ-TAB-004). Without criteria, every parameter."""
-        planned("M4", "find")
+        raise NotImplementedError
 
     def snapshot(self) -> Snapshot:
         """Current immutable snapshot of resolved values."""
-        planned("M4", "snapshot")
+        raise NotImplementedError
 
     def value(self, ref: str) -> Any:
         """Resolved value of ``ref``; raises the stored error if it is in error."""
-        planned("M4", "value")
+        raise NotImplementedError
 
     def unit(self, ref: str) -> str:
         """Unit the value of ``ref`` is expressed in (``""`` if it has none, REQ-PAR-007);
         raises the stored error if it is in error, like :meth:`value`."""
-        planned("M4", "unit")
+        raise NotImplementedError
 
     def quantity(self, ref: str) -> Any:
         """The value as an ``astropy.units.Quantity`` (extra ``astropy``, ADR-0004).
 
         Raises :class:`~cosmovars.errors.UnitError` for text and boolean parameters.
         """
-        planned("M4", "quantity")
+        raise NotImplementedError
 
 
 class TableView:
@@ -294,7 +296,7 @@ class Overlay(ParameterSpace):
 
     def diff(self) -> Diff:
         """Definitions and values changed against the base (REQ-OVL-006)."""
-        planned("M4", "Overlay.diff")
+        raise NotImplementedError
 
 
 class Session(Overlay):
@@ -317,13 +319,13 @@ class Session(Overlay):
 
     def conflicts(self) -> list[Conflict]:
         """Conflicts the commit would hit against the current head."""
-        planned("M4", "Session.conflicts")
+        raise NotImplementedError
 
     def apply(self, resolution: Mapping[str, Literal["ours", "theirs"]]) -> None:
         """Resolve conflicts one by one, by their ``ref`` (primitive for interactive
         front-ends): ``"theirs"`` adopts the head's version in the session; ``"ours"``
         keeps the session's, until the head changes that version again."""
-        planned("M4", "Session.apply")
+        raise NotImplementedError
 
     def commit(
         self,
@@ -337,11 +339,11 @@ class Session(Overlay):
 
         ``strict=None`` uses the store's policy (``Store.strict``, ADR-0005).
         """
-        planned("M4", "Session.commit")
+        raise NotImplementedError
 
     def discard(self) -> None:
         """Drop the changes. Idempotent."""
-        planned("M4", "Session.discard")
+        raise NotImplementedError
 
     def save_as_variant(
         self,
@@ -353,7 +355,7 @@ class Session(Overlay):
     ) -> Variant:
         """Persist the session's changes as the new variant ``name`` and close the session;
         if rejected, the session stays open."""
-        planned("M4", "Session.save_as_variant")
+        raise NotImplementedError
 
 
 class Variant(Overlay):
@@ -377,50 +379,50 @@ class Variant(Overlay):
     @property
     def head(self) -> int | None:
         """Its last revision (its own ids: 1, 2, 3…); ``None`` while it has none."""
-        planned("M4", "Variant.head")
+        raise NotImplementedError
 
     @property
     def base_revision(self) -> int | None:
         """The revision of the main line it reads now: the head, or the pinned one."""
-        planned("M4", "Variant.base_revision")
+        raise NotImplementedError
 
     @property
     def archived(self) -> bool:
         """Whether it is archived: read-only, and left out of ``Store.variants()``."""
-        planned("M4", "Variant.archived")
+        raise NotImplementedError
 
     def archive(self) -> None:
         """Archive it: it stays readable, with its history, and takes no more writes."""
-        planned("M4", "Variant.archive")
+        raise NotImplementedError
 
     def session(self) -> Session:
         """Open a session whose commit updates this variant."""
-        planned("M4", "Variant.session")
+        raise NotImplementedError
 
     def log(self, *, limit: int | None = None) -> list[Revision]:
         """The variant's own revision history, newest first (REQ-OVL-014)."""
-        planned("M4", "Variant.log")
+        raise NotImplementedError
 
     def at(self, revision: int) -> RevisionView:
         """Read-only view of the variant at its own ``revision``, over the revision of the
         main line it was made over (REQ-OVL-014)."""
-        planned("M4", "Variant.at")
+        raise NotImplementedError
 
     def tag(self, name: str, *, message: str = "", author: str | None = None) -> Tag:
         """Tag the variant as it reads now and freeze its values (REQ-VER-003)."""
-        planned("M4", "Variant.tag")
+        raise NotImplementedError
 
     def orphans(self) -> list[str]:
         """Overrides of parameters the base no longer has (REQ-OVL-011)."""
-        planned("M4", "Variant.orphans")
+        raise NotImplementedError
 
     def reset(self, ref: str) -> None:
         """Release the override of a parameter: it follows the base again."""
-        planned("M4", "Variant.reset")
+        raise NotImplementedError
 
     def reset_table(self, name: str) -> None:
         """Release the override of a table and of its parameters."""
-        planned("M4", "Variant.reset_table")
+        raise NotImplementedError
 
     def promote(
         self,
@@ -434,11 +436,11 @@ class Variant(Overlay):
 
         Same rules and arguments as :meth:`Session.commit`.
         """
-        planned("M4", "Variant.promote")
+        raise NotImplementedError
 
     def conflicts(self) -> list[Conflict]:
         """Conflicts :meth:`promote` would hit against the head now."""
-        planned("M4", "Variant.conflicts")
+        raise NotImplementedError
 
     def materialize(
         self,
@@ -450,7 +452,7 @@ class Variant(Overlay):
     ) -> CommitReport:
         """Copy the affected tables into ``namespace`` as tables of the main line
         (REQ-OVL-013, ADR-0020)."""
-        planned("M4", "Variant.materialize")
+        raise NotImplementedError
 
 
 class RevisionView(ParameterSpace):

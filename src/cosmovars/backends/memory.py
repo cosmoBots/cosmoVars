@@ -5,7 +5,6 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Mapping, Sequence
 
-from cosmovars._planned import planned
 from cosmovars.backends.base import (
     Revision,
     StoreState,
@@ -35,11 +34,10 @@ class MemoryBackend:
         self._variant_log: dict[str, list[Revision]] = {}  # by folded name
 
     def load(self) -> StoreState:
-        """The state to start from: an in-memory store always starts empty."""
-        head = self._revisions[-1].id if self._revisions else None
-        if head is not None:
-            planned("M4", "MemoryBackend.load of a store with history")
-        return StoreState(header=self._header, head=head, tables={})
+        """The state at the head: empty for a new backend, else the history replayed."""
+        if not self._revisions:
+            return StoreState(header=self._header, head=None, tables={})
+        return self.read(self._revisions[-1].id)
 
     def append_revision(self, expected_head: int | None, revision: Revision) -> None:
         """Append to the log if the head is the expected one (compare-and-swap)."""

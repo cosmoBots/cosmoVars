@@ -29,8 +29,8 @@ BACKENDS: dict[str, Callable[[Path], Backend]] = {
     "jsonfile": lambda tmp: JsonFileBackend(tmp / "p.cvstore"),
     "sqlite": lambda tmp: SQLiteBackend(tmp / "p.sqlite3"),
 }
-#: Steps of M2 (docs/roadmap.md): ``jsonfile`` in step 1, ``sqlite`` in step 3. The
-#: in-memory backend waits for M4: its ``load()`` of a store with history.
+#: Steps of M2 (docs/roadmap.md): ``jsonfile`` in step 1, ``sqlite`` in step 3; the
+#: in-memory backend loads a store with history since M4.
 STEP_1 = pytest.mark.milestone("M2", step=1)
 STEP_3 = pytest.mark.milestone("M2", step=3)
 M4 = pytest.mark.milestone("M4")
