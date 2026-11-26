@@ -44,7 +44,7 @@
 | REQ-EXP-010 | Las expresiones con strings admiten concatenación y comparación. | SHOULD | M1 | test | ADR-0003 |
 | REQ-EXP-011 | Solo se pueden usar las funciones que incorpora cosmovars; no hay mecanismo de funciones definidas por el usuario. | MUST | M1 | test | ADR-0003 |
 | REQ-EXP-012 | Una expresión (y su parámetro) se puede representar de forma legible para humanos, p.ej. en LaTeX. | COULD | Por definir | test | Autor (2026-11-02), ver `studies/expression-rendering.md` |
-| REQ-EXP-013 | Las constantes físicas están disponibles en la tabla reservada `const` de la raíz (`const.g0`); `const` no puede usarse como nombre de tabla en ningún ámbito ni como namespace. | SHOULD | M1 | test | ADR-0003 |
+| REQ-EXP-013 | Las constantes físicas (CODATA 2022 y valores nominales IAU 2015: `GM_earth`, `GM_sun`, `R_earth`, `R_sun`, `L_sun`, `M_earth`, `M_sun`) están disponibles en la tabla reservada `const` de la raíz (`const.g0`); `const` no puede usarse como nombre de tabla en ningún ámbito ni como namespace. | SHOULD | M1 | test | ADR-0003 |
 
 ## Unidades (UNI)
 
@@ -52,7 +52,7 @@
 |---|---|---|---|---|---|
 | REQ-UNI-001 | Las operaciones entre cantidades con unidades compatibles convierten implícitamente. | MUST | M1 | test | Features |
 | REQ-UNI-002 | Sumar/restar/comparar cantidades dimensionalmente incompatibles es un error. | MUST | M1 | test | Features |
-| REQ-UNI-003 | Se soportan las unidades SI base y derivadas, prefijos y unidades habituales de ingeniería (mm, km, g, kg, s, min, h, N, Pa, J, W, V, A, deg, rad…). | MUST | M1 | test | Features |
+| REQ-UNI-003 | Se soportan las unidades SI base y derivadas, prefijos y unidades habituales de ingeniería (mm, km, g, kg, s, min, h, N, Pa, J, W, V, A, deg, rad…), imperiales, de electrónica (`gauss`, `Oe`), de astronomía (`AU`, `ly`, `pc`, `Jy`, `mas`) e información (`bit`, `B`, con prefijos SI desde kilo y binarios). El README las lista, y un test lo compara con el catálogo. | MUST | M1 | test | Features |
 | REQ-UNI-004 | Las unidades se serializan a texto y se parsean desde texto de forma estable (round-trip). | MUST | M1 | test | Análisis 3.3 |
 | REQ-UNI-005 | Las funciones trigonométricas aceptan ángulos en cualquier unidad angular y adimensionales; un valor sin unidad calculado es radianes (`sin(arco/radio)`), y un número escrito directamente como argumento (`sin(30)`) da error. No hay `radians()` ni `degrees()`: la unidad lo dice. | SHOULD | M1 | test | Análisis 3.3 |
 | REQ-UNI-006 | Las unidades con offset (°C, °F) no participan en aritmética ambigua; solo conversión absoluta o error explícito. Diferencia (o kelvin) + punto da un punto en cualquier orden (`5[K] + 20[degC]` = 25 °C); diferencia − punto, error. | SHOULD | M1 | test | Análisis 3.3 |

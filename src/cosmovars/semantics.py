@@ -22,9 +22,9 @@ ENGINE_COMPATIBLE = frozenset({1})
 
 #: Edition of the native catalogue of units. Bump on any change: adding a unit or a
 #: prefix too (``tests/golden/semantics`` keeps each edition and checks the rules).
-UNITS_EDITION = 1
+UNITS_EDITION = 2
 #: Unit editions whose every name this one reads the same, only adding new ones.
-UNITS_COMPATIBLE = frozenset({1})
+UNITS_COMPATIBLE = frozenset({1, 2})
 
 #: Edition of the catalogue of constants (``const.*``, ADR-0004): CODATA 2022 and the
 #: nominal IAU values. Adding a constant keeps the edition; changing a value makes a new

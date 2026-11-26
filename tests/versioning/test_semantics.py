@@ -8,6 +8,7 @@ changes values and the fingerprint of the unit registry.
 from __future__ import annotations
 
 import dataclasses
+import json
 import warnings
 from pathlib import Path
 
@@ -71,7 +72,7 @@ def test_header_holds_the_complete_semantics(tmp_path: Path, name: str) -> None:
     semantics = open_quietly(tmp_path / name).header.semantics
     assert semantics == current_semantics()
     assert "unset" not in (semantics.constants, semantics.units)
-    assert (semantics.engine, semantics.units, semantics.constants) == (1, 1, "cosmovars-1")
+    assert (semantics.engine, semantics.units, semantics.constants) == (1, 2, "cosmovars-1")
 
 
 @pytest.mark.req("REQ-SEM-006")
@@ -277,16 +278,34 @@ def test_compatibility_of_each_component(monkeypatch: pytest.MonkeyPatch) -> Non
     newer = dataclasses.replace(now, engine=now.engine + 1)
     assert not semantics.compatible(newer, now)  # written by a later cosmovars
     assert not semantics.compatible(dataclasses.replace(now, constants="other"), now)
-    assert not semantics.compatible(dataclasses.replace(now, units=2), now)
-    monkeypatch.setattr(semantics, "UNITS_EDITION", 2)
-    monkeypatch.setattr(semantics, "UNITS_COMPATIBLE", frozenset({1, 2}))
+    later = semantics.UNITS_EDITION + 1
+    assert not semantics.compatible(dataclasses.replace(now, units=later), now)
+    monkeypatch.setattr(semantics, "UNITS_EDITION", later)
+    monkeypatch.setattr(semantics, "UNITS_COMPATIBLE", semantics.UNITS_COMPATIBLE | {later})
     assert semantics.compatible(now, current_semantics())
     own = dataclasses.replace(now, units="mine:abc")  # a unit system of the caller's own
     assert semantics.compatible(own, own)
     assert not semantics.compatible(own, dataclasses.replace(now, units="mine:def"))
     assert not semantics.compatible(own, now)
     up = semantics.upgraded(dataclasses.replace(now, constants="kept"), current_semantics())
-    assert (up.units, up.constants) == (2, "kept")
+    assert (up.units, up.constants) == (later, "kept")
+
+
+@pytest.mark.req("REQ-SEM-009")
+def test_a_store_of_units_edition_1_opens_quietly_and_moves_up(tmp_path: Path) -> None:
+    """Edition 2 only adds units (information, astronomy...): a store of edition 1 reads
+    the same, and its first write records edition 2."""
+    path = tmp_path / "p.cvstore"
+    create(path).set("t.x", "2[m]")
+    header_file = path / "store.json"
+    data = json.loads(header_file.read_text(encoding="utf-8"))
+    data["semantics"]["units"] = 1
+    header_file.write_text(json.dumps(data), encoding="utf-8")
+    store = open_quietly(path)
+    assert store.header.semantics.units == 1
+    store.set("t.size", "1[MiB]", unit="kB")
+    assert store.value("t.size") == pytest.approx(1048.576)
+    assert open_quietly(path).header.semantics.units == semantics.UNITS_EDITION == 2
 
 
 @pytest.mark.req("REQ-SEM-009")

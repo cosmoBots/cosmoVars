@@ -51,11 +51,21 @@ def unit_catalogue() -> dict[str, Any]:
         entry: dict[str, Any] = {"factor": str(unit.factor), "dims": dims}
         if unit.offset:
             entry["offset"] = str(unit.offset)
-        if unit.prefixable:
-            entry["prefixable"] = True
+        if unit.prefixes == native.PREFIX_GROUPS["+"]:
+            entry["prefixable"] = True  # the SI prefixes
+        elif unit.prefixes == native.PREFIX_GROUPS["+i"]:
+            entry["prefixes"] = "information"
+        else:
+            assert not unit.prefixes, f"{name}: a group of prefixes the copy does not know"
         units[name] = entry
     prefixes = {name: str(factor) for name, factor in native.PREFIXES.items()}
-    return {"edition": semantics.UNITS_EDITION, "prefixes": prefixes, "units": units}
+    binary = {name: str(factor) for name, factor in native.BINARY_PREFIXES.items()}
+    return {
+        "edition": semantics.UNITS_EDITION,
+        "prefixes": prefixes,
+        "binary_prefixes": binary,
+        "units": units,
+    }
 
 
 def constant_catalogue() -> dict[str, Any]:
@@ -75,10 +85,17 @@ def readings(catalogue: dict[str, Any]) -> dict[str, tuple[str, dict[str, str], 
     for name, unit in catalogue["units"].items():
         meaning = (unit["factor"], unit["dims"], unit.get("offset", "0"))
         found[name] = meaning
+    si = catalogue["prefixes"]
+    groups = {  # the prefixes of each group, as edition 2 defines them (edition 1: SI only)
+        "si": si,
+        "information": {p: f for p, f in si.items() if Fraction(f) >= 1000}
+        | catalogue.get("binary_prefixes", {}),
+    }
     for name, unit in catalogue["units"].items():
-        if not unit.get("prefixable"):
+        group = "si" if unit.get("prefixable") else unit.get("prefixes")
+        if group is None:
             continue
-        for prefix, factor in catalogue["prefixes"].items():
+        for prefix, factor in groups[group].items():
             scaled = str(Fraction(factor) * Fraction(unit["factor"]))
             found.setdefault(prefix + name, (scaled, unit["dims"], "0"))
     return found

@@ -6,7 +6,8 @@ Model
   ``m/s**2``). Terms keep the names the user wrote, so formatting is stable and readable;
   conversions go through the SI factor (an exact :class:`~fractions.Fraction` where the
   definition allows) and the dimension vector derived from the terms.
-* Dimensions: the seven SI base dimensions plus the angle, tracked but mostly erased
+* Dimensions: the seven SI base dimensions, information (``bit``) and the angle, the
+  last one tracked but mostly erased
   (option H, ADR-0004): two units whose dimensions differ only in the angle are compatible,
   as in the SI (``rad/s * m`` -> ``m/s``, ``N*m*rad`` -> ``J``), *except* when the rest of
   the dimension is a power of time alone (frequency, angular acceleration, dimensionless).
@@ -35,8 +36,10 @@ from cosmovars.errors import UnitError
 from cosmovars.units.base import close
 
 BASE_DIMENSIONS = (
-    "length", "mass", "time", "current", "temperature", "amount", "luminosity", "angle",
+    "length", "mass", "time", "current", "temperature", "amount", "luminosity",
+    "information", "angle",
 )  # fmt: skip
+# The angle goes last: option H compares the dimensions before it (``_angle_clash``).
 
 Dims = tuple[Fraction, ...]
 
@@ -86,11 +89,25 @@ PREFIXES: dict[str, Fraction] = {
     }.items()
 }  # fmt: skip
 
-_PREFIXES_LONGEST_FIRST = sorted(PREFIXES, key=len, reverse=True)
+#: Binary prefixes (IEC), for units of information only.
+BINARY_PREFIXES: dict[str, Fraction] = {
+    name: Fraction(2) ** (10 * (i + 1))
+    for i, name in enumerate(("Ki", "Mi", "Gi", "Ti", "Pi", "Ei", "Zi", "Yi"))
+}
+#: The prefixes a unit may take, by the mark in its definition: ``+`` for the SI ones,
+#: ``+i`` for units of information (SI from kilo up, so ``dB`` is never a decibyte, and
+#: binary).
+PREFIX_GROUPS: dict[str, frozenset[str]] = {
+    "+": frozenset(PREFIXES),
+    "+i": frozenset(p for p, f in PREFIXES.items() if f >= 1000) | frozenset(BINARY_PREFIXES),
+}
+_ALL_PREFIXES = PREFIXES | BINARY_PREFIXES
+_PREFIXES_LONGEST_FIRST = sorted(_ALL_PREFIXES, key=len, reverse=True)
 
 #: Built-in definitions, in dependency order: ``name = [factor] expression`` plus flags.
-#: ``!`` marks a base unit of the dimension named after it; ``+`` makes a unit prefixable;
-#: ``@ offset [factor] unit`` defines a point of a temperature scale.
+#: ``!`` marks a base unit of the dimension named after it; ``+`` makes a unit prefixable
+#: (``+i``: the prefixes of information, ``PREFIX_GROUPS``); ``@ offset [factor] unit``
+#: defines a point of a temperature scale.
 DEFINITIONS = """
 m       ! length        +
 g       ! mass          +   0.001
@@ -99,6 +116,7 @@ A       ! current       +
 K       ! temperature   +
 mol     ! amount        +
 cd      ! luminosity    +
+bit     ! information   +i
 rad     ! angle         +
 sr      = rad**2
 N       = kg*m/s**2     +
@@ -132,6 +150,39 @@ inch    = 0.0254 m
 ft      = 0.3048 m
 lbf     = 4.4482216152605 N
 psi     = 6894.757293168361 Pa
+B       = 8 bit         +i
+yd      = 0.9144 m
+mi      = 1609.344 m
+nmi     = 1852 m
+mil     = 0.001 inch
+angstrom = 1e-10 m
+ha      = 10000 m**2
+week    = 7 d
+yr      = 365.25 d
+lb      = 0.45359237 kg
+oz      = 1/16 lb
+kn      = nmi/h
+mph     = mi/h
+atm     = 101325 Pa
+Torr    = 101325/760 Pa
+mmHg    = 133.322387415 Pa
+ksi     = 1000 psi
+kgf     = 9.80665 N
+Wh      = 3600 J        +
+cal     = 4.184 J       +
+Ah      = 3600 C        +
+BTU     = 1055.05585262 J
+hp      = 550 ft*lbf/s
+lm      = cd*sr         +
+lx      = lm/m**2       +
+dpt     = 1/m
+gauss   = 0.0001 T
+Oe      = 79.57747154594767 A/m
+AU      = 149597870700 m +
+ly      = 9460730472580800 m +
+pc      = 206264.80624709636 AU +
+Jy      = 1e-26 W/m**2/Hz +
+mas     = 0.001 arcsec
 delta_degC = K
 delta_degF = 5/9 K
 degC    @ 273.15 K
@@ -156,6 +207,14 @@ CONSTANTS: dict[str, tuple[float, str]] = {
     "eps0": (8.8541878188e-12, "F/m"),
     "mu0": (1.25663706127e-06, "N/A**2"),
     "sigma_SB": (5.670374419e-08, "W/m**2/K**4"),
+    # IAU 2015 nominal values (Resolution B3); the masses follow from GM / G.
+    "GM_earth": (3.986004e14, "m**3/s**2"),
+    "GM_sun": (1.3271244e20, "m**3/s**2"),
+    "R_earth": (6.3781e6, "m"),  # equatorial
+    "R_sun": (6.957e8, "m"),
+    "L_sun": (3.828e26, "W"),
+    "M_earth": (3.986004e14 / 6.6743e-11, "kg"),
+    "M_sun": (1.3271244e20 / 6.6743e-11, "kg"),
 }
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
@@ -212,7 +271,7 @@ class _UnitDef:
     factor: Fraction  # SI factor of one unit
     dims: Dims
     offset: Fraction = _ZERO  # absolute SI value = (value + offset) * factor (points only)
-    prefixable: bool = False
+    prefixes: frozenset[str] = frozenset()  # the prefixes it may take (``PREFIX_GROUPS``)
     #: Terms of a compound unit that may be expanded when simplifying (``rpm`` -> ``rev/min``)
     #: and the number in its definition. Only non-prefixable units with several terms.
     expansion: tuple[tuple[str, Fraction], ...] | None = None
@@ -422,15 +481,16 @@ class NativeUnitSystem:
     # --- definitions -----------------------------------------------------------------
     def _load_builtin(self, line: str) -> None:
         words = line.split()
-        prefixable = "+" in words
-        body = " ".join(w for w in words if w != "+")
+        marks = [w for w in words if w in PREFIX_GROUPS]
+        prefixes = PREFIX_GROUPS[marks[0]] if marks else frozenset()
+        body = " ".join(w for w in words if w not in PREFIX_GROUPS)
         if "!" in body:  # base unit
             name, rest = (p.strip() for p in body.split("!"))
             dim, *scale = rest.split()
             dims = list(self._zero)
             dims[BASE_DIMENSIONS.index(dim)] = _ONE
             factor_value = Fraction(scale[0]) if scale else _ONE
-            self._add(name, _UnitDef(factor_value, tuple(dims), _ZERO, prefixable), line)
+            self._add(name, _UnitDef(factor_value, tuple(dims), _ZERO, prefixes), line)
         elif "@" in body:  # point of a scale: name @ offset [factor] unit
             name, rest = (p.strip() for p in body.split("@"))
             parts = rest.split()
@@ -442,9 +502,9 @@ class NativeUnitSystem:
         else:
             name, rest = (p.strip() for p in body.split("=", 1))
             factor, unit = self._parse_rhs(rest)
-            expansion = unit.terms if not prefixable and len(unit.terms) > 1 else None
+            expansion = unit.terms if not prefixes and len(unit.terms) > 1 else None
             definition = _UnitDef(
-                factor * unit.factor, unit.dims, _ZERO, prefixable, expansion, factor
+                factor * unit.factor, unit.dims, _ZERO, prefixes, expansion, factor
             )
             self._add(name, definition, line)
 
@@ -466,7 +526,8 @@ class NativeUnitSystem:
         return factor, self.parse_unit(tail.strip() or "1")
 
     def _lookup(self, name: str) -> tuple[Fraction, _UnitDef] | None:
-        """Exact name first, then prefix + prefixable unit (``mm``, ``kN``)."""
+        """Exact name first, then a prefix the unit takes + the unit (``mm``, ``kN``,
+        ``MiB``)."""
         if name in self._lookups:
             return self._lookups[name]
         found: tuple[Fraction, _UnitDef] | None = None
@@ -477,8 +538,8 @@ class NativeUnitSystem:
             for prefix in _PREFIXES_LONGEST_FIRST:
                 if name.startswith(prefix) and len(name) > len(prefix):
                     base = self._units.get(name[len(prefix) :])
-                    if base is not None and base.prefixable:
-                        found = (PREFIXES[prefix], base)
+                    if base is not None and prefix in base.prefixes:
+                        found = (_ALL_PREFIXES[prefix], base)
                         break
         self._lookups[name] = found
         return found
@@ -788,7 +849,9 @@ def registry_fingerprint() -> str:
     """Stable hash of the built-in units and constants, without building a registry (every
     native unit system has the same one, ADR-0016)."""
     definitions = [" ".join(line.split()) for line in DEFINITIONS.strip().splitlines()]
-    payload = "\n".join([*BASE_DIMENSIONS, *definitions, repr(sorted(CONSTANTS.items()))])
+    prefixes = repr(sorted((n, str(f)) for n, f in _ALL_PREFIXES.items()))
+    constants = repr(sorted(CONSTANTS.items()))
+    payload = "\n".join([*BASE_DIMENSIONS, *definitions, prefixes, constants])
     return "native:" + hashlib.sha256(payload.encode()).hexdigest()[:16]
 
 

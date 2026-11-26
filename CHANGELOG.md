@@ -8,6 +8,9 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 ## [Unreleased]
 
 ### Added
+- Units: imperial and US (`yd`, `mi`, `mil`, `lb`, `oz`, `mph`, `ksi`, `BTU`, `hp`), `nmi`, `kn`, `angstrom`, `ha`, `week`, `yr` (Julian), `atm`, `Torr`, `mmHg`, `kgf`, `Wh`, `cal`, `Ah`, `lm`, `lx`, `dpt`, `gauss`, `Oe`, astronomy (`AU`, `ly`, `pc`, `Jy`, `mas`) and information as a new dimension (`bit`, `B`, with the SI prefixes from `k` up and the binary ones: `kB`, `MiB`, `Gbit`). This is edition 2 of the units, compatible with edition 1: stores of edition 1 open as they were and record edition 2 on their next write.
+- Constants: IAU 2015 nominal values `GM_earth`, `GM_sun`, `R_earth`, `R_sun`, `L_sun`, and `M_earth`, `M_sun` (GM / G).
+- The README lists every unit and constant.
 - README section "Stability": what is stable (stored data first, then the core API and commands) and what is experimental (variants, mounts, `adopt_semantics`, the service and their commands). Experimental objects say so in a paragraph of their docstring that starts with `Experimental:`, and experimental commands and options in their help.
 - CLI for versioning. Revisions are written `r42` and tags by their name; the commands that write print the new revision and every value that changed, and exit with 3 on conflicts under the default `--on-conflict fail`, like `import`:
   - `cosmovars log <store> [--variant V] [--limit N]`: revisions newest first (id, base revision in a variant, UTC time, author, message, tags), with their operations below. A `jsonfile` store keeps no history: it exits with 2.

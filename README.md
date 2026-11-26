@@ -51,6 +51,31 @@ means it may change or go away in any release without that process.
   `mount`, `adopt-semantics` and `serve`, and the `--variant` options. Their docstrings
   and help say so.
 
+## Units and constants
+Units are written in brackets (`5[mm]`, `9.81[m/s**2]`) and combine with `*`, `/` and
+`**`; `1` is "no unit" (`1/s`). The SI prefixes go from `q` to `Q`, with micro written
+`u` (`um`). Units of information take the SI prefixes from `k` up and the binary ones,
+`Ki` to `Yi` (`kB`, `MiB`, `Gbit`).
+
+| Kind | Units |
+|---|---|
+| SI, with SI prefixes | `m` `g` `s` `A` `K` `mol` `cd` `rad` `N` `Pa` `J` `W` `C` `V` `ohm` `S` `F` `Wb` `T` `H` `Hz` `L` `t` `bar` `eV` `Wh` `cal` `Ah` `lm` `lx` |
+| Information | `bit` `B` |
+| Time | `min` `h` `d` `week` `yr` (Julian year) |
+| Angles | `deg` `arcmin` `arcsec` `mas` `sr` `rev` `rpm` |
+| Temperature | `degC` `degF` (points of a scale), `delta_degC` `delta_degF` (differences) |
+| Ratios | `percent` `ppm` |
+| Imperial and US | `inch` `ft` `yd` `mi` `mil` `lb` `oz` `lbf` `psi` `ksi` `mph` `BTU` `hp` (mechanical) |
+| Other | `nmi` `kn` `angstrom` `ha` `atm` `Torr` `mmHg` `kgf` `dpt` `gauss` `Oe` |
+| Astronomy, with SI prefixes | `AU` `ly` `pc` `Jy` |
+
+Constants are read from the table `const` (`const.g0`):
+
+| Source | Constants |
+|---|---|
+| CODATA 2022 | `c` `h` `hbar` `k_B` `N_A` `R` `q_e` `G` `eps0` `mu0` `sigma_SB`, and `g0` (standard gravity) |
+| IAU 2015, nominal | `GM_earth` `GM_sun` `R_earth` (equatorial) `R_sun` `L_sun`, and `M_earth` `M_sun` (GM / G) |
+
 ## Installation (development)
 ```bash
 uv sync                 # core, no runtime dependencies
