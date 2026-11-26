@@ -19,7 +19,7 @@ FUNCTIONS: dict[str, tuple[int, int | None]] = {
     "radians": (1, 1), "degrees": (1, 1),
     "sqrt": (1, 1), "exp": (1, 1), "log": (1, 1), "log10": (1, 1),
     "hypot": (1, None),
-    "abs": (1, 1), "round": (1, 2), "floor": (1, 1), "ceil": (1, 1),
+    "abs": (1, 1), "round": (1, 2), "floor": (1, 2), "ceil": (1, 2),
     "min": (1, None), "max": (1, None),
 }  # fmt: skip
 

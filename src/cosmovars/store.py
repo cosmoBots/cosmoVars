@@ -100,7 +100,7 @@ from cosmovars.semantics import (
     upgraded,
 )
 from cosmovars.units import get_unit_system, to_astropy
-from cosmovars.units.base import UnitSystem
+from cosmovars.units.base import UnitSystem, difference_unit
 
 Edges = dict[Node, frozenset[Ref] | None]
 
@@ -1180,8 +1180,10 @@ class Store(ParameterSpace):
         if param.type is ParamType.STR:
             return param
         unit = param.unit
+        # A deviation is a difference: "2" on a parameter in degC is 2[delta_degC].
+        deviation = unit and difference_unit(self._unit_system(), unit)
 
-        def done(text: str) -> str:
+        def done(text: str, unit: str | None = unit) -> str:
             return self._complete(text, target, unit)
 
         return dataclasses.replace(
@@ -1191,13 +1193,13 @@ class Store(ParameterSpace):
             tolerance=param.tolerance
             if not tolerance
             else tolerance_pair(
-                done(tolerance)
+                done(tolerance, deviation)
                 if isinstance(tolerance, str)
-                else (done(tolerance[0]), done(tolerance[1]))
+                else (done(tolerance[0], deviation), done(tolerance[1], deviation))
             ),
             uncertainty=param.uncertainty
             if uncertainty is None or param.uncertainty is None
-            else done(param.uncertainty),
+            else done(param.uncertainty, deviation),
             min=param.min if min is None or param.min is None else done(param.min),
             max=param.max if max is None or param.max is None else done(param.max),
         )

@@ -26,13 +26,13 @@ Model
 from __future__ import annotations
 
 import hashlib
-import math
 import re
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any
 
 from cosmovars.errors import UnitError
+from cosmovars.units.base import close
 
 BASE_DIMENSIONS = (
     "length", "mass", "time", "current", "temperature", "amount", "luminosity", "angle",
@@ -311,7 +311,7 @@ class NativeQuantity:
         if a.is_point:  # point ± difference (or kelvin) stays a point
             return NativeQuantity(self._magnitude + sign * self._in_my_unit(o), a, self._system)
         if b.is_point:
-            if sign > 0 and a.is_difference:  # difference + point
+            if sign > 0:  # difference (or kelvin) + point: the point, as point + difference
                 return o._additive(self, 1)
             raise UnitError(f"ambiguous {op} of {a} and the temperature {b}")
         return NativeQuantity(self._magnitude + sign * self._in_my_unit(o), a, self._system)
@@ -363,7 +363,7 @@ class NativeQuantity:
     def __neg__(self) -> NativeQuantity:
         return NativeQuantity(-self._magnitude, self._unit, self._system)
 
-    # --- comparison (points compare by absolute value) -------------------------------
+    # --- comparison (points compare by absolute value; the rule of ``close``) ---------
     def _absolute_pair(self, other: Any) -> tuple[float, float]:
         o = self._coerce(other)
         clash = self._system._relation(self._unit, o._unit)[0]
@@ -381,23 +381,23 @@ class NativeQuantity:
             a, b = self._absolute_pair(other)
         except TypeError:
             return False
-        return math.isclose(a, b, rel_tol=1e-12, abs_tol=0.0)
+        return close(a, b)
 
     def __lt__(self, other: Any) -> bool:
         a, b = self._absolute_pair(other)
-        return a < b
+        return a < b and not close(a, b)
 
     def __le__(self, other: Any) -> bool:
         a, b = self._absolute_pair(other)
-        return a <= b
+        return a < b or close(a, b)
 
     def __gt__(self, other: Any) -> bool:
         a, b = self._absolute_pair(other)
-        return a > b
+        return a > b and not close(a, b)
 
     def __ge__(self, other: Any) -> bool:
         a, b = self._absolute_pair(other)
-        return a >= b
+        return a > b or close(a, b)
 
 
 class NativeUnitSystem:

@@ -39,12 +39,11 @@ from cosmovars.model import (
     is_constant,
     resolve_reference,
 )
-from cosmovars.units.base import UnitSystem
+from cosmovars.units.base import UnitSystem, close, difference_unit
 
 FIELDS: tuple[Field, ...] = ("tolerance", "uncertainty", "min", "max")
 _RELATIVE_STEP = 1e-6
 #: Relative distance to an integer still read as that integer (as ``==`` of quantities).
-_INTEGER_TOLERANCE = 1e-12
 
 
 class Snapshot(Mapping[str, ResolvedValue]):
@@ -373,7 +372,7 @@ class _Run:
         if param.type is ParamType.INT:
             whole = round(magnitude)
             # A conversion may leave float noise (0.1[m] * 3 is 300.00000000000006 mm).
-            if not math.isclose(magnitude, whole, rel_tol=_INTEGER_TOLERANCE, abs_tol=0.0):
+            if not close(magnitude, whole):
                 raise EvaluationError(f"{magnitude} is not an integer")
             return whole, text
         return float(magnitude), text
@@ -408,13 +407,26 @@ class _Run:
             )
 
     def _field(self, ref: Ref, param: Parameter, entry: ResolvedValue, name: str) -> Any:
+        """A field in the unit of the value; a deviation (tolerance, uncertainty) is a
+        difference, so for a point (``degC``) it is in ``delta_degC``."""
+        unit = entry.unit
+        if unit is not None and name in ("tolerance", "uncertainty"):
+            unit = difference_unit(self.units, unit)
+
         def number(text: str) -> float:
             expression = parse(text)
             raw = evaluate(expression, self._resolver(ref), self.units)
-            if entry.unit is None and hasattr(raw, "magnitude") and hasattr(raw, "unit"):
+            is_quantity = hasattr(raw, "magnitude") and hasattr(raw, "unit")
+            if entry.unit is None and is_quantity:
                 # The nominal is a plain number: 50[percent] is 0.5, and 5[m] is an error.
                 raw = self.units.to(raw, "1").magnitude
-            return float(self._finish(raw, _NUMBER, entry.unit)[0])
+            elif unit != entry.unit and is_quantity and (raw - raw).unit != raw.unit:
+                written = self.units.format_unit(raw.unit)
+                raise UnitError(
+                    f"the {name} is a difference of two values: write it in {unit!r}"
+                    f" (not {written!r}), e.g. 2[{unit}]"
+                )
+            return float(self._finish(raw, _NUMBER, unit)[0])
 
         if name == "tolerance":
             if param.tolerance is None:
@@ -445,16 +457,16 @@ class _Run:
         """
         found: list[Notice] = []
         amount = functools.partial(_amount, unit=entry.unit)
-        if entry.tolerance is not None and entry.tolerance[0] < entry.tolerance[1]:
+        if entry.tolerance is not None and _below(*entry.tolerance):
             upper, lower = entry.tolerance
             message = f"the upper deviation {amount(upper)} is below the lower one {amount(lower)}"
             found.append(Notice(NoticeCode.INVERTED_TOLERANCE, message))
             entry = dataclasses.replace(entry, tolerance=None)
-        if entry.min is not None and entry.max is not None and entry.min > entry.max:
+        if entry.min is not None and entry.max is not None and _below(entry.max, entry.min):
             message = f"the minimum {amount(entry.min)} is above the maximum {amount(entry.max)}"
             found.append(Notice(NoticeCode.INCONSISTENT_BOUNDS, message))
             entry = dataclasses.replace(entry, min=None, max=None)
-        if entry.uncertainty is not None and entry.uncertainty < 0:
+        if entry.uncertainty is not None and _below(entry.uncertainty, 0):
             message = f"the uncertainty {amount(entry.uncertainty)} is negative"
             found.append(Notice(NoticeCode.NEGATIVE_UNCERTAINTY, message))
             entry = dataclasses.replace(entry, uncertainty=None)
@@ -467,21 +479,21 @@ class _Run:
             return []
         low, high = entry.min, entry.max
         amount = functools.partial(_amount, unit=entry.unit)
-        if high is not None and value > high:
+        if high is not None and _below(high, value):
             message = f"{amount(value)} is above the maximum {amount(high)}"
             return [Notice(NoticeCode.OUT_OF_BOUNDS, message)]
-        if low is not None and value < low:
+        if low is not None and _below(value, low):
             message = f"{amount(value)} is below the minimum {amount(low)}"
             return [Notice(NoticeCode.OUT_OF_BOUNDS, message)]
         if entry.tolerance is not None:
             top, bottom = value + entry.tolerance[0], value + entry.tolerance[1]
-            if high is not None and top > high:
+            if high is not None and _below(high, top):
                 message = (
                     f"{amount(value)} can reach {amount(top)} within its tolerance, above the "
                     f"maximum {amount(high)}"
                 )
                 return [Notice(NoticeCode.TOLERANCE_OUT_OF_BOUNDS, message)]
-            if low is not None and bottom < low:
+            if low is not None and _below(bottom, low):
                 message = (
                     f"{amount(value)} can reach {amount(bottom)} within its tolerance, below the "
                     f"minimum {amount(low)}"
@@ -587,6 +599,11 @@ def _clean(entry: ResolvedValue) -> ResolvedValue:
     return dataclasses.replace(
         entry, status=Status.OK, error=None, tolerance=None, uncertainty=None, min=None, max=None
     )
+
+
+def _below(a: float, b: float) -> bool:
+    """``a < b`` under the comparison rule of expressions (``close``)."""
+    return a < b and not close(a, b)
 
 
 def _amount(value: float, unit: str | None) -> str:

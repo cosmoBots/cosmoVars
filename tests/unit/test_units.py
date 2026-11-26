@@ -148,6 +148,24 @@ def test_a_temperature_difference_is_not_a_temperature(store: Store) -> None:
     assert store.value("t.point") == pytest.approx(30)
 
 
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-UNI-006")
+@pytest.mark.parametrize(
+    "expression",
+    ["5[K] + 20[degC]", "20[degC] + 5[K]", "5[delta_degC] + 20[degC]", "9[delta_degF] + 20[degC]"],
+)
+def test_a_difference_plus_a_point_commutes(store: Store, expression: str) -> None:
+    store.set("t.point", expression)
+    assert (store.value("t.point"), store.unit("t.point")) == (pytest.approx(25), "degC")
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-UNI-006")
+def test_a_difference_minus_a_point_is_an_error(store: Store) -> None:
+    store.set("t.point", "5[K] - 20[degC]")
+    assert error_code(store.snapshot()["t.point"]) is ErrorCode.UNIT
+
+
 @pytest.mark.milestone("M2", step=3)
 @pytest.mark.req("REQ-UNI-011")
 @pytest.mark.parametrize(

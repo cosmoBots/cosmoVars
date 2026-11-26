@@ -278,3 +278,53 @@ def test_contradictory_fields_are_notices(geom: Store) -> None:
     assert not geom.snapshot()["geom.a"].notices
     geom.set("geom.b", "3[mm]", min="3[mm]", max="3[mm]", tolerance="0[mm]", uncertainty="0[mm]")
     assert not geom.snapshot()["geom.b"].notices  # equal bounds and zero spreads are fine
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-PAR-012")
+def test_the_deviations_of_a_point_are_differences(geom: Store) -> None:
+    """2[K] of tolerance on a temperature is 2 degrees either way, not -271.15 degC."""
+    geom.set("geom.t", "20", unit="degC", tolerance="2[K]", uncertainty="0.9[delta_degF]")
+    entry = geom.snapshot()["geom.t"]
+    assert entry.tolerance == pytest.approx((2, -2))
+    assert entry.uncertainty == pytest.approx(0.5)
+    geom.set("geom.t", "20", unit="degC", min="0[degC]", max="300[K]")  # bounds are points
+    entry = geom.snapshot()["geom.t"]
+    assert (entry.min, entry.max) == pytest.approx((0, 26.85))
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-PAR-012")
+def test_a_bare_deviation_of_a_point_takes_the_difference_unit(geom: Store) -> None:
+    geom.set("geom.t", "20", unit="degC", tolerance="2", uncertainty="0.5")
+    param = geom.parameter("geom.t")
+    assert param.tolerance == ("2[delta_degC]", "-(2[delta_degC])")
+    assert param.uncertainty == "0.5[delta_degC]"
+    geom.set("geom.l", "20", unit="mm", tolerance="2")
+    assert geom.parameter("geom.l").tolerance == ("2[mm]", "-(2[mm])")
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-PAR-012")
+@pytest.mark.parametrize("field", ["tolerance", "uncertainty"])
+def test_a_deviation_written_as_a_point_is_an_error(geom: Store, field: str) -> None:
+    if field == "tolerance":
+        geom.set("geom.t", "20", unit="degC", tolerance="2[degC]")
+    else:
+        geom.set("geom.t", "20", unit="degC", uncertainty="2[degC]")
+    entry = geom.snapshot()["geom.t"]
+    assert entry.status is Status.ERROR
+    assert entry.error is not None
+    assert entry.error.field == field
+    assert "delta_degC" in entry.error.message
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-EXP-014")
+def test_bounds_follow_the_comparison_rule(geom: Store) -> None:
+    geom.set("geom.x", "300[mm]", unit="mm", min="0.1[m] * 3", max="0.1[m] * 3")
+    assert codes(geom, "geom.x") == set()
+    geom.set("geom.x", "300[mm]", unit="mm", tolerance="0", min="0.1[m] * 3", max="0.1[m] * 3")
+    assert codes(geom, "geom.x") == set()
+    geom.set("geom.x", "300.001[mm]", unit="mm", max="0.1[m] * 3")
+    assert codes(geom, "geom.x") == {NoticeCode.OUT_OF_BOUNDS}
