@@ -30,6 +30,27 @@ The design documentation is in Spanish:
 
 [Contributing](CONTRIBUTING.md) is in English.
 
+## Stability
+cosmovars promises more about stored data than about its API: stores outlive the scripts
+that write them. Within 0.x, *stable* means no breaking change without a note in the
+[changelog](CHANGELOG.md), with a migration when it touches stored data; *experimental*
+means it may change or go away in any release without that process.
+
+- **Data, a strong commitment** (always readable, or migrated): the expression language
+  and the unit syntax; the semantics a store is pinned to; the `jsonfile` format,
+  version 1; `sqlite` stores, with a migration promised when the schema changes (it is
+  not frozen).
+- **Stable API**: `Store` (opening and creating, tables, `set`/`delete`/`rename`/`lock`,
+  reads, `find`, `snapshot`, `update`/`transaction`); `TableView`, `Snapshot`,
+  `ResolvedValue`, `ErrorInfo`, `Notice` and the exceptions; sessions; history and tags
+  (`log`, `at`, `diff`, `revert`, `tag`); import and export with their columns; the
+  commands `check`, `eval`, `find`, `set`, `export`, `import`, `log`, `diff`, `revert` and
+  `tag`.
+- **Experimental**: variants (expected to become stable in 0.2); mounts and
+  `ResolvedValue.origin`; `adopt_semantics`; the network service; the commands `variant`,
+  `mount`, `adopt-semantics` and `serve`, and the `--variant` options. Their docstrings
+  and help say so.
+
 ## Installation (development)
 ```bash
 uv sync                 # core, no runtime dependencies

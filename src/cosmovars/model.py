@@ -331,7 +331,11 @@ class ResolvedValue:
 
 @dataclass(frozen=True, slots=True)
 class Origin:
-    """Provenance of a value that comes from a mounted store (ADR-0015)."""
+    """Provenance of a value that comes from a mounted store (ADR-0015).
+
+    Experimental: it may change or go away in a 0.x release without notice (see
+    "Stability" in the README).
+    """
 
     mount: str  # namespace of the mount, e.g. "corp"
     at: str  # the tag the mount is pinned to, or the revision of the source: "v1", "r42"

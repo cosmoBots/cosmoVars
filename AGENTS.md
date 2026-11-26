@@ -38,6 +38,7 @@ Este fichero sigue la convención `AGENTS.md`, que leen varios asistentes de IA.
 - Expresiones: unidades solo con corchetes (`5[mm]`), nunca `eval`/`compile` (ADR-0003). Hojas de cálculo nunca con fórmulas nativas (ADR-0009).
 - Unidades: motor propio, solo stdlib, detrás del puerto `UnitSystem` (ADR-0004).
 - mypy strict y API pública documentada (`tests/architecture/test_public_api.py`).
+- **API experimental** (sección "Stability" del README): un párrafo `Experimental:` en el docstring y `experimental` en la ayuda de la CLI. La lista vive en `tests/architecture/test_stability.py`, que también rechaza notas fuera de la lista; al cambiar qué es experimental, se actualizan el test y el README.
 
 ## Tests (`tests/`)
 - Cada test lleva `@pytest.mark.milestone("Mx")` (obligatorio) y, si valida un requisito, `@pytest.mark.req("REQ-…")`.

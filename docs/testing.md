@@ -27,7 +27,7 @@ def test_self_reference_is_reported_as_cycle(): ...
 ## Niveles
 | Directorio | Qué valida | Hito |
 |---|---|---|
-| `tests/architecture/` | Dependencias del núcleo (allowlist), capas, `import cosmovars` sin extras, `FeatureNotInstalledError`, API pública documentada, packaging, **trazabilidad REQ→tests** | M0 |
+| `tests/architecture/` | Dependencias del núcleo (allowlist), capas, `import cosmovars` sin extras, `FeatureNotInstalledError`, API pública documentada, packaging, **trazabilidad REQ→tests**, notas `Experimental:` de la API y la CLI experimentales (`test_stability.py`) | M0 |
 | `tests/unit/` | Modelo, unidades (motor propio, con astropy como oráculo), parser y evaluador de expresiones, seguridad de expresiones, grafo, engine, formatos, backends | M1–M2 |
 | `tests/property/` | Hypothesis: round-trip de unidades y serialización; *incremental ≡ completa* sobre grafos aleatorios y sobre secuencias aleatorias de escrituras (tablas y namespaces anidados, referencias a tablas que se crean y se borran, ciclos, renombrados, borrados, unidades, campos, transacciones fallidas), comparando todo lo que ve un lector; el parser nunca ejecuta código ni lanza excepciones no controladas (fuzzing) | M1–M2 |
 | `tests/concurrency/` | Lectores concurrentes con escritor nunca ven snapshots parciales; aislamiento de sesiones; conflictos de commit | M3 |

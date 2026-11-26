@@ -83,10 +83,12 @@ COMMANDS: dict[str, str] = {
     "diff": "compare two revisions or tags",
     "revert": "undo a revision with a new one",
     "tag": "list or create tags",
-    "variant": "create, list, compare, promote or archive variants",
-    "mount": "mount, update or list shared stores, and release overrides",
-    "adopt-semantics": "pin a store to the semantics of this cosmovars, reporting what changes",
-    "serve": "serve the stores of a directory over HTTP (extra 'service')",
+    "variant": "create, list, compare, promote or archive variants (experimental)",
+    "mount": "mount, update or list shared stores, and release overrides (experimental)",
+    "adopt-semantics": (
+        "pin a store to the semantics of this cosmovars, reporting what changes (experimental)"
+    ),
+    "serve": "serve the stores of a directory over HTTP (extra 'service'; experimental)",
 }
 
 

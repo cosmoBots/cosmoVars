@@ -23,6 +23,9 @@ class Mount:
     inside the mount (``"mat"``). ``overrides`` are the host's own definitions of mounted
     parameters, by reference inside the mount (``"mat.rho_al"``), and ``orphans`` those of
     parameters the source no longer has.
+
+    Experimental: it may change or go away in a 0.x release without notice (see
+    "Stability" in the README).
     """
 
     name: str

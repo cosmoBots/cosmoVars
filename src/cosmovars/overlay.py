@@ -354,7 +354,11 @@ class Session(Overlay):
         author: str | None = None,
     ) -> Variant:
         """Persist the session's changes as the new variant ``name`` and close the session;
-        if rejected, the session stays open."""
+        if rejected, the session stays open.
+
+        Experimental: it may change or go away in a 0.x release without notice (see
+        "Stability" in the README).
+        """
         raise NotImplementedError
 
 
@@ -365,6 +369,9 @@ class Variant(Overlay):
     a revision/tag. Reads and writes work as on the store; each write that changes
     something is a revision of the variant, not of the main line. Its snapshot is
     labelled with the revision of the base it was evaluated on.
+
+    Experimental: it may change or go away in a 0.x release without notice (see
+    "Stability" in the README).
     """
 
     #: Its name, unique in the store ignoring case.

@@ -40,7 +40,9 @@ def _eval_arguments(cmd: argparse.ArgumentParser) -> None:
     _add_store(cmd)
     cmd.add_argument("ref", nargs="?", help="parameter to print (default: all)")
     cmd.add_argument("--at", metavar="rN|TAG", help="read a revision or a tag (default: now)")
-    cmd.add_argument("--variant", help="read this variant (with --at, its revision rN)")
+    cmd.add_argument(
+        "--variant", help="read this variant (with --at, its revision rN; experimental)"
+    )
 
 
 def _find_arguments(cmd: argparse.ArgumentParser) -> None:
@@ -57,7 +59,9 @@ def _set_arguments(cmd: argparse.ArgumentParser) -> None:
     cmd.add_argument(
         "--type", choices=[t.value for t in ParamType], help="data type (default: keep)"
     )
-    cmd.add_argument("--variant", help="write in this variant instead of the main line")
+    cmd.add_argument(
+        "--variant", help="write in this variant instead of the main line (experimental)"
+    )
     _add_message(cmd, author=False)
     cmd.add_argument(
         "--author", default="", help="author of the revision of the variant (needs --variant)"

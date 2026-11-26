@@ -33,7 +33,9 @@ from cosmovars.semantics import Semantics, current_semantics
 
 def _log_arguments(cmd: argparse.ArgumentParser) -> None:
     _add_store(cmd)
-    cmd.add_argument("--variant", help="the history of this variant (default: the main line)")
+    cmd.add_argument(
+        "--variant", help="the history of this variant (default: the main line; experimental)"
+    )
     cmd.add_argument("--limit", type=int, help="only the last N revisions (default: all)")
 
 
@@ -58,7 +60,7 @@ def _tag_arguments(cmd: argparse.ArgumentParser) -> None:
     create.add_argument("name", help="name of the tag")
     target = create.add_mutually_exclusive_group()
     target.add_argument("--revision", metavar="rN", help="revision to tag (default: the head)")
-    target.add_argument("--variant", help="tag this variant as it reads now")
+    target.add_argument("--variant", help="tag this variant as it reads now (experimental)")
     _add_message(create)
 
 

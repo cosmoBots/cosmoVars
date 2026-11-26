@@ -8,6 +8,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 ## [Unreleased]
 
 ### Added
+- README section "Stability": what is stable (stored data first, then the core API and commands) and what is experimental (variants, mounts, `adopt_semantics`, the service and their commands). Experimental objects say so in a paragraph of their docstring that starts with `Experimental:`, and experimental commands and options in their help.
 - CLI for versioning. Revisions are written `r42` and tags by their name; the commands that write print the new revision and every value that changed, and exit with 3 on conflicts under the default `--on-conflict fail`, like `import`:
   - `cosmovars log <store> [--variant V] [--limit N]`: revisions newest first (id, base revision in a variant, UTC time, author, message, tags), with their operations below. A `jsonfile` store keeps no history: it exits with 2.
   - `cosmovars diff <store> <from> <to>`: definitions, tables and values that differ between two revisions or tags (tags of variants too); always exits with 0.

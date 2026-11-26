@@ -1687,8 +1687,11 @@ class Store(ParameterSpace):
         ``track="head"`` follows the main line; a revision id or a tag name pins it there
         (REQ-OVL-010). Names follow the rules of tag names, in their own namespace. Raises
         :class:`~cosmovars.errors.ModelError` for an invalid or taken name (ignoring
-        case), an unknown revision or tag, or, in a jsonfile store, a revision that is
-        neither the head nor tagged.
+        case), an unknown revision or tag, or, in a jsonfile store, any revision id
+        (its ids are local to each working copy: pin to a tag).
+
+        Experimental: it may change or go away in a 0.x release without notice (see
+        "Stability" in the README).
         """
         self.backend.create_variant(self._new_variant(name, track, message, author))
         return self.variant(name)
@@ -1747,7 +1750,11 @@ class Store(ParameterSpace):
 
     def variant(self, name: str) -> Variant:
         """The variant ``name``; :class:`~cosmovars.errors.ModelError` if there is none.
-        The same object for the same name, shared by every thread."""
+        The same object for the same name, shared by every thread.
+
+        Experimental: it may change or go away in a 0.x release without notice (see
+        "Stability" in the README).
+        """
         with self._lock:
             found = self._variants.get(name)
             if found is None:
@@ -1758,7 +1765,11 @@ class Store(ParameterSpace):
             return found
 
     def variants(self, *, archived: bool = False) -> list[str]:
-        """Names of the variants, sorted; archived ones too with ``archived=True``."""
+        """Names of the variants, sorted; archived ones too with ``archived=True``.
+
+        Experimental: it may change or go away in a 0.x release without notice (see
+        "Stability" in the README).
+        """
         found = self.backend.variants()
         return sorted(name for name, v in found.items() if archived or not v.archived)
 
@@ -1784,8 +1795,8 @@ class Store(ParameterSpace):
         :class:`~cosmovars.errors.SemanticsUnavailableWarning` (ADR-0016). A tag shows its
         frozen values, not evaluated again (REQ-VER-007): ``at(tag.revision)`` evaluates
         them. Raises :class:`~cosmovars.errors.ModelError` for an unknown tag or a revision
-        the backend does not have (a jsonfile store has only its head and the revisions of
-        its tags).
+        the backend does not have (a jsonfile store has only its head; its tags are read
+        by name).
         """
         view = self._at(revision)
         pinned = _space(view)._pinned
@@ -1966,6 +1977,9 @@ class Store(ParameterSpace):
         namespace or another mount, a source that is this store, has mounts of its own,
         has no revision, or another semantics, a tag of a variant, or inside a
         transaction.
+
+        Experimental: it may change or go away in a 0.x release without notice (see
+        "Stability" in the README).
         """
         validate_mount_name(name)
         with self._lock:
@@ -2012,6 +2026,9 @@ class Store(ParameterSpace):
         override with ``"theirs"`` and raises
         :class:`~cosmovars.errors.LockedParameterError` otherwise. ``strict`` as in a
         commit. Nothing changed, no revision.
+
+        Experimental: it may change or go away in a 0.x release without notice (see
+        "Stability" in the README).
         """
         with self._lock:
             if self._work is not None:
@@ -2069,7 +2086,11 @@ class Store(ParameterSpace):
         )
 
     def mounts(self) -> Mapping[str, Mount]:
-        """All mounts by name, sorted, as published (:class:`~cosmovars.Mount`)."""
+        """All mounts by name, sorted, as published (:class:`~cosmovars.Mount`).
+
+        Experimental: it may change or go away in a 0.x release without notice (see
+        "Stability" in the README).
+        """
         published = self._published
         result: dict[str, Mount] = {}
         for name, mounted in sorted(published.mounts.items()):
@@ -2109,7 +2130,11 @@ class Store(ParameterSpace):
         """Release the override of the mounted parameter ``ref``: it takes the source's
         definition again, or disappears if the source no longer has it (an orphan). One
         revision. Raises :class:`~cosmovars.errors.ModelError` if the store does not
-        override it (ADR-0015)."""
+        override it (ADR-0015).
+
+        Experimental: it may change or go away in a 0.x release without notice (see
+        "Stability" in the README).
+        """
         target = Ref.parse(ref)
         mount = self._mount_of(target.path)
         if mount is None:
@@ -2265,6 +2290,9 @@ class Store(ParameterSpace):
         and the frozen values of every tag of another semantics with its revision
         evaluated with the new one. Adopting the semantics the store is pinned to creates
         no revision.
+
+        Experimental: it may change or go away in a 0.x release without notice (see
+        "Stability" in the README).
         """
         current = self._current_semantics()
         if semantics != current:
@@ -2309,7 +2337,11 @@ class Store(ParameterSpace):
 
 @dataclass(frozen=True, slots=True)
 class SemanticsReport:
-    """Outcome of :meth:`Store.adopt_semantics` (ADR-0016)."""
+    """Outcome of :meth:`Store.adopt_semantics` (ADR-0016).
+
+    Experimental: it may change or go away in a 0.x release without notice (see
+    "Stability" in the README).
+    """
 
     #: Head after adopting (the same as before if the store was pinned to it already).
     revision: int | None
