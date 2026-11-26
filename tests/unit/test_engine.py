@@ -16,6 +16,7 @@ from cosmovars import (
     Ref,
     ResolvedValue,
     Snapshot,
+    Status,
     Store,
     UnitError,
     UnresolvedReferenceError,
@@ -162,3 +163,20 @@ def test_results_that_are_not_finite_are_errors(store: Store) -> None:
         assert resolved.value is None
     store.set("t.fine", "1e308")
     assert store.value("t.fine") == 1e308
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-PAR-007")
+def test_a_value_in_error_keeps_its_declared_unit() -> None:
+    store = Store(strict=False)  # allows the cycle
+    store.create_table("t")
+    store.set("t.bad", "1[mm] / 0", unit="mm")
+    store.set("t.a", "b", unit="m")
+    store.set("t.b", "a", unit="m")
+    store.set("t.plain", "1 / 0")
+    snapshot = store.snapshot()
+    assert (snapshot["t.bad"].status, snapshot["t.bad"].unit) == (Status.ERROR, "mm")
+    assert snapshot["t.a"].unit == "m"  # a cycle too
+    assert snapshot["t.plain"].unit is None
+    with pytest.raises(EvaluationError):
+        store.unit("t.bad")  # the accessor still raises

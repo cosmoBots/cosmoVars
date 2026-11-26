@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from cosmovars import ErrorCode, ModelError, ParamType, Ref, Store
+from cosmovars import ErrorCode, ExpressionNotAllowedError, ModelError, ParamType, Ref, Store
 from cosmovars._names import ALLOWED_FUNCTIONS, FUNCTIONS
 from cosmovars.expr import evaluator
 from tests.support import error_code
@@ -18,10 +18,9 @@ pytestmark = pytest.mark.milestone("M1")
 def test_arithmetic(store: Store) -> None:
     store.set("t.p", "(2 + 3) * -4 // 3 % 5 + 2 ** 3 / 4")
     assert store.value("t.p") == pytest.approx((2 + 3) * -4 // 3 % 5 + 2**3 / 4)
-    # Floor division and remainder are for plain numbers only.
-    for expression in ("10[mm] // 3[mm]", "10[mm] % 3[mm]", "10[mm] // 3"):
-        store.set("t.q", expression)
-        assert error_code(store.snapshot()["t.q"]) is ErrorCode.EVALUATION
+    # A quantity divides wholly only by one of its dimension.
+    store.set("t.q", "10[mm] // 3")
+    assert error_code(store.snapshot()["t.q"]) is ErrorCode.UNIT
 
 
 @pytest.mark.req("REQ-EXP-002")
@@ -116,7 +115,8 @@ def test_every_listed_function_is_implemented_and_checks_its_arguments(store: St
     implemented = {name[2:] for name in vars(evaluator._Functions) if name.startswith("f_")}
     assert implemented == ALLOWED_FUNCTIONS
     for name, (fewest, most) in FUNCTIONS.items():
-        store.set("t.ok", f"{name}({', '.join(['0.5'] * fewest)})")
+        store.set("t.half", "1 / 2")  # a computed plain value, not a literal (sin(0.5) is an error)
+        store.set("t.ok", f"{name}({', '.join(['half'] * fewest)})")
         assert store.snapshot()["t.ok"].error is None, name
         wrong = [fewest - 1] if most is None else [fewest - 1, most + 1]
         for count in wrong:
@@ -221,3 +221,72 @@ def test_rounding_with_a_step(store: Store, expression: str, value: float, unit:
 def test_rounding_errors(store: Store, expression: str, code: ErrorCode) -> None:
     store.set("t.p", expression)
     assert error_code(store.snapshot()["t.p"]) is code
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-EXP-001")
+@pytest.mark.parametrize(
+    ("expression", "value", "unit"),
+    [
+        ("1[m] // 300[mm]", 3, ""),
+        ("1[m] % 300[mm]", 0.1, "m"),
+        ("-1[m] % 300[mm]", 0.2, "m"),  # the sign of the divisor, as in Python
+        ("1000[mm] % 0.3[m]", 100, "mm"),
+        ("150[percent] // 1", 1, ""),
+        ("0.3 // 0.1", 3, ""),  # within the comparison rule of 3
+        ("0.3 % 0.1", 0, ""),
+        ("5.5 % 2", 1.5, ""),
+        ("7 // 2", 3, ""),
+        ("-7 % 3", 2, ""),
+    ],
+)
+def test_whole_division(store: Store, expression: str, value: float, unit: str) -> None:
+    store.set("t.p", expression)
+    assert store.value("t.p") == pytest.approx(value, rel=1e-15)
+    assert store.unit("t.p") == unit
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-EXP-001")
+@pytest.mark.parametrize(
+    ("expression", "code"),
+    [
+        ("1[m] // 1[s]", ErrorCode.UNIT),
+        ("1[m] % 1", ErrorCode.UNIT),
+        ("20[degC] % 1[delta_degC]", ErrorCode.UNIT),  # depends on the origin of the scale
+        ("1[m] // 0[mm]", ErrorCode.EVALUATION),
+        ("1.0 % 0.0", ErrorCode.EVALUATION),
+    ],
+)
+def test_whole_division_errors(store: Store, expression: str, code: ErrorCode) -> None:
+    store.set("t.p", expression)
+    assert error_code(store.snapshot()["t.p"]) is code
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-UNI-005")
+@pytest.mark.parametrize("expression", ["sin(30)", "cos(-30)", "tan(0)", "sin(+1.5)"])
+def test_a_number_written_as_an_angle_needs_its_unit(store: Store, expression: str) -> None:
+    store.set("t.p", expression)
+    resolved = store.snapshot()["t.p"]
+    assert error_code(resolved) is ErrorCode.UNIT
+    assert "[deg] or" in str(resolved.error)
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-UNI-005")
+def test_a_computed_plain_angle_is_radians(store: Store) -> None:
+    store.set("t.arc", "3[mm]")
+    store.set("t.radius", "6[mm]")
+    store.set("t.p", "sin(arc / radius) + sin(pi / 6) - sin(0.5[rad])")
+    assert store.value("t.p") == pytest.approx(0.5)
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-EXP-011")
+@pytest.mark.parametrize("name", ["radians", "degrees"])
+def test_radians_and_degrees_were_removed(store: Store, name: str) -> None:
+    with pytest.raises(ExpressionNotAllowedError, match="was removed"):
+        store.set("t.p", f"{name}(x)")
+    with pytest.raises(ModelError, match="reserved"):
+        store.set(f"t.{name}", "1")

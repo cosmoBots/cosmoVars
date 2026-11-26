@@ -278,7 +278,8 @@ class _Run:
             for node in cycle:
                 if isinstance(node, Ref) and node in self.parameters:
                     error = ErrorInfo.of(CycleError([*path, path[0]]))
-                    self.values[node] = ResolvedValue(None, None, Status.ERROR, error)
+                    unit = self._declared_unit(self.parameters[node])
+                    self.values[node] = ResolvedValue(None, unit, Status.ERROR, error)
         for ref in order:
             if isinstance(ref, Ref):
                 self.values[ref] = self._nominal(ref, self.parameters[ref])
@@ -294,8 +295,18 @@ class _Run:
             value, unit = self._finish(raw, param, param.unit)
         except _EVALUATION_ERRORS as error:
             info = ErrorInfo.of(error)
-            return ResolvedValue(None, None, Status.ERROR, info, frozenset(depends))
+            unit = self._declared_unit(param)
+            return ResolvedValue(None, unit, Status.ERROR, info, frozenset(depends))
         return ResolvedValue(value, unit, Status.OK, None, frozenset(depends))
+
+    def _declared_unit(self, param: Parameter) -> str | None:
+        """The unit a value in error keeps: the declared one, as a value has it."""
+        if not param.unit:
+            return None
+        try:
+            return self.units.format_unit(self.units.parse_unit(param.unit)) or None
+        except UnitError:
+            return None  # the expression's error says enough
 
     def _resolver(
         self,

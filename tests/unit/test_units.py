@@ -185,7 +185,7 @@ def test_a_difference_minus_a_point_is_an_error(store: Store) -> None:
         ("2[kW] * 3[h]", 6, "kW*h"),  # SI derived units are never expanded
         ("20[N] * 30[mm]", 600, "N*mm"),
         ("10[rad/s] * 0.5[m]", 5, "rad*m/s"),  # the angle stays visible (ADR-0004)
-        ("10[percent] * 2[m]", 20, "percent*m"),  # dimensionless named units stay
+        ("10[percent] * 2[m]", 0.2, "m"),  # percent and ppm become their factor
     ],
 )
 def test_computed_units_are_readable(store: Store, text: str, value: float, unit: str) -> None:
@@ -238,3 +238,35 @@ def test_unit_caches_give_the_same_results_and_stay_bounded(
     for unit in ("mm", "m", "km", "s", "h"):
         small.quantity(1, unit) * small.quantity(1, "N")
     assert 0 < len(small._products) <= 3
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-UNI-011")
+@pytest.mark.parametrize(
+    ("text", "value", "unit"),
+    [
+        ("10[m] * 50[percent]", 5, "m"),
+        ("10[m] / 50[percent]", 20, "m"),
+        ("23[ppm/K] * 100[K] * 1[m]", 0.0023, "m"),
+        ("5[percent/K] * 10[K]", 50, "percent"),  # alone, it stays
+        ("50[percent] * 2", 100, "percent"),
+        ("50[percent] * 50[percent]", 0.25, ""),
+        ("1 / 50[percent]", 2, ""),
+        ("30[deg] * 2[m]", 60, "deg*m"),  # angles have a dimension: they stay
+        ("2[m] * 3[mm]", 0.006, "m**2"),  # the unit of the first operand
+        ("3[mm] * 2[m]", 6000, "mm**2"),
+    ],
+)
+def test_percent_and_ppm_become_their_factor(
+    store: Store, text: str, value: float, unit: str
+) -> None:
+    store.set("t.x", text)
+    assert store.value("t.x") == pytest.approx(value)
+    assert store.unit("t.x") == unit
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-UNI-011")
+def test_written_ratios_are_kept(store: Store) -> None:
+    store.set("t.x", "5[ppm/K]")
+    assert store.unit("t.x") == "ppm/K"

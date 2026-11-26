@@ -564,7 +564,21 @@ class NativeUnitSystem:
                     scale *= _power(definition.number, exp) * trial_scale
                     best, improved = folded, True
                     break
-        return best, scale
+        return self._reduce_ratios(best, scale)
+
+    def _reduce_ratios(
+        self, terms: dict[str, Fraction], scale: Fraction
+    ) -> tuple[dict[str, Fraction], Fraction]:
+        """``percent`` and ``ppm`` become their factor in a product or quotient: alone
+        (one of them, to the power 1) they stay. ``10[m]*50[percent]`` is ``5 m``;
+        ``50[percent]*50[percent]`` is ``0.25``. Angles have a dimension, so they stay."""
+        ratios = [n for n in terms if self._found(n)[1].dims == self._zero]
+        if not ratios or (len(terms) == 1 and terms[ratios[0]] == 1):
+            return terms, scale
+        for name in ratios:
+            prefix, definition = self._found(name)
+            scale *= _power(prefix * definition.factor, terms[name])
+        return {n: e for n, e in terms.items() if n not in ratios}, scale
 
     def _fold(self, merged: dict[str, Fraction]) -> tuple[dict[str, Fraction], Fraction]:
         """Merge terms whose dimension is an integer power of another's into the lower

@@ -83,7 +83,14 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - Model, dependency graph, engine and in-memory `Store`: direct writes, `update()` and `transaction()`, tables and `TableView`s, `rename()`/`rename_table()`, locks and the `strict` policy, and the `value()`, `unit()` and `quantity()` accessors.
 - Default units per store (ADR-0018, REQ-UNI-010): `Store(default_units=…)`, `default_units()`/`set_default_units()` (versioned), presets `SI_DEFAULTS` and `ENGINEERING_DEFAULTS`; on save, bare literals added to, subtracted from or compared with a quantity take the default unit of its dimension, and literal arguments of `sin`/`cos`/`tan` the default angle unit.
 
+### Removed
+- `radians()` and `degrees()`: the unit of the angle says it (`30[deg]`). Their names stay reserved.
+
 ### Changed
+- `percent` and `ppm` become their factor in a product or quotient with other units: `10[m]*50[percent]` is `5 m` (it was `500 m*percent`); alone they stay (`5[percent/K]*10[K]` is `50 percent`). The unit of a result without a declared unit follows its first operand (`2[m]*3[mm]` is in `m**2`).
+- `//` and `%` take quantities of one dimension: `1[m] // 300[mm]` is 3 and `1[m] % 300[mm]` is `0.1 m`. A quotient within the comparison rule of a whole number counts as that number, also between plain floats (`0.3 // 0.1` is 3).
+- A number written as the argument of `sin`, `cos` or `tan` (`sin(30)`) is an error: write `30[deg]` or `30[rad]`. A computed plain value is still radians.
+- A value in error keeps its declared unit in `ResolvedValue.unit` (it was `None`).
 - One comparison rule: `==`, `!=`, `<`, `<=`, `>`, `>=`, with quantities and without them, and the bounds notices take two values within a relative 1e-12 as equal (`0.1 + 0.2 == 0.3` is `True`, and `0.1[m] + 0.2[m] <= 0.3[m]` too); two integers compare exactly.
 - `round`, `floor` and `ceil` of a quantity need a step with a unit (`floor(x, 5[mm])`); a plain number takes decimal digits in all three (`floor(x, 2)`). Rounding a temperature in `degC` or `degF` is an error.
 - The tolerance and uncertainty of a temperature are differences: `2[K]` on a parameter in `degC` is 2 degrees either way (it was -271.15 degC), a bare `2` is completed as `2[delta_degC]`, and `2[degC]` is an error.

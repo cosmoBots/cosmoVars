@@ -18,6 +18,7 @@ from cosmovars._names import (
     MATH_CONSTANTS,
     MAX_NAMESPACE_DEPTH,
     RESERVED_NAMES,
+    RETIRED_FUNCTIONS,
     ROOT,
 )
 from cosmovars.errors import (
@@ -243,6 +244,9 @@ def _validate(tree: ast.Expression, text: str) -> tuple[tuple[ReferenceSpan, ...
             children = [node.left, *node.comparators]
         elif isinstance(node, ast.Call):
             func = node.func
+            if isinstance(func, ast.Name) and func.id in RETIRED_FUNCTIONS:
+                hint = RETIRED_FUNCTIONS[func.id]
+                raise ExpressionNotAllowedError(f"function '{func.id}' was removed: {hint}")
             if not isinstance(func, ast.Name) or func.id not in ALLOWED_FUNCTIONS:
                 name = func.id if isinstance(func, ast.Name) else "this call"
                 raise _not_allowed(f"function '{name}'")

@@ -166,6 +166,8 @@ class _Evaluator:
                 raise EvaluationError(
                     f"'{_symbol(node.op)}' is not defined for {_kind(left)} and {_kind(right)}"
                 )
+        if isinstance(node.op, ast.FloorDiv | ast.Mod):
+            return _bounded(self._whole_division(node.op, left, right))
         function = _BINARY[type(node.op)]
         try:
             return _bounded(function(left, right))
@@ -173,6 +175,38 @@ class _Evaluator:
             raise EvaluationError(
                 f"'{_symbol(node.op)}' is not defined for {_kind(left)} and {_kind(right)}"
             ) from error
+
+    def _whole_division(self, op: ast.operator, left: Any, right: Any) -> Any:
+        """``//`` (a plain number) and ``%`` (in the unit of the left operand), also with
+        quantities: ``1[m] // 300[mm]`` is 3 and ``1[m] % 300[mm]`` is ``100 mm``.
+
+        A quotient within the comparison rule of a whole number counts as that number
+        (``0.3 // 0.1`` is 3 and ``0.3 % 0.1`` is 0); two integers divide exactly.
+        """
+        quantity = _is_quantity(left) or _is_quantity(right)
+        if quantity:
+            left, right = (
+                v if _is_quantity(v) else self.units.quantity(v, "1") for v in (left, right)
+            )
+            for value in (left, right):
+                if _is_point(value):
+                    unit = self.units.format_unit(value.unit)
+                    raise UnitError(
+                        f"'{_symbol(op)}' of {unit!r} depends on the origin of its scale"
+                    )
+            a, b = left.magnitude, float(self.units.to(right, left.unit).magnitude)
+        else:
+            a, b = left, right
+        if isinstance(a, int) and isinstance(b, int):
+            return a // b if isinstance(op, ast.FloorDiv) else a % b
+        if b == 0:
+            raise ZeroDivisionError("division by zero")
+        whole = _snap(math.floor, a / b)
+        if isinstance(op, ast.FloorDiv):
+            return float(whole)
+        # 15 significant digits drop the noise of the difference, as in rounding.
+        rest = 0.0 if close(whole * b, a) else float(f"{a - whole * b:.15g}")
+        return self.units.quantity(rest, left.unit) if quantity else rest
 
     def _power(self, base: Any, exponent: Any) -> Any:
         if _is_quantity(exponent):
@@ -235,6 +269,11 @@ class _Evaluator:
     def _call(self, node: ast.Call) -> Any:
         assert isinstance(node.func, ast.Name)
         name = node.func.id
+        if name in _ANGLE_ARGUMENT and len(node.args) == 1 and (literal := _literal(node.args[0])):
+            # sin(30): degrees or radians? A computed plain value is radians (arc/radius).
+            raise UnitError(
+                f"{name}({literal}): write the unit of the angle, {literal}[deg] or {literal}[rad]"
+            )
         args = [self.visit(arg) for arg in node.args]
         return self.functions.call(name, args)
 
@@ -327,16 +366,6 @@ class _Functions:
     def f_atan2(self, y: Any, x: Any) -> Any:
         y_value, x_value = self._same_unit(y, x)
         return self._angle(math.atan2(y_value, x_value))
-
-    def f_radians(self, x: Any) -> Any:
-        """Degrees to radians: a plain number is read as degrees."""
-        if _is_quantity(x):
-            return self._angle(self._radians(x))
-        return self._angle(math.radians(self._scalar(x)))
-
-    def f_degrees(self, x: Any) -> Any:
-        """Radians to degrees (angle quantities of any unit): a plain number is radians."""
-        return self.units.quantity(math.degrees(self._radians(x)), "deg")
 
     # --- exponentials and roots ------------------------------------------------------
     def f_sqrt(self, x: Any) -> Any:
@@ -447,6 +476,21 @@ class _Functions:
         if _is_quantity(value):
             return value
         raise UnitError(f"cannot mix a plain number with {self.units.format_unit(like.unit)}")
+
+
+#: Functions of an angle: a number written as their argument says no unit.
+_ANGLE_ARGUMENT = frozenset({"sin", "cos", "tan"})
+
+
+def _literal(node: ast.expr) -> str | None:
+    """The text of a plain number written as it is (``30``, ``-30``), else ``None``."""
+    sign = ""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub | ast.UAdd):
+        sign, node = ("-" if isinstance(node.op, ast.USub) else ""), node.operand
+    value = node.value if isinstance(node, ast.Constant) else None
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return f"{sign}{value}"
+    return None
 
 
 def _is_point(value: Any) -> bool:
