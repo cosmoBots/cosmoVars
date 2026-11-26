@@ -134,8 +134,10 @@ def test_every_unit_of_the_catalogue_crosses_the_edge() -> None:
 
     units = native.create()
     for name in units._units:
-        if name in ("degC", "degF"):
-            continue  # points: their offset is checked with the conversions
+        if name in ("degC", "degF") or units._units[name].level is not None:
+            continue  # points: checked with the conversions and with the levels below
+        if name in ("dB", "Np", "dex", "mag"):
+            continue  # relative levels: astropy function units, checked below
         ours = units.parse_unit(name)
         crossed = to_astropy(1.0, name)
         bases = [u.m, u.kg, u.s, u.A, u.K, u.mol, u.cd, u.bit, u.rad]
@@ -157,3 +159,35 @@ def test_astronomical_constants_are_the_iau_2015_values(name: str, reference: An
     constant = units.constant(name)
     expected = to_astropy(constant.magnitude, units.format_unit(constant.unit))
     assert expected.si.value == pytest.approx(reference.si.value, rel=1e-9)
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-UNI-012")
+@pytest.mark.parametrize(
+    ("value", "source", "linear"),
+    [
+        (30, "dBm", "mW"),
+        (-3, "dBW", "W"),
+        (20, "dBV", "V"),
+        (100, "dBuV", "uV"),
+        (0, "ABmag", "Jy"),
+        (21.5, "ABmag", "Jy"),
+        (0, "STmag", "W/m**3"),
+    ],
+)
+def test_levels_match_astropy(value: float, source: str, linear: str) -> None:
+    units = get_unit_system()
+    ours = units.to(units.quantity(value, source), linear).magnitude
+    crossed = to_astropy(value, source)
+    physical = getattr(crossed, "physical", crossed)  # dBV, dBuV cross as volts
+    theirs = physical.to(to_astropy(1.0, linear).unit).value
+    assert theirs == pytest.approx(ours, rel=1e-9)
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-UNI-012")
+@pytest.mark.parametrize(
+    ("value", "source", "decibels"), [(1, "Np", 8.685889638065035), (3, "dB", 3)]
+)
+def test_relative_levels_cross_as_decibels(value: float, source: str, decibels: float) -> None:
+    assert to_astropy(value, source).to(u.dB).value == pytest.approx(decibels, rel=1e-12)

@@ -18,6 +18,11 @@ Model
   ``delta_degC`` and ``delta_degF`` are *differences*. point - point = difference,
   point ± difference = point; adding or multiplying points is a :class:`UnitError`
   (REQ-UNI-006). ``K`` is absolute and acts as a difference next to a point.
+* Levels (model T, ``docs/studies/logarithmic-units.md``): absolute levels (``dBm``,
+  ``dBV``, ``ABmag``) are points too, ``L = k * log10(x / reference)``; relative ones
+  (``dB``, ``Np``, ``dex``, ``mag``) are units of the dimensions ``level`` and
+  ``decimal_ratio``, their differences. A level converts to its linear quantity and back
+  exponentially, and to another level of the same reference dimension by an offset.
 * Products and quotients merge terms of the same dimension into the one that appears
   first (``2[m] * 3[mm]`` is ``0.006 m**2``), never into derived names (``N*m`` stays).
 * Grammar (one way to write each thing): names, ``*``, ``/``, ``**`` with a signed integer
@@ -27,6 +32,7 @@ Model
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -37,7 +43,7 @@ from cosmovars.units.base import close
 
 BASE_DIMENSIONS = (
     "length", "mass", "time", "current", "temperature", "amount", "luminosity",
-    "information", "angle",
+    "information", "level", "decimal_ratio", "angle",
 )  # fmt: skip
 # The angle goes last: option H compares the dimensions before it (``_angle_clash``).
 
@@ -107,7 +113,8 @@ _PREFIXES_LONGEST_FIRST = sorted(_ALL_PREFIXES, key=len, reverse=True)
 #: Built-in definitions, in dependency order: ``name = [factor] expression`` plus flags.
 #: ``!`` marks a base unit of the dimension named after it; ``+`` makes a unit prefixable
 #: (``+i``: the prefixes of information, ``PREFIX_GROUPS``); ``@ offset [factor] unit``
-#: defines a point of a temperature scale.
+#: defines a point of a temperature scale; ``~ k relative reference`` an absolute level,
+#: ``L = k * log10(x / reference)`` in the unit ``relative``.
 DEFINITIONS = """
 m       ! length        +
 g       ! mass          +   0.001
@@ -187,10 +194,23 @@ delta_degC = K
 delta_degF = 5/9 K
 degC    @ 273.15 K
 degF    @ 459.67 5/9 K
+dB      ! level
+Np      = 8.685889638065035 dB
+dex     ! decimal_ratio
+mag     = -0.4 dex
+dBm     ~ 10 dB 1 mW
+dBW     ~ 10 dB 1 W
+dBV     ~ 20 dB 1 V
+dBuV    ~ 20 dB 1 uV
+ABmag   ~ -2.5 mag 3.630780547701003e-23 W/m**2/Hz
+STmag   ~ -2.5 mag 0.03630780547701003 W/m**3
 """
 
-#: The difference unit of each temperature scale (point - point).
-DELTA_UNIT = {"degC": "delta_degC", "degF": "delta_degF"}
+#: The difference unit of each point (point - point): temperatures and absolute levels.
+DELTA_UNIT = {
+    "degC": "delta_degC", "degF": "delta_degF",
+    "dBm": "dB", "dBW": "dB", "dBV": "dB", "dBuV": "dB", "ABmag": "mag", "STmag": "mag",
+}  # fmt: skip
 
 #: Physical constants exposed as ``const.<name>`` (REQ-EXP-013). CODATA 2022 (SI 2019 exact
 #: values for ``c``, ``h``, ``k_B``, ``N_A``, ``q_e``), the edition astropy uses.
@@ -267,6 +287,16 @@ def _power_of(dims: Dims, base: Dims) -> Fraction | None:
 
 
 @dataclass(frozen=True, slots=True)
+class Level:
+    """An absolute level: ``L = k * log10(x / reference)``, with ``reference`` the SI value
+    of a quantity of dimensions ``dims`` (``dBm``: 10, 0.001, power)."""
+
+    k: Fraction
+    reference: Fraction
+    dims: Dims
+
+
+@dataclass(frozen=True, slots=True)
 class _UnitDef:
     factor: Fraction  # SI factor of one unit
     dims: Dims
@@ -276,6 +306,7 @@ class _UnitDef:
     #: and the number in its definition. Only non-prefixable units with several terms.
     expansion: tuple[tuple[str, Fraction], ...] | None = None
     number: Fraction = _ONE
+    level: Level | None = None  # absolute levels; their dims are those of the relative unit
 
 
 @dataclass(frozen=True, slots=True)
@@ -286,11 +317,13 @@ class NativeUnit:
     factor: Fraction
     dims: Dims
     offset: Fraction = _ZERO
+    level: Level | None = None
     _hash: int = field(init=False, repr=False, compare=False, default=0)
 
     def __post_init__(self) -> None:
         # Units are keys of the system's caches: hash them once (Fraction hashes in Python).
-        object.__setattr__(self, "_hash", hash((self.terms, self.factor, self.dims, self.offset)))
+        key = (self.terms, self.factor, self.dims, self.offset, self.level)
+        object.__setattr__(self, "_hash", hash(key))
 
     def __hash__(self) -> int:
         return self._hash
@@ -300,13 +333,14 @@ class NativeUnit:
 
     @property
     def is_point(self) -> bool:
-        """True for a point of a temperature scale (``degC``, ``degF``)."""
-        return bool(self.offset)
+        """True for a point of a scale: a temperature (``degC``) or an absolute level
+        (``dBm``)."""
+        return bool(self.offset) or self.level is not None
 
     @property
     def is_difference(self) -> bool:
         """True for ``delta_degC`` / ``delta_degF``."""
-        return len(self.terms) == 1 and self.terms[0][0] in DELTA_UNIT.values()
+        return len(self.terms) == 1 and self.terms[0][0] in ("delta_degC", "delta_degF")
 
 
 class NativeQuantity:
@@ -362,9 +396,17 @@ class NativeQuantity:
         self._check_dims(o, op)
         a, b = self._unit, o._unit
         if a.is_point and b.is_point:
+            if sign > 0 and a.level is not None:
+                raise UnitError(
+                    f"cannot add two levels ({a}, {b}): to add the powers, declare a"
+                    " parameter in a linear unit (W) for each and add those"
+                )
             if sign > 0:
                 raise UnitError(f"cannot add two temperatures ({a}, {b})")
             delta = self._system.parse_unit(DELTA_UNIT[a.terms[0][0]])
+            if a.level is not None:  # in the scale of the first: 13[dBm] - 10[dBW] = -27 dB
+                span = self._magnitude - self._system.to(o, a).magnitude
+                return NativeQuantity(span, delta, self._system)
             span = self._system._to_si(self) - self._system._to_si(o)
             return NativeQuantity(span / float(delta.factor), delta, self._system)
         if a.is_point:  # point ± difference (or kelvin) stays a point
@@ -372,13 +414,13 @@ class NativeQuantity:
         if b.is_point:
             if sign > 0:  # difference (or kelvin) + point: the point, as point + difference
                 return o._additive(self, 1)
-            raise UnitError(f"ambiguous {op} of {a} and the temperature {b}")
+            raise UnitError(f"ambiguous {op} of {a} and the point {b} of a scale")
         return NativeQuantity(self._magnitude + sign * self._in_my_unit(o), a, self._system)
 
     def _combine(self, other: Any, sign: int) -> NativeQuantity:
         o = self._coerce(other)
         if self._unit.is_point or o._unit.is_point:
-            raise UnitError(f"ambiguous product with offset unit ({self._unit}, {o._unit})")
+            raise UnitError(f"ambiguous product with a point of a scale ({self._unit}, {o._unit})")
         magnitude = self._magnitude * o._magnitude if sign > 0 else self._magnitude / o._magnitude
         if not o._unit.terms:  # fast path: scaling by a plain number
             return NativeQuantity(magnitude, self._unit, self._system)
@@ -414,7 +456,7 @@ class NativeQuantity:
 
     def __pow__(self, exponent: float) -> NativeQuantity:
         if self._unit.is_point:
-            raise UnitError(f"ambiguous power of offset unit ({self._unit})")
+            raise UnitError(f"ambiguous power of a point of a scale ({self._unit})")
         exp = Fraction(exponent).limit_denominator(1000)
         unit, _ = self._system._build([(n, e * exp) for n, e in self._unit.terms])
         return NativeQuantity(self._magnitude**exponent, unit, self._system)
@@ -422,15 +464,23 @@ class NativeQuantity:
     def __neg__(self) -> NativeQuantity:
         return NativeQuantity(-self._magnitude, self._unit, self._system)
 
-    # --- comparison (points compare by absolute value; the rule of ``close``) ---------
+    # --- comparison (in the unit of the left one; the rule of ``close``) --------------
     def _absolute_pair(self, other: Any) -> tuple[float, float]:
+        """Both magnitudes in this quantity's unit (points by absolute value). A level and
+        a linear quantity do not compare, nor units where one grows as the other shrinks
+        (``mag`` and ``dex``): the order would be reversed without notice."""
         o = self._coerce(other)
-        clash = self._system._relation(self._unit, o._unit)[0]
+        clash, ratio = self._system._relation(self._unit, o._unit)
         if clash:
             raise _AngleClashError(self._unit, o._unit)
         if clash is not None:
             raise UnitError(f"cannot compare {_name(self._unit)} with {_name(o._unit)}")
-        return self._system._to_si(self), self._system._to_si(o)
+        if ratio < 0:
+            raise UnitError(
+                f"cannot compare {_name(self._unit)} with {_name(o._unit)}: one grows where"
+                " the other shrinks"
+            )
+        return self._magnitude, self._system.to(o, self._unit).magnitude
 
     def __eq__(self, other: object) -> bool:
         """Equal in absolute value. Incompatible units raise ``UnitError``, as ``<`` does
@@ -491,6 +541,13 @@ class NativeUnitSystem:
             dims[BASE_DIMENSIONS.index(dim)] = _ONE
             factor_value = Fraction(scale[0]) if scale else _ONE
             self._add(name, _UnitDef(factor_value, tuple(dims), _ZERO, prefixes), line)
+        elif "~" in body:  # absolute level: name ~ k relative reference
+            name, rest = (p.strip() for p in body.split("~"))
+            k, relative, reference = rest.split(None, 2)
+            number, ref_unit = self._parse_rhs(reference)
+            level = Level(Fraction(k), number * ref_unit.factor, ref_unit.dims)
+            base = self._found(relative)[1]
+            self._add(name, _UnitDef(base.factor, base.dims, level=level), line)
         elif "@" in body:  # point of a scale: name @ offset [factor] unit
             name, rest = (p.strip() for p in body.split("@"))
             parts = rest.split()
@@ -584,16 +641,23 @@ class NativeUnitSystem:
         if simplify:
             merged, scale = self._simplify(merged)
         terms = tuple((n, e) for n, e in merged.items() if e != 0)
-        factor, dims, offset = _ONE, list(self._zero), _ZERO
+        factor, dims, offset, level = _ONE, list(self._zero), _ZERO, None
         for name, exp in terms:
             prefix, definition = self._found(name)
             if definition.offset:
                 if len(terms) != 1 or exp != 1:
                     raise UnitError(f"offset unit {name!r} must be used alone; use K instead")
                 offset = definition.offset
+            if definition.level is not None:
+                if len(terms) != 1 or exp != 1:
+                    raise UnitError(
+                        f"the level {name!r} must be used alone (a density in dBm/Hz needs"
+                        " its linear unit, mW/Hz); relative levels combine: dB/m"
+                    )
+                level = definition.level
             factor *= _power(prefix * definition.factor, exp)
             dims = [d + exp * u for d, u in zip(dims, definition.dims, strict=True)]
-        return NativeUnit(terms, factor, tuple(dims), offset), scale
+        return NativeUnit(terms, factor, tuple(dims), offset, level), scale
 
     def _found(self, name: str) -> tuple[Fraction, _UnitDef]:
         """Prefix and definition of a name already known to exist."""
@@ -652,12 +716,12 @@ class NativeUnitSystem:
         kept: dict[str, Fraction] = {}
         for name, exp in merged.items():
             prefix, definition = self._found(name)
-            if definition.offset or definition.dims == self._zero:
+            if definition.offset or definition.level or definition.dims == self._zero:
                 kept[name] = kept.get(name, _ZERO) + exp
                 continue
             for other in kept:
                 p0, d0 = self._found(other)
-                if d0.offset or d0.dims == self._zero:
+                if d0.offset or d0.level or d0.dims == self._zero:
                     continue
                 if (k := _power_of(definition.dims, d0.dims)) is not None:
                     # name = ratio * other**k: fold it into the existing term.
@@ -681,7 +745,7 @@ class NativeUnitSystem:
         dimensional = False
         for name, exp in kept.items():
             definition = self._found(name)[1]
-            if definition.offset:
+            if definition.offset or definition.level:
                 return kept, scale
             dimensional = dimensional or definition.dims != self._zero
             dims = [d + exp * u for d, u in zip(dims, definition.dims, strict=True)]
@@ -738,6 +802,8 @@ class NativeUnitSystem:
             raise UnitError(f"not a quantity of this unit system: {quantity!r}")
         target = self._unit(unit)
         source = quantity.unit
+        if source.level is not None or target.level is not None:
+            return self._level_to(quantity, source, target)
         clash, ratio = self._relation(source, target)
         if clash:
             raise _AngleClashError(source, target)
@@ -757,6 +823,31 @@ class NativeUnitSystem:
             return NativeQuantity(magnitude, target, self)
         magnitude = self._to_si(quantity) / float(target.factor) - float(target.offset)
         return NativeQuantity(magnitude, target, self)
+
+    def _level_to(
+        self, quantity: NativeQuantity, source: NativeUnit, target: NativeUnit
+    ) -> NativeQuantity:
+        """Conversions of levels: to another level of the same reference dimension (an
+        offset in log space), to the linear quantity and from it (exponential)."""
+        refused = UnitError(f"cannot convert from {_name(source)} to {_name(target)}")
+        a, b = source.level, target.level
+        if a is not None and b is not None:
+            if _angle_clash(a.dims, b.dims) is not None:
+                raise refused
+            logs = quantity.magnitude / float(a.k) + math.log10(a.reference / b.reference)
+            return NativeQuantity(float(b.k) * logs, target, self)
+        if a is not None:  # level -> linear
+            if target.is_point or _angle_clash(a.dims, target.dims) is not None:
+                raise refused
+            linear = float(a.reference) * 10 ** (quantity.magnitude / float(a.k))
+            return NativeQuantity(linear / float(target.factor), target, self)
+        assert b is not None  # linear -> level
+        if source.is_point or _angle_clash(source.dims, b.dims) is not None:
+            raise refused
+        linear = quantity.magnitude * float(source.factor)
+        if not linear > 0:
+            raise UnitError(f"the level of {quantity.magnitude} {_name(source)} is not defined")
+        return NativeQuantity(float(b.k) * math.log10(linear / b.reference), target, self)
 
     def is_compatible(self, a: Any, b: Any) -> bool:
         """True if one converts to the other (same dimension, angle as in option H)."""

@@ -57,6 +57,12 @@ Units are written in brackets (`5[mm]`, `9.81[m/s**2]`) and combine with `*`, `/
 `u` (`um`). Units of information take the SI prefixes from `k` up and the binary ones,
 `Ki` to `Yi` (`kB`, `MiB`, `Gbit`).
 
+An absolute level such as `dBm` is a point of a scale, like `degC`: a relative level
+moves it (`10[dBm] + 3[dB]` = 13 dBm), two of them subtract to a relative level, and
+they do not add (to add powers, declare them in `W`). A level converts to and from its
+linear unit (`30[dBm]` is `1 W`; `dBV` and `dBuV` are field levels, `20 log10`). A level
+is written alone in a unit (`dBm/Hz` is an error; `dB/m` is fine).
+
 | Kind | Units |
 |---|---|
 | SI, with SI prefixes | `m` `g` `s` `A` `K` `mol` `cd` `rad` `N` `Pa` `J` `W` `C` `V` `ohm` `S` `F` `Wb` `T` `H` `Hz` `L` `t` `bar` `eV` `Wh` `cal` `Ah` `lm` `lx` |
@@ -65,6 +71,7 @@ Units are written in brackets (`5[mm]`, `9.81[m/s**2]`) and combine with `*`, `/
 | Angles | `deg` `arcmin` `arcsec` `mas` `sr` `rev` `rpm` |
 | Temperature | `degC` `degF` (points of a scale), `delta_degC` `delta_degF` (differences) |
 | Ratios | `percent` `ppm` |
+| Levels | `dB` `Np` `dex` `mag` (relative), `dBm` `dBW` `dBV` `dBuV` `ABmag` `STmag` (points of a scale) |
 | Imperial and US | `inch` `ft` `yd` `mi` `mil` `lb` `oz` `lbf` `psi` `ksi` `mph` `BTU` `hp` (mechanical) |
 | Other | `nmi` `kn` `angstrom` `ha` `atm` `Torr` `mmHg` `kgf` `dpt` `gauss` `Oe` |
 | Astronomy, with SI prefixes | `AU` `ly` `pc` `Jy` |

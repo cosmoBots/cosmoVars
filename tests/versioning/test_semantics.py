@@ -72,7 +72,7 @@ def test_header_holds_the_complete_semantics(tmp_path: Path, name: str) -> None:
     semantics = open_quietly(tmp_path / name).header.semantics
     assert semantics == current_semantics()
     assert "unset" not in (semantics.constants, semantics.units)
-    assert (semantics.engine, semantics.units, semantics.constants) == (1, 2, "cosmovars-1")
+    assert (semantics.engine, semantics.units, semantics.constants) == (1, 3, "cosmovars-1")
 
 
 @pytest.mark.req("REQ-SEM-006")
@@ -293,8 +293,8 @@ def test_compatibility_of_each_component(monkeypatch: pytest.MonkeyPatch) -> Non
 
 @pytest.mark.req("REQ-SEM-009")
 def test_a_store_of_units_edition_1_opens_quietly_and_moves_up(tmp_path: Path) -> None:
-    """Edition 2 only adds units (information, astronomy...): a store of edition 1 reads
-    the same, and its first write records edition 2."""
+    """Editions 2 and 3 only add units (information, astronomy, levels): a store of
+    edition 1 reads the same, and its first write records the current edition."""
     path = tmp_path / "p.cvstore"
     create(path).set("t.x", "2[m]")
     header_file = path / "store.json"
@@ -305,7 +305,7 @@ def test_a_store_of_units_edition_1_opens_quietly_and_moves_up(tmp_path: Path) -
     assert store.header.semantics.units == 1
     store.set("t.size", "1[MiB]", unit="kB")
     assert store.value("t.size") == pytest.approx(1048.576)
-    assert open_quietly(path).header.semantics.units == semantics.UNITS_EDITION == 2
+    assert open_quietly(path).header.semantics.units == semantics.UNITS_EDITION
 
 
 @pytest.mark.req("REQ-SEM-009")

@@ -51,6 +51,13 @@ def unit_catalogue() -> dict[str, Any]:
         entry: dict[str, Any] = {"factor": str(unit.factor), "dims": dims}
         if unit.offset:
             entry["offset"] = str(unit.offset)
+        if unit.level is not None:  # an absolute level (edition 3 on)
+            ref_dims = zip(native.BASE_DIMENSIONS, unit.level.dims, strict=True)
+            entry["level"] = {
+                "k": str(unit.level.k),
+                "reference": str(unit.level.reference),
+                "reference_dims": {d: str(e) for d, e in ref_dims if e},
+            }
         if unit.prefixes == native.PREFIX_GROUPS["+"]:
             entry["prefixable"] = True  # the SI prefixes
         elif unit.prefixes == native.PREFIX_GROUPS["+i"]:
@@ -78,12 +85,12 @@ def load(file: Path) -> dict[str, Any]:
     return data
 
 
-def readings(catalogue: dict[str, Any]) -> dict[str, tuple[str, dict[str, str], str]]:
+def readings(catalogue: dict[str, Any]) -> dict[str, tuple[Any, ...]]:
     """Every name a catalogue reads, with a prefix too, and what it means: SI factor,
-    dimensions and offset."""
+    dimensions, offset and level."""
     found = {}
     for name, unit in catalogue["units"].items():
-        meaning = (unit["factor"], unit["dims"], unit.get("offset", "0"))
+        meaning = (unit["factor"], unit["dims"], unit.get("offset", "0"), unit.get("level"))
         found[name] = meaning
     si = catalogue["prefixes"]
     groups = {  # the prefixes of each group, as edition 2 defines them (edition 1: SI only)
@@ -97,7 +104,7 @@ def readings(catalogue: dict[str, Any]) -> dict[str, tuple[str, dict[str, str], 
             continue
         for prefix, factor in groups[group].items():
             scaled = str(Fraction(factor) * Fraction(unit["factor"]))
-            found.setdefault(prefix + name, (scaled, unit["dims"], "0"))
+            found.setdefault(prefix + name, (scaled, unit["dims"], "0", None))
     return found
 
 

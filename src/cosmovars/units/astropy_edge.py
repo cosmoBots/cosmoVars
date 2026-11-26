@@ -28,7 +28,22 @@ def _special(name: str, u: Any) -> Any | None:
         "lbf": u.imperial.lbf,
         "psi": u.imperial.psi,
         "ppm": u.Unit(1e-6),
+        # Levels (astropy's logarithmic units): power levels and magnitudes as astropy
+        # has them; relative ones as its dB, dex and mag.
+        "dB": u.dB,
+        "dex": u.dex,
+        "mag": u.mag,
+        "dBm": u.dB(u.mW),
+        "dBW": u.dB(u.W),
+        "ABmag": u.ABmag,
+        "STmag": u.STmag,
     }.get(name)
+
+
+#: Units astropy cannot hold as we mean them, and the unit their values cross in: astropy
+#: takes 10 * log10 for every dB, so a field level (20 dBV = 10 V) crosses as its linear
+#: quantity; and it has no neper.
+_CROSSES_AS = {"dBV": "V", "dBuV": "uV", "Np": "dB"}
 
 
 def astropy_unit(unit: str) -> Any:
@@ -39,13 +54,18 @@ def astropy_unit(unit: str) -> Any:
 
     system = get_unit_system()
     terms = system.parse_unit(unit).terms  # type: ignore[attr-defined]
-    result: Any = u.dimensionless_unscaled
+    result: Any = None
     for name, exponent in terms:
         base = _special(name, u)
         if base is None:
             base = _named(name, _composite(system.parse_unit(name), u), u)
-        result = result * base ** (float(exponent) if exponent.denominator != 1 else int(exponent))
-    return result
+        power = (
+            base
+            if exponent == 1
+            else base ** (float(exponent) if exponent.denominator != 1 else int(exponent))
+        )
+        result = power if result is None else result * power  # a level cannot be scaled
+    return u.dimensionless_unscaled if result is None else result
 
 
 def _composite(native_unit: Any, u: Any) -> Any:
@@ -54,7 +74,8 @@ def _composite(native_unit: Any, u: Any) -> Any:
 
     bases = {
         "length": u.m, "mass": u.kg, "time": u.s, "current": u.A, "temperature": u.K,
-        "amount": u.mol, "luminosity": u.cd, "information": u.bit, "angle": u.rad,
+        "amount": u.mol, "luminosity": u.cd, "information": u.bit, "level": u.dB,
+        "decimal_ratio": u.dex, "angle": u.rad,
     }  # fmt: skip
     result: Any = u.Unit(float(native_unit.factor))
     for dimension, exponent in zip(BASE_DIMENSIONS, native_unit.dims, strict=True):
@@ -85,5 +106,15 @@ def _named(name: str, composite: Any, u: Any) -> Any:
 
 def to_astropy(value: float, unit: str | None) -> Any:
     """``value`` in ``unit`` (``""``/``None`` = dimensionless) as an ``astropy`` Quantity."""
-    u = require("astropy.units", extra="astropy", feature="astropy quantities")
-    return u.Quantity(value, astropy_unit(unit or ""))
+    require("astropy.units", extra="astropy", feature="astropy quantities")
+    from cosmovars.units import get_unit_system
+
+    system = get_unit_system()
+    terms = system.parse_unit(unit or "").terms  # type: ignore[attr-defined]
+    if any(name in _CROSSES_AS for name, _ in terms):
+        crossing = "*".join(
+            f"{_CROSSES_AS.get(name, name)}**{exponent}" for name, exponent in terms
+        )
+        value = system.to(system.quantity(value, unit or ""), crossing).magnitude
+        unit = system.format_unit(system.parse_unit(crossing))
+    return float(value) * astropy_unit(unit or "")  # a logarithmic unit gives its own class

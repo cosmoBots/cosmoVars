@@ -10,6 +10,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 ### Added
 - Units: imperial and US (`yd`, `mi`, `mil`, `lb`, `oz`, `mph`, `ksi`, `BTU`, `hp`), `nmi`, `kn`, `angstrom`, `ha`, `week`, `yr` (Julian), `atm`, `Torr`, `mmHg`, `kgf`, `Wh`, `cal`, `Ah`, `lm`, `lx`, `dpt`, `gauss`, `Oe`, astronomy (`AU`, `ly`, `pc`, `Jy`, `mas`) and information as a new dimension (`bit`, `B`, with the SI prefixes from `k` up and the binary ones: `kB`, `MiB`, `Gbit`). This is edition 2 of the units, compatible with edition 1: stores of edition 1 open as they were and record edition 2 on their next write.
 - Constants: IAU 2015 nominal values `GM_earth`, `GM_sun`, `R_earth`, `R_sun`, `L_sun`, and `M_earth`, `M_sun` (GM / G).
+- Logarithmic units: absolute levels `dBm`, `dBW`, `dBV`, `dBuV`, `ABmag`, `STmag` are points of a scale, like `degC`, and `dB`, `Np`, `dex`, `mag` their differences: `10[dBm] + 3[dB]` = 13 dBm, `13[dBm] - 10[dBm]` = 3 dB, `10[dBm] + 10[dBm]` is an error (declare powers in `W` to add them). Levels convert to and from their linear unit (`30[dBm]` → `1 W`) and do not compare with it. Edition 3 of the units, compatible with editions 1 and 2.
 - The README lists every unit and constant.
 - README section "Stability": what is stable (stored data first, then the core API and commands) and what is experimental (variants, mounts, `adopt_semantics`, the service and their commands). Experimental objects say so in a paragraph of their docstring that starts with `Experimental:`, and experimental commands and options in their help.
 - CLI for versioning. Revisions are written `r42` and tags by their name; the commands that write print the new revision and every value that changed, and exit with 3 on conflicts under the default `--on-conflict fail`, like `import`:
@@ -90,6 +91,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 - `radians()` and `degrees()`: the unit of the angle says it (`30[deg]`). Their names stay reserved.
 
 ### Changed
+- `abs()` and `hypot()` of a point of a scale (`degC`, a level) are an error: the result depends on the origin of the scale.
 - `percent` and `ppm` become their factor in a product or quotient with other units: `10[m]*50[percent]` is `5 m` (it was `500 m*percent`); alone they stay (`5[percent/K]*10[K]` is `50 percent`). The unit of a result without a declared unit follows its first operand (`2[m]*3[mm]` is in `m**2`).
 - `//` and `%` take quantities of one dimension: `1[m] // 300[mm]` is 3 and `1[m] % 300[mm]` is `0.1 m`. A quotient within the comparison rule of a whole number counts as that number, also between plain floats (`0.3 // 0.1` is 3).
 - A number written as the argument of `sin`, `cos` or `tan` (`sin(30)`) is an error: write `30[deg]` or `30[rad]`. A computed plain value is still radians.

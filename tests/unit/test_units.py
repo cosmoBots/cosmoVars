@@ -317,7 +317,7 @@ def test_units_of_edition_2(
     ("name", "readable"),
     [
         ("kB", True), ("MiB", True), ("Kibit", True), ("Gbit", True),
-        ("dB", False), ("mB", False), ("ubit", False),  # information: from kilo up
+        ("dB", True), ("mB", False), ("ubit", False),  # information from kilo up: dB is decibel
         ("Mim", False), ("KiJ", False),  # binary prefixes: information only
         ("nmi", True), ("kmi", False), ("Myr", False),  # mi and yr take no prefix
         ("kWh", True), ("mAh", True), ("kcal", True), ("Mpc", True), ("mJy", True),

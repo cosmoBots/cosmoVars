@@ -454,6 +454,8 @@ class Store(ParameterSpace):
             system.parse_unit(unit)  # UnitError for unknown units
             if system.is_compatible(unit, "K"):
                 raise ModelError(f"temperatures have no default unit ({unit!r}): REQ-UNI-006")
+            if difference_unit(system, unit) != system.format_unit(system.parse_unit(unit)):
+                raise ModelError(f"points of a scale have no default unit ({unit!r})")
             if system.is_dimensionless(unit) and not system.is_angle(unit):
                 raise ModelError(f"{unit!r} is not a unit of any dimension")
             for other in units[:i]:

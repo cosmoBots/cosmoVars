@@ -244,20 +244,14 @@ class _Evaluator:
         return True
 
     def _compare_pair(self, op: ast.cmpop, left: Any, right: Any) -> bool:
-        """Numbers and quantities compare under one rule (``close``): the right operand
-        in the unit of the left one, points by absolute value. Text and booleans
+        """Numbers and quantities compare under one rule (``close``). Quantities compare
+        as their unit system says (the native one: in the unit of the left operand, points
+        by absolute value, never a level with a linear quantity). Text and booleans
         compare as Python does."""
         numeric = [_is_quantity(v) or _is_number(v) for v in (left, right)]
-        if not all(numeric):
+        if not all(numeric) or _is_quantity(left) or _is_quantity(right):
             return bool(_COMPARE[type(op)](left, right))
-        if _is_quantity(left) or _is_quantity(right):
-            left, right = (
-                v if _is_quantity(v) else self.units.quantity(v, "1") for v in (left, right)
-            )
-            a, b = left.magnitude, self.units.to(right, left.unit).magnitude
-        else:
-            a, b = left, right
-        return _ORDER[type(op)](a, b)
+        return _ORDER[type(op)](left, right)
 
     @staticmethod
     def _boolean(value: Any, op: str) -> bool:
@@ -388,6 +382,7 @@ class _Functions:
         return math.log10(self._scalar(x))
 
     def f_hypot(self, *args: Any) -> Any:
+        self._no_point("hypot", args[0])
         values = self._same_unit(*args)
         magnitude = math.hypot(*values)
         first = args[0]
@@ -395,7 +390,15 @@ class _Functions:
 
     # --- rounding and comparison -----------------------------------------------------
     def f_abs(self, x: Any) -> Any:
+        self._no_point("abs", x)
         return self._map(x, abs)
+
+    def _no_point(self, name: str, value: Any) -> None:
+        """``abs(-10[degC])`` or ``hypot`` of ``dBm``: the result would depend on the
+        origin of the scale."""
+        if _is_quantity(value) and _is_point(value):
+            unit = self.units.format_unit(value.unit)
+            raise UnitError(f"{name}() of {unit!r} depends on the origin of its scale")
 
     def f_floor(self, x: Any, step: Any = None) -> Any:
         return self._rounded("floor", math.floor, x, step)
@@ -461,10 +464,15 @@ class _Functions:
         """Magnitudes of ``args`` expressed in the unit of the first one."""
         first = args[0]
         if _is_quantity(first):
-            return [
-                float(self.units.to(self._as_quantity(a, first), first.unit).magnitude)
-                for a in args
-            ]
+            values = []
+            for value in args:
+                quantity = self._as_quantity(value, first)
+                converted = self.units.to(quantity, first.unit)  # its own error first
+                if not self.units.is_compatible(quantity.unit, first.unit):  # level and linear
+                    a, b = (self.units.format_unit(q.unit) for q in (first, quantity))
+                    raise UnitError(f"cannot mix {a} and {b}: a level and a linear quantity")
+                values.append(float(converted.magnitude))
+            return values
         for value in args:
             if _is_quantity(value):
                 raise UnitError("cannot mix quantities and plain numbers")
