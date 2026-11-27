@@ -1,6 +1,6 @@
 # Estudio: sitio de documentación generada
 
-> Estado: **pendiente de discutir** (2026-11-22). El autor quiere, en algún momento, documentación generada "tipo Sphinx, MkDocs o similar". Este estudio compara las opciones y termina con una recomendación (§7) y unas preguntas abiertas (§8). No se implementa nada ni se añaden dependencias hasta decidir.
+> Estado: **decidido** (2026-11-27): Sphinx con MyST, myst-nb y el tema PyData, en [ADR-0021](../adr/0021-documentation-site.md). Antes se probó MkDocs Material (2026-11-26) y se descartó por lo que cuenta §3.2. Texto original (2026-11-22): El autor quiere, en algún momento, documentación generada "tipo Sphinx, MkDocs o similar". Este estudio compara las opciones y termina con una recomendación (§7) y unas preguntas abiertas (§8). No se implementa nada ni se añaden dependencias hasta decidir.
 
 ## 1. Punto de partida
 

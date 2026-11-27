@@ -1,0 +1,51 @@
+# ADR-0021: Sitio de documentación
+
+- **Estado**: Accepted
+- **Fecha**: 2026-11-27
+- **Requisitos relacionados**: —
+
+## Contexto
+Antes de publicar 0.1.0, quien use cosmovars necesita algo más que el README: la referencia de la API, los ejemplos y la ayuda de la CLI, en una web (GitHub Pages). La documentación de diseño (`docs/`) es en español y para quien desarrolla; lo que lee un usuario es en inglés (AGENTS.md, "Idioma"). Las opciones se compararon en el [estudio del sitio de documentación](../studies/documentation-site.md).
+
+Los docstrings son prosa con el marcado de Sphinx (``` ``literal`` ```, 214 roles `:class:`/`:meth:`…, bloques `::`), sin secciones `Args:`/`Returns:`, y tenían 315 referencias a ADRs y requisitos.
+
+El 2026-11-26 se acordó primero MkDocs Material (M1–M10) y se montó. Al construir, MkDocs y Material avisan de su futuro: MkDocs no tiene mantenimiento, y Material deja de tenerlo el 5 de mayo de 2027 y propone Zensical, que aún no soporta gen-files ni notebooks. El 2026-11-27 se cambió a Sphinx, como recomendaba el estudio, buscando la herramienta con más continuidad.
+
+## Propuesta
+**Sphinx** con autodoc, MyST (páginas en Markdown), myst-nb (notebooks) y el tema PyData:
+
+1. Fuentes en `website/` (`docs/` sigue siendo el diseño), con `conf.py`; se construye en `site/`, que git ignora. El README y el CHANGELOG entran con `{include}` de MyST: el README marca sus secciones con comentarios `<!-- docs:intro:start -->`. `conf.py` escribe antes de leer las fuentes las páginas que salen del repositorio, también ignoradas: `examples/` (los notebooks y su README) y `cli.md` (la ayuda de argparse de cada comando).
+2. Menú en inglés: Units and constants, Stability, Examples, Command line, API reference y Changelog. `docs/` no entra; la portada enlaza al repositorio.
+3. Referencia de la API por áreas (`website/api/*.rst`, directivas de autodoc), solo con los `__all__` de los módulos públicos (`cosmovars`, `cosmovars.expr`, `cosmovars.io`, `cosmovars.units`). `tests/architecture/test_docs_site.py` exige que cada nombre público tenga página y que cada página esté en el índice.
+4. **Los docstrings siguen en reST con roles de Sphinx**, que autodoc convierte en enlaces.
+5. **Sin referencias ADR/REQ en los docstrings**: los de módulo y clase las dejan en un comentario `# Design: ADR-…` tras el docstring; los de función y atributo, ninguna (los tests trazan los requisitos con `req`). Los comentarios `#:` no se publican y las conservan.
+6. El párrafo `Experimental:` se queda en el docstring (lo comprueba `test_stability.py`); `conf.py` lo muestra como un aviso (`autodoc-process-docstring`).
+7. Los notebooks se muestran con las salidas guardadas (`nb_execution_mode = "off"`).
+8. Dependencias en el grupo `docs` (`sphinx`, `pydata-sphinx-theme`, `myst-parser`, `myst-nb`), fuera de `dev`.
+9. CI: job `docs` con `sphinx-build -W`; `.github/workflows/docs.yml` publica en GitHub Pages en cada push a `main`.
+10. Una sola versión de la web, la última; `sphinx-multiversion` o Read the Docs si hacen falta varias.
+
+## Alternativas consideradas
+### A. MkDocs Material (montado el 2026-11-26 y descartado)
+- Pros: páginas en Markdown, buen aspecto de serie.
+- Contras: obligaba a reescribir los roles de los docstrings; MkDocs sin mantenimiento y Material con fin de soporte en mayo de 2027.
+
+### B. Zensical (sucesor de Material)
+- Pros: mismo equipo que Material, lee `mkdocs.yml`, rápido.
+- Contras: versiones 0.0.x; sin gen-files ni notebooks; los enlaces cruzados de mkdocstrings llegaron tarde.
+
+### C. Un fork de MkDocs 1.x (ProperDocs, MkDocs NG)
+- Contras: solo mantienen el núcleo; Material llega igual a su fin.
+
+### D. Quarto con quartodoc o Great Docs (Posit)
+- Pros: respaldo de una empresa, notebooks de primera clase.
+- Contras: un binario fuera del ecosistema Python; quartodoc sin versiones desde junio de 2025 y Great Docs muy nuevo.
+
+## Consecuencias
+- Un docstring nuevo se escribe en reST con roles de Sphinx y sin ADR/REQ (AGENTS.md).
+- Un nombre público nuevo necesita su línea en una página de `website/api/`.
+- Tema PyData en lugar de Furo (el del estudio): lo usan NumPy y pandas y tiene más comunidad detrás; Furo depende sobre todo de una persona.
+
+## Preguntas abiertas
+- `nitpicky` (aviso por cada referencia rota) daba 85 avisos el 2026-11-27: tipos de la stdlib en las firmas, que se resuelven con intersphinx, y tipos que la API devuelve sin exportarlos (`Revision`, `Tag`, `Change`, `ParameterSpace`, `Overlay`, `OnConflict`). Activarlo exige exportar o documentar esos tipos.
+- La API REST (`docs/api/openapi.yaml`) entra en M5, con una página Redoc (estudio, §6.3).

@@ -27,6 +27,7 @@ Este fichero sigue la convención `AGENTS.md`, que leen varios asistentes de IA.
 | Términos | `docs/glossary.md` |
 | Tests y trazabilidad | `docs/testing.md` |
 | Workflow y entornos | `docs/development.md`, `CONTRIBUTING.md` |
+| Web para usuarios (inglés) | `website/` (Sphinx, ADR-0021) |
 
 ## Convenciones del código (`src/cosmovars/`)
 - **Dependencias entre módulos** (ADR-0019, `docs/architecture.md` §2): grupos base → núcleo → formatos → entradas, cada uno importa del suyo o de uno inferior; sin ciclos dentro del núcleo; `units` y `model` solo importan base, y `expr` solo base y `units.base`. Un paquete nuevo del núcleo no se declara en ninguna tabla; uno de base, formatos o entradas va en `GROUPS` de `tests/architecture/test_layering.py`.
@@ -38,6 +39,7 @@ Este fichero sigue la convención `AGENTS.md`, que leen varios asistentes de IA.
 - Expresiones: unidades solo con corchetes (`5[mm]`), nunca `eval`/`compile` (ADR-0003). Hojas de cálculo nunca con fórmulas nativas (ADR-0009).
 - Unidades: motor propio, solo stdlib, detrás del puerto `UnitSystem` (ADR-0004).
 - mypy strict y API pública documentada (`tests/architecture/test_public_api.py`).
+- **Docstrings en reST** (ADR-0021): se publican en la web con Sphinx. Referencias con roles (`:class:`~cosmovars.errors.UnitError``, `:meth:`Store.set``) y código con doble comilla invertida; sin referencias ADR/REQ, que van en un comentario `# Design: ADR-…` tras el docstring de módulo o clase. Un nombre público nuevo se añade a una página de `website/api/` (`tests/architecture/test_docs_site.py`).
 - **API experimental** (sección "Stability" del README): un párrafo `Experimental:` en el docstring y `experimental` en la ayuda de la CLI. La lista vive en `tests/architecture/test_stability.py`, que también rechaza notas fuera de la lista; al cambiar qué es experimental, se actualizan el test y el README.
 
 ## Tests (`tests/`)

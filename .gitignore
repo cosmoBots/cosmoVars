@@ -41,3 +41,7 @@ Thumbs.db
 
 # Output of the example notebooks
 /examples/output/
+
+# Documentation site build (site/) and the notebook outputs myst-nb extracts
+/site/
+/jupyter_execute/

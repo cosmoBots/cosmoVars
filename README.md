@@ -1,5 +1,6 @@
 # cosmovars
 
+<!-- docs:intro:start -->
 Manager of named parameters with a type, a unit and a mathematical expression, in the style of the parameter tables of a parametric CAD. Meant to be used as a **Python library** and as a **service** (e.g. integrated into cosmoSys).
 
 ```python
@@ -18,6 +19,7 @@ store.find("length")  # ['chassis.length', 'chassis.total_length']
 cosmovars eval projA.cvstore chassis.total_length   # chassis.total_length = 1230 mm
 cosmovars export projA.cvstore chassis.ods          # for LibreOffice; also .csv, .json, .xlsx, .yaml
 ```
+<!-- docs:intro:end -->
 
 ## Status
 **M4 — versioning.** On top of the core (tables, parameters with units and expressions, dependency graph, incremental evaluation and immutable snapshots): sessions, private copies of the store that are committed in one revision, rebased automatically when someone else wrote meanwhile, with conflicts decided by the caller, and safe to use from several threads; history (`log`, `at`, `diff`, `revert`) and tags that freeze values; variants, named scenarios that follow the main line or are pinned to a tag, and can be promoted to it; mounts, other stores read as namespaces with local overrides; stores saved as a directory of JSON files, meant for git, or as a SQLite file with history; import and export in CSV, JSON and ODS, plus XLSX and YAML as extras; three-way import of edited sheets; search; and the `cosmovars` command (`check`, `eval`, `find`, `set`, `export`, `import`, `log`, `diff`, `revert`, `tag`, `variant`, `mount`, `adopt-semantics`, `serve`). See the [examples](examples/README.md): Jupyter notebooks on getting started, mechanics and structures, mechatronics, optical systems, files, exchange and the command line, sessions, and versions, variants and mounts. Tests of future milestones are `xfail(strict=True)` and turn on as they are implemented.
@@ -31,6 +33,7 @@ The design documentation is in Spanish:
 [Contributing](CONTRIBUTING.md) is in English.
 
 ## Stability
+<!-- docs:stability:start -->
 cosmovars promises more about stored data than about its API: stores outlive the scripts
 that write them. Within 0.x, *stable* means no breaking change without a note in the
 [changelog](CHANGELOG.md), with a migration when it touches stored data; *experimental*
@@ -50,8 +53,10 @@ means it may change or go away in any release without that process.
   `ResolvedValue.origin`; `adopt_semantics`; the network service; the commands `variant`,
   `mount`, `adopt-semantics` and `serve`, and the `--variant` options. Their docstrings
   and help say so.
+<!-- docs:stability:end -->
 
 ## Units and constants
+<!-- docs:units:start -->
 Units are written in brackets (`5[mm]`, `9.81[m/s**2]`) and combine with `*`, `/` and
 `**`; `1` is "no unit" (`1/s`). The SI prefixes go from `q` to `Q`, with micro written
 `u` (`um`). Units of information take the SI prefixes from `k` up and the binary ones,
@@ -82,6 +87,7 @@ Constants are read from the table `const` (`const.g0`):
 |---|---|
 | CODATA 2022 | `c` `h` `hbar` `k_B` `N_A` `R` `q_e` `G` `eps0` `mu0` `sigma_SB`, and `g0` (standard gravity) |
 | IAU 2015, nominal | `GM_earth` `GM_sun` `R_earth` (equatorial) `R_sun` `L_sun`, and `M_earth` `M_sun` (GM / G) |
+<!-- docs:units:end -->
 
 ## Installation (development)
 ```bash

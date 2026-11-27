@@ -7,6 +7,9 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 
 ## [Unreleased]
 
+### Added
+- Documentation site built with Sphinx and published to GitHub Pages: the README sections, the example notebooks, the help of every command and an API reference generated from the docstrings (`uv run --group docs sphinx-build -b html website site`).
+
 ## [0.1.0] - 2026-11-26
 
 First release. The README section "Stability" says which parts are stable and which are experimental.
