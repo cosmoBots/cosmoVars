@@ -24,6 +24,7 @@ El 2026-11-26 se acordó primero MkDocs Material (M1–M10) y se montó. Al cons
 8. Dependencias en el grupo `docs` (`sphinx`, `pydata-sphinx-theme`, `myst-parser`, `myst-nb`, `ipykernel` para ejecutar los tutoriales), fuera de `dev`.
 9. CI: job `docs` con `sphinx-build -W`; `.github/workflows/docs.yml` publica en GitHub Pages en cada push a `main`.
 10. Una sola versión de la web, la última; `sphinx-multiversion` o Read the Docs si hacen falta varias.
+11. **Toda referencia resuelve** (`nitpicky = True`, 2026-11-27): con `-W`, una referencia rota hace fallar el build. Los tipos de la stdlib enlazan a la documentación de Python con intersphinx, cuyo inventario se descarga en cada build (sin red, el build falla). `ParameterSpace` y `Backend`, internos pero presentes en firmas públicas, están en `nitpick_ignore`; las bases internas (`Overlay`, `ParameterSpace`) no se muestran (`autodoc-process-bases`), y el `<factory>` de los campos con `default_factory` se escribe `...`, que Sphinx sí puede analizar.
 
 ## Alternativas consideradas
 ### A. MkDocs Material (montado el 2026-11-26 y descartado)
@@ -49,5 +50,4 @@ El 2026-11-26 se acordó primero MkDocs Material (M1–M10) y se montó. Al cons
 - Tema PyData en lugar de Furo (el del estudio): lo usan NumPy y pandas y tiene más comunidad detrás; Furo depende sobre todo de una persona.
 
 ## Preguntas abiertas
-- `nitpicky` (aviso por cada referencia rota) daba 85 avisos el 2026-11-27: tipos de la stdlib en las firmas, que se resuelven con intersphinx, y tipos que la API devuelve sin exportarlos (`Revision`, `Tag`, `Change`, `ParameterSpace`, `Overlay`, `OnConflict`). Activarlo exige exportar o documentar esos tipos. El 2026-11-27 se exportaron `Revision`, `Change`, `Entity`, `Operation`, `OperationKind`, `Tag` y `OnConflict`; quedan `ParameterSpace` y `Backend`, que no se exportan (una clase base y el punto de extensión de la persistencia), y los tipos de la stdlib.
 - La API REST (`docs/api/openapi.yaml`) entra en M5, con una página Redoc (estudio, §6.3).

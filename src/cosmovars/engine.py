@@ -54,7 +54,7 @@ class Snapshot(Mapping[str, ResolvedValue]):
     references (``"chasis.largo"``).
 
     A snapshot produced by an evaluation shares everything unchanged with the previous
-    one (:class:`~cosmovars._layered.Layered`), so a write costs proportionally to what
+    one, so a write costs proportionally to what
     it affects and not to the size of the store.
     """
 

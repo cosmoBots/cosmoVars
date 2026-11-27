@@ -38,7 +38,7 @@ class Semantics:
     """Everything that can change a resolved value besides the definitions.
 
     Each component has editions. A store pinned to editions this cosmovars
-    declares compatible (:func:`compatible`) evaluates as before and takes writes, which
+    declares compatible evaluates as before and takes writes, which
     move its header up to the current editions; any other is not available.
     """
 

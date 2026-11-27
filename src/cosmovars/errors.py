@@ -67,7 +67,7 @@ class UpstreamError(EvaluationError):
     """A parameter this one depends on is in error.
 
     ``cause`` is the qualified name of that parameter (``"table.name"``), as text like
-    :attr:`UnresolvedReferenceError.ref`: ``model`` imports this module, so this one
+    the ``ref`` of :class:`UnresolvedReferenceError`: ``model`` imports this module, so this one
     cannot use :class:`~cosmovars.model.Ref`.
     """
 

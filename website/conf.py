@@ -33,7 +33,17 @@ project = "cosmovars"
 copyright = "2026, the cosmovars authors"
 release = version = cosmovars.__version__
 
-extensions = ["sphinx.ext.autodoc", "myst_nb"]
+extensions = ["sphinx.ext.autodoc", "sphinx.ext.intersphinx", "myst_nb"]
+
+# Every reference must resolve (with -W, a broken one fails the build). Types of the
+# standard library link to the Python documentation, whose inventory the build downloads.
+nitpicky = True
+intersphinx_mapping = {"python": ("https://docs.python.org/3", None)}
+# Internal types that public signatures still name; they are not exported (ADR-0021).
+nitpick_ignore = [
+    ("py:class", "cosmovars.overlay.ParameterSpace"),  # TableView(space=…), RevisionView
+    ("py:class", "cosmovars.backends.base.Backend"),  # Store(backend=…)
+]
 exclude_patterns = ["_build", "**/.ipynb_checkpoints"]
 myst_enable_extensions = ["colon_fence"]
 myst_heading_anchors = 3
@@ -201,7 +211,44 @@ def _check_published(app: Any, env: Any) -> None:
                 )
 
 
+_FACTORY = re.compile(r"\s*=\s*<factory>")
+
+
+def _no_factory_default(
+    app: Any,
+    what: str,
+    name: str,
+    obj: Any,
+    options: Any,
+    signature: str | None,
+    return_annotation: str | None,
+) -> tuple[str | None, str | None] | None:
+    """Write a dataclass field with ``default_factory`` as ``= ...``, not ``=<factory>``.
+
+    ``<factory>`` is not Python, so Sphinx cannot parse the signature: it shows it as
+    text, with its ``~module.Name`` references raw and its types unlinked.
+    """
+    if signature is None or "<factory>" not in signature:
+        return None
+    return _FACTORY.sub(" = ...", signature), return_annotation
+
+
+def _public_bases(app: Any, name: str, obj: Any, options: Any, bases: list[Any]) -> None:
+    """Show only public bases: ``Overlay`` or ``ParameterSpace`` tell a reader nothing.
+
+    With none left, ``object``, as for any other class (an empty list prints "Bases:").
+    """
+    bases[:] = [
+        base
+        for base in bases
+        if not base.__module__.startswith("cosmovars")
+        or base in (getattr(cosmovars, n) for n in cosmovars.__all__)
+    ] or [object]
+
+
 def setup(app: Any) -> None:
+    app.connect("autodoc-process-bases", _public_bases)
     app.connect("autodoc-process-docstring", _experimental_box)
     app.connect("autodoc-process-docstring", _no_builtin_docstring)
+    app.connect("autodoc-process-signature", _no_factory_default)
     app.connect("env-check-consistency", _check_published)

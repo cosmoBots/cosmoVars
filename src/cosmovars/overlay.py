@@ -197,10 +197,10 @@ class ParameterSpace:
 
 
 class TableView:
-    """A table of a :class:`ParameterSpace`, addressed with relative parameter names.
+    """A table of a store, session or variant, addressed with relative parameter names.
 
-    Live, not a copy: every call delegates to the space (store, session or variant) with
-    the name qualified as ``<table>.<name>``. Holds no state besides the table name.
+    Live, not a copy: every call delegates to the store, session or variant with the
+    name qualified as ``<table>.<name>``. Holds no state besides the table name.
     """
 
     __slots__ = ("name", "space")
@@ -243,7 +243,7 @@ class TableView:
         max: str | None = None,
         meta: Mapping[str, Any] | None = None,
     ) -> None:
-        """Create or update a parameter; see :meth:`ParameterSpace.set`."""
+        """Create or update a parameter; see :meth:`Store.set() <cosmovars.Store.set>`."""
         self.space.set(
             self.ref(name),
             expression,
@@ -260,11 +260,11 @@ class TableView:
         )
 
     def delete(self, name: str) -> None:
-        """Delete a parameter; see :meth:`ParameterSpace.delete`."""
+        """Delete a parameter; see :meth:`Store.delete() <cosmovars.Store.delete>`."""
         self.space.delete(self.ref(name))
 
     def rename(self, name: str, new_name: str) -> None:
-        """Rename a parameter; see :meth:`ParameterSpace.rename`."""
+        """Rename a parameter; see :meth:`Store.rename() <cosmovars.Store.rename>`."""
         self.space.rename(self.ref(name), new_name)
 
     def parameter(self, name: str) -> Parameter:
@@ -272,15 +272,15 @@ class TableView:
         return self.space.parameter(self.ref(name))
 
     def value(self, name: str) -> Any:
-        """Resolved value; see :meth:`ParameterSpace.value`."""
+        """Resolved value; see :meth:`Store.value() <cosmovars.Store.value>`."""
         return self.space.value(self.ref(name))
 
     def unit(self, name: str) -> str:
-        """Unit of the value; see :meth:`ParameterSpace.unit`."""
+        """Unit of the value; see :meth:`Store.unit() <cosmovars.Store.unit>`."""
         return self.space.unit(self.ref(name))
 
     def quantity(self, name: str) -> Any:
-        """The value as an astropy quantity; see :meth:`ParameterSpace.quantity`."""
+        """As an astropy quantity; see :meth:`Store.quantity() <cosmovars.Store.quantity>`."""
         return self.space.quantity(self.ref(name))
 
 
