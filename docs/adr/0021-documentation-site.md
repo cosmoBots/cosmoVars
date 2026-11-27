@@ -49,5 +49,5 @@ El 2026-11-26 se acordó primero MkDocs Material (M1–M10) y se montó. Al cons
 - Tema PyData en lugar de Furo (el del estudio): lo usan NumPy y pandas y tiene más comunidad detrás; Furo depende sobre todo de una persona.
 
 ## Preguntas abiertas
-- `nitpicky` (aviso por cada referencia rota) daba 85 avisos el 2026-11-27: tipos de la stdlib en las firmas, que se resuelven con intersphinx, y tipos que la API devuelve sin exportarlos (`Revision`, `Tag`, `Change`, `ParameterSpace`, `Overlay`, `OnConflict`). Activarlo exige exportar o documentar esos tipos.
+- `nitpicky` (aviso por cada referencia rota) daba 85 avisos el 2026-11-27: tipos de la stdlib en las firmas, que se resuelven con intersphinx, y tipos que la API devuelve sin exportarlos (`Revision`, `Tag`, `Change`, `ParameterSpace`, `Overlay`, `OnConflict`). Activarlo exige exportar o documentar esos tipos. El 2026-11-27 se exportaron `Revision`, `Change`, `Entity`, `Operation`, `OperationKind`, `Tag` y `OnConflict`; quedan `ParameterSpace` y `Backend`, que no se exportan (una clase base y el punto de extensión de la persistencia), y los tipos de la stdlib.
 - La API REST (`docs/api/openapi.yaml`) entra en M5, con una página Redoc (estudio, §6.3).

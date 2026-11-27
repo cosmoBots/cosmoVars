@@ -45,8 +45,10 @@ means it may change or go away in any release without that process.
   not frozen).
 - **Stable API**: `Store` (opening and creating, tables, `set`/`delete`/`rename`/`lock`,
   reads, `find`, `snapshot`, `update`/`transaction`); `TableView`, `Snapshot`,
-  `ResolvedValue`, `ErrorInfo`, `Notice` and the exceptions; sessions; history and tags
-  (`log`, `at`, `diff`, `revert`, `tag`); import and export with their columns; the
+  `ResolvedValue`, `ErrorInfo`, `Notice` and the exceptions; sessions and `OnConflict`;
+  history and tags (`log`, `at`, `diff`, `revert`, `tag`) with what they return
+  (`Revision`, `Change`, `Entity`, `Operation`, `OperationKind`, `Tag`), except the
+  fields and kinds that only mounts and variants use; import and export with their columns; the
   commands `check`, `eval`, `find`, `set`, `export`, `import`, `log`, `diff`, `revert` and
   `tag`.
 - **Experimental**: variants (expected to become stable in 0.2); mounts and

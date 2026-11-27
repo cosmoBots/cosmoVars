@@ -17,20 +17,31 @@ from cosmovars.semantics import Semantics, StoreHeader
 
 
 class Entity(enum.StrEnum):
-    """What a :class:`Change` is about, and what its ``key``, ``before`` and ``after`` hold."""
+    """What a :class:`Change` is about, and what its ``key``, ``before`` and ``after`` hold.
 
-    PARAMETER = "parameter"  # key: Ref; before/after: Parameter
-    TABLE = "table"  # key: TableKey; before/after: the description (str)
-    # key: the setting name, "default_units" (a tuple of units) or "semantics" (a Semantics,
-    # ADR-0016); before/after: its value
+    A table is keyed by ``(path, name)``: the tuple of its namespaces (``()`` for the
+    root) and its name. ``OVERRIDE`` and ``MOUNT`` come from mounts and variants, and are
+    as experimental as they are.
+    """
+
+    # Design: ADR-0008, ADR-0015, ADR-0016.
+
+    #: A parameter: ``key`` is its :class:`~cosmovars.Ref`; ``before`` and ``after`` its
+    #: :class:`~cosmovars.Parameter`.
+    PARAMETER = "parameter"
+    #: A table: ``key`` is ``(path, name)``; ``before`` and ``after`` its description.
+    TABLE = "table"
+    #: A setting of the store: ``key`` is its name, ``"default_units"`` (a tuple of units)
+    #: or ``"semantics"`` (a :class:`~cosmovars.Semantics`); ``before`` and ``after`` its
+    #: value.
     SETTING = "setting"
-    # An override of something the line does not own: key: a Ref (or, in a variant, a
-    # TableKey); before/after: the override (as for PARAMETER or TABLE), None for none. In
-    # a variant it only releases one (after None): its writes are its overlay. On the main
-    # line it is the host's override of a mounted parameter (ADR-0015).
+    #: An override of something the line does not own: on the main line, the host's
+    #: override of a mounted parameter (``key``: a :class:`~cosmovars.Ref`); in a variant,
+    #: the release of one of its changes (``key``: a :class:`~cosmovars.Ref` or a table,
+    #: ``after``: ``None``). ``before`` and ``after`` as for a parameter or a table.
     OVERRIDE = "override"
-    # key: the mount name; before/after: its MountRef (what it follows), None for none
-    # (ADR-0015). Its copy of the source changes as PARAMETER and TABLE changes.
+    #: A mount: ``key`` is its name; ``before`` and ``after`` what it follows, ``None`` for
+    #: none. The copy of its source changes as ``PARAMETER`` and ``TABLE`` changes.
     MOUNT = "mount"
 
 
@@ -46,32 +57,59 @@ class Change:
 
     # Design: ADR-0008.
 
+    #: What changed, which says what ``key``, ``before`` and ``after`` hold.
     entity: Entity
+    #: Which one: a :class:`~cosmovars.Ref`, a table ``(path, name)`` or a name.
     key: Ref | TableKey | str
+    #: Its state in the parent revision; ``None`` if it did not exist.
     before: Any
+    #: Its state in this revision; ``None`` if it was removed.
     after: Any
 
 
 class OperationKind(enum.StrEnum):
-    """What was asked for, as recorded in :attr:`Revision.operations`."""
+    """What was asked for, as recorded in :attr:`Revision.operations`.
 
+    ``RESET``, ``MOUNT``, ``UPDATE_MOUNT`` and ``PROMOTE`` come from mounts and variants,
+    and are as experimental as they are.
+    """
+
+    # Design: ADR-0008, ADR-0018.
+
+    #: ``set()`` of the parameter ``target``.
     SET = "set"
+    #: ``delete()`` of the parameter ``target``.
     DELETE = "delete"
-    RENAME = "rename"  # detail: {"to": new reference}
+    #: ``rename()`` of the parameter ``target``; ``detail``: ``{"to": new reference}``.
+    RENAME = "rename"
+    #: ``lock()`` of the parameter ``target``.
     LOCK = "lock"
+    #: ``unlock()`` of the parameter ``target``.
     UNLOCK = "unlock"
+    #: ``create_table()`` of the table ``target``.
     CREATE_TABLE = "create_table"
+    #: ``delete_table()`` of the table ``target``.
     DELETE_TABLE = "delete_table"
-    RENAME_TABLE = "rename_table"  # detail: {"to": new table}
+    #: ``rename_table()`` of the table ``target``; ``detail``: ``{"to": new table}``.
+    RENAME_TABLE = "rename_table"
+    #: ``set_table_description()`` of the table ``target``.
     SET_TABLE_DESCRIPTION = "set_table_description"
-    DEFAULT_UNITS = "default_units"  # ADR-0018
+    #: ``set_default_units()``; ``target``: the new units, separated by spaces.
+    DEFAULT_UNITS = "default_units"
+    #: ``mount()`` of the mount ``target``; ``detail`` as for ``UPDATE_MOUNT``.
     MOUNT = "mount"
+    #: ``adopt_semantics()``.
     SEMANTICS = "semantics"
-    REVERT = "revert"  # target: the reverted revision, "r42"
-    RESET = "reset"  # target: the parameter or table that follows the base again
-    # target: the mount; detail: {"track": what it follows now, "revision": of the source}
+    #: ``revert()``; ``target``: the reverted revision, as ``"r42"``.
+    REVERT = "revert"
+    #: ``reset()``; ``target``: the parameter or table that follows its base again.
+    RESET = "reset"
+    #: ``update_mount()`` of the mount ``target``; ``detail``: ``{"track": what it
+    #: follows now, "revision": the revision of the source}``.
     UPDATE_MOUNT = "update_mount"
-    PROMOTE = "promote"  # target: the variant; detail: {"head": its revision promoted}
+    #: ``promote()`` of the variant ``target``; ``detail``: ``{"head": its revision
+    #: promoted}``.
+    PROMOTE = "promote"
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,25 +117,37 @@ class Operation:
     """An operation the user asked for, for the history (``log``, UI). Informative only:
     nothing rebuilds, undoes or compares revisions from it; :attr:`Revision.changes` does."""
 
+    #: What was asked for.
     kind: OperationKind
+    #: The parameter, table, mount or variant it was asked on.
     target: str = ""
+    #: More about it, depending on ``kind`` (see :class:`OperationKind`).
     detail: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
 class Revision:
-    """An immutable entry of the append-only history."""
+    """An immutable entry of the append-only history, as :meth:`Store.log()
+    <cosmovars.Store.log>` gives it."""
 
+    #: Its number, from 1, increasing in each store (``r42`` on the command line).
     id: int
+    #: The revision it was made on; ``None`` for the first one.
     parent: int | None
+    #: Who wrote it, as given to the write (``""`` if nobody was).
     author: str
+    #: When it was written, in UTC.
     timestamp: datetime
+    #: The message given to the write.
     message: str
+    #: The semantics that computed its values.
     semantics: Semantics
+    #: What it changed: the net difference from ``parent``.
     changes: Sequence[Change]
+    #: What was asked for, in order; informative only.
     operations: Sequence[Operation] = ()
     #: In a variant, the revision of the main line it was made over; ``None`` on the
-    #: main line.
+    #: main line. Experimental, like variants.
     base: int | None = None
 
 
@@ -111,21 +161,29 @@ class Tag:
 
     A tag of a variant names a revision of the variant (``revision``, its own ids) over
     the revision of the main line it read then (``base``). Tags of the main line and of
-    variants share one namespace.
+    variants share one namespace; ``variant`` and ``base`` are as experimental as
+    variants.
     """
 
     # Design: REQ-VER-007, ADR-0016.
 
+    #: Its name, unique in the store ignoring case.
     name: str
     #: A revision of the main line, or of the variant ``variant``.
     revision: int
     #: The variant it tags; ``None`` for the main line.
     variant: str | None
+    #: The resolved values of every parameter, frozen when it was made.
     values: Mapping[Ref, ResolvedValue]
+    #: The semantics that computed ``values``.
     semantics: Semantics
+    #: The version of cosmovars that computed ``values``.
     package_version: str
+    #: When it was made, in UTC.
     created: datetime
+    #: Who made it.
     author: str = ""
+    #: The message given when it was made.
     message: str = ""
     #: In a tag of a variant, the revision of the main line the variant read; ``None`` on
     #: the main line (and for a variant over an empty main line).

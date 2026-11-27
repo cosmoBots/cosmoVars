@@ -14,6 +14,7 @@ The network service (``cosmovars.service``) and optional formats are not importe
 """
 
 from cosmovars._version import __version__
+from cosmovars.backends.base import Change, Entity, Operation, OperationKind, Revision, Tag
 from cosmovars.engine import Snapshot
 from cosmovars.errors import (
     CommitError,
@@ -59,6 +60,7 @@ from cosmovars.overlay import (
     CommitReport,
     Conflict,
     Diff,
+    OnConflict,
     RevisionView,
     Session,
     TableView,
@@ -68,6 +70,7 @@ from cosmovars.semantics import Semantics, StoreHeader, current_semantics
 from cosmovars.store import SemanticsReport, Store
 
 __all__ = [
+    "Change",
     "CommitError",
     "CommitReport",
     "Conflict",
@@ -76,6 +79,7 @@ __all__ = [
     "CosmovarsWarning",
     "CycleError",
     "Diff",
+    "Entity",
     "ErrorCode",
     "ErrorInfo",
     "EvaluationError",
@@ -93,11 +97,15 @@ __all__ = [
     "Mount",
     "Notice",
     "NoticeCode",
+    "OnConflict",
+    "Operation",
+    "OperationKind",
     "Origin",
     "ParamType",
     "Parameter",
     "Ref",
     "ResolvedValue",
+    "Revision",
     "RevisionView",
     "Semantics",
     "SemanticsReport",
@@ -111,6 +119,7 @@ __all__ = [
     "StrictCommitError",
     "Table",
     "TableView",
+    "Tag",
     "UnitError",
     "UnknownFieldWarning",
     "UnresolvedReferenceError",
