@@ -44,6 +44,9 @@ dev = [
 ]
 docs = [
     "ipykernel>=6.29",
+    "jupyterlite-core>=0.8.7",
+    "jupyterlite-pyodide-kernel>=0.8.7",
+    "jupyterlite-sphinx>=0.23.0",
     "myst-nb>=1.2",
     "myst-parser>=4.0",
     "pydata-sphinx-theme>=0.16",

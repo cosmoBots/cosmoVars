@@ -6,16 +6,20 @@ the others keep an outdated top menu.
 
 Before reading the sources, this file writes the pages built from the repository, which
 git ignores: ``examples/`` (the notebooks with their stored outputs, and their README as
-the index) and ``cli.md`` (the help of every command, from its argument parser).
+the index) and ``cli.md`` (the help of every command, from its argument parser). It also
+prepares JupyterLite, which runs the example notebooks in the browser, in ``_lite/``: its
+configuration, the cosmovars wheel and the notebooks it serves.
 """
 
 from __future__ import annotations
 
 import argparse
 import importlib
+import json
 import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +37,7 @@ project = "cosmovars"
 copyright = "2026, the cosmovars authors"
 release = version = cosmovars.__version__
 
-extensions = ["sphinx.ext.autodoc", "sphinx.ext.intersphinx", "myst_nb"]
+extensions = ["sphinx.ext.autodoc", "sphinx.ext.intersphinx", "myst_nb", "jupyterlite_sphinx"]
 
 # Every reference must resolve (with -W, a broken one fails the build). Types of the
 # standard library link to the Python documentation, whose inventory the build downloads.
@@ -44,7 +48,7 @@ nitpick_ignore = [
     ("py:class", "cosmovars.overlay.ParameterSpace"),  # TableView(space=…), RevisionView
     ("py:class", "cosmovars.backends.base.Backend"),  # Store(backend=…)
 ]
-exclude_patterns = ["_build", "**/.ipynb_checkpoints"]
+exclude_patterns = ["_build", "**/.ipynb_checkpoints", "_lite", "_contents"]
 myst_enable_extensions = ["colon_fence"]
 myst_heading_anchors = 3
 nb_execution_mode = "off"  # the notebooks keep their outputs; tests/examples refreshes them
@@ -58,6 +62,13 @@ autodoc_default_options = {"members": True, "member-order": "bysource", "show-in
 autoclass_content = "both"
 autodoc_typehints = "signature"
 autodoc_preserve_defaults = True
+
+# JupyterLite (jupyterlite-sphinx) builds into site/lite/ from _lite/ and serves the
+# notebooks of _lite/examples/, which it copies to _contents/ (a folder it empties at
+# every build). Pyodide, the Python of the browser, loads from a CDN when a page opens.
+jupyterlite_dir = str(HERE / "_lite")
+jupyterlite_contents = ["_lite/examples"]
+jupyterlite_bind_ipynb_suffix = False  # myst-nb renders the notebooks
 
 html_theme = "pydata_sphinx_theme"
 html_title = f"cosmovars {release}"
@@ -82,14 +93,32 @@ def _write(path: Path, text: str) -> None:
         path.write_text(text, encoding="utf-8", newline="\n")
 
 
+def _notebook(path: Path) -> dict[str, Any]:
+    notebook: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return notebook
+
+
+def _write_notebook(path: Path, notebook: dict[str, Any]) -> None:
+    _write(path, json.dumps(notebook, indent=1, ensure_ascii=False) + "\n")
+
+
+def _run_link(name: str) -> str:
+    """The button that opens the notebook ``name`` in JupyterLite, in a new tab."""
+    url = f"../lite/notebooks/index.html?path=examples/{name}"
+    return f'<a class="cv-run" href="{url}" target="_blank" rel="noopener">Run in the browser</a>'
+
+
 def _examples() -> None:
     target = HERE / "examples"
     target.mkdir(exist_ok=True)
     notebooks = sorted((ROOT / "examples").glob("*.ipynb"))
     for notebook in notebooks:
-        copy = target / notebook.name
-        if not copy.exists() or copy.read_bytes() != notebook.read_bytes():
-            shutil.copyfile(notebook, copy)
+        page = _notebook(notebook)
+        # Under the title, the button that runs the notebook in the browser.
+        first = page["cells"][0]
+        title, _, rest = "".join(first["source"]).partition("\n")
+        first["source"] = f"{title}\n\n{_run_link(notebook.name)}\n{rest}"
+        _write_notebook(target / notebook.name, page)
     index = (ROOT / "examples" / "README.md").read_text(encoding="utf-8")
     # What follows the mark (keeping the notebooks' outputs) is for contributors.
     index = index.partition("<!-- docs:examples:end -->")[0]
@@ -143,8 +172,61 @@ def _cli() -> None:
     _write(HERE / "cli.md", "\n".join(lines))
 
 
+# The first cell of each notebook in JupyterLite. Without a service worker (a private
+# window, some browsers), the kernel does not see the notebook's folder: show.py is then
+# downloaded from the site, whose root is the start of the kernel's URL.
+_INSTALL = """%pip install cosmovars
+
+from pathlib import Path
+
+if not Path("show.py").exists():  # the table helper of the examples
+    from js import location
+    from pyodide.http import pyfetch
+
+    site = location.href.split("/extensions/")[0]
+    response = await pyfetch(f"{site}/files/examples/show.py")
+    Path("show.py").write_text(await response.string())"""
+
+
+def _lite() -> None:
+    """Prepare JupyterLite: the cosmovars wheel and the notebooks, without outputs."""
+    lite = HERE / "_lite"
+    shutil.rmtree(lite / "pypi", ignore_errors=True)
+    # JupyterLite indexes the wheels of pypi/, and %pip install takes them from there.
+    # uv run gives its own path in UV.
+    uv = os.environ.get("UV", "uv")
+    command = [uv, "build", "--wheel", "--out-dir", str(lite / "pypi"), str(ROOT)]
+    built = subprocess.run(command, capture_output=True, text=True)
+    if built.returncode:
+        raise RuntimeError(f"cannot build the cosmovars wheel:\n{built.stderr}")
+    config = {"LiteBuildConfig": {"no_sourcemaps": True}}
+    _write(lite / "jupyter_lite_config.json", json.dumps(config, indent=2) + "\n")
+    # Its task database would skip copying the notebooks into a new site/ (jupyter lite
+    # runs in this folder).
+    (HERE / ".jupyterlite.doit.db").unlink(missing_ok=True)
+
+    target = lite / "examples"
+    target.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / "examples" / "show.py", target / "show.py")
+    for path in sorted((ROOT / "examples").glob("*.ipynb")):
+        notebook = _notebook(path)
+        for cell in notebook["cells"]:
+            if cell["cell_type"] == "code":
+                cell["outputs"], cell["execution_count"] = [], None
+        install = {"cell_type": "code", "id": "install", "metadata": {}, "source": _INSTALL}
+        install |= {"execution_count": None, "outputs": []}
+        notebook["cells"].insert(1, install)
+        notebook["metadata"]["kernelspec"] = {
+            "name": "python",
+            "display_name": "Python (Pyodide)",
+            "language": "python",
+        }
+        _write_notebook(target / path.name, notebook)
+
+
 _examples()
 _cli()
+_lite()
 
 
 # --- the experimental mark -------------------------------------------------------------

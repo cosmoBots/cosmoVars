@@ -45,3 +45,7 @@ Thumbs.db
 # Documentation site build (site/) and the notebook outputs myst-nb extracts
 /site/
 /jupyter_execute/
+# JupyterLite: its build folder, its contents folder and its task database
+/website/_lite/
+/website/_contents/
+/website/.jupyterlite.doit.db

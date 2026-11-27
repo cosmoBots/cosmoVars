@@ -47,3 +47,17 @@ code.literal {
 .cv-diagram .cv-head {
   fill: var(--pst-color-text-muted);
 }
+
+/* The "Run in the browser" button of the example notebooks (JupyterLite). */
+a.cv-run {
+  display: inline-block;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--pst-color-primary);
+  border-radius: 0.25rem;
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+a.cv-run:hover {
+  background-color: var(--pst-color-primary);
+  color: var(--pst-color-background);
+}

@@ -12,7 +12,7 @@
 | pre-commit | Hooks locales: ruff, mypy, formato de mensajes de commit, espacios/EOF |
 | GitHub Actions | CI (se traduce a GitLab CI si el remoto acaba allí) |
 | Docker / compose | Entorno del servicio |
-| Sphinx (+ MyST, myst-nb, tema PyData) | Sitio de documentación en GitHub Pages (ADR-0021) |
+| Sphinx (+ MyST, myst-nb, tema PyData, JupyterLite) | Sitio de documentación en GitHub Pages (ADR-0021) |
 
 Sin nox/tox: la matriz local se cubre con `uv run --python X`; la completa la ejecuta CI.
 
@@ -44,6 +44,8 @@ uv run python -m http.server 8000 --bind 127.0.0.1 --directory site        # par
 las demás conservan el menú superior anterior (el tema no registra esa dependencia). CI
 no lo necesita, porque siempre construye desde cero. El build necesita red: descarga el
 inventario de la documentación de Python para enlazar los tipos de la stdlib (intersphinx).
+Construye también la rueda de cosmovars con `uv` para JupyterLite (`site/lite/`), que ejecuta los
+notebooks de ejemplo en el navegador; Pyodide llega de un CDN al abrir uno.
 La referencia de la API sale de los docstrings, en reST con roles de Sphinx
 (`:meth:`Store.set``). Un nombre público nuevo va en una página de
 `website/api/` (lo comprueba `tests/architecture/test_docs_site.py`). El job de CI `docs`

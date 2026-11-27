@@ -30,7 +30,7 @@ First release. The README section "Stability" says which parts are stable and wh
 - Extra `astropy`: `to_astropy()` converts a value and its unit to an astropy quantity.
 - Python 3.12 to 3.14 and pyodide; `import cosmovars` loads no dependency.
 - Example notebooks in `examples/`, and the design documentation (in Spanish) in `docs/`.
-- Documentation site built with Sphinx and published to GitHub Pages: the README sections, the example notebooks, the help of every command and an API reference generated from the docstrings (`uv run --group docs sphinx-build -b html website site`).
+- Documentation site built with Sphinx and published to GitHub Pages: the README sections, the example notebooks (which also run in the browser, with JupyterLite), the help of every command and an API reference generated from the docstrings (`uv run --group docs sphinx-build -b html website site`).
 
 [Unreleased]: https://github.com/cosmoBots/cosmoVars/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/cosmoBots/cosmoVars/releases/tag/v0.1.0
