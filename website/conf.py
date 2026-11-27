@@ -1,6 +1,9 @@
 """Sphinx configuration of the documentation site (ADR-0021).
 
-Build: ``uv run --group docs sphinx-build -W --keep-going -b html website site``.
+Build: ``uv run --group docs sphinx-build -E -W --keep-going -b html website site``.
+``-E`` reads every page again: an incremental build rewrites only the changed pages, and
+the others keep an outdated top menu.
+
 Before reading the sources, this file writes the pages built from the repository, which
 git ignores: ``examples/`` (the notebooks with their stored outputs, and their README as
 the index) and ``cli.md`` (the help of every command, from its argument parser).
@@ -50,6 +53,8 @@ html_theme_options = {
     "secondary_sidebar_items": ["page-toc"],
 }
 html_sidebars: dict[str, list[str]] = {"index": [], "CHANGELOG": [], "cli": []}
+html_static_path = ["_static"]
+html_css_files = ["custom.css"]
 
 
 # --- pages built from the repository ---------------------------------------------------

@@ -25,6 +25,7 @@ pip install "cosmovars[all] @ git+https://github.com/cosmoBots/cosmoVars"
 
 - [Examples](examples/index.md): Jupyter notebooks from getting started to versions,
   variants and mounts.
+- [Expressions](expressions.md): what can be written in a parameter.
 - [Units and constants](units.md): what can go in brackets.
 - [Command line](cli.md): the `cosmovars` command.
 - [API reference](api/index.rst): every public name.
@@ -37,6 +38,7 @@ Spanish and lives in the
 ```{toctree}
 :hidden:
 
+expressions
 units
 stability
 examples/index

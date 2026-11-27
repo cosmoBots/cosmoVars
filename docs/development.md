@@ -37,9 +37,12 @@ Los hooks locales (ruff, mypy) se ejecutan con `uv run`, así que `uv` debe esta
 ## Sitio de documentación
 `website/` con su `conf.py` (ADR-0021). El grupo de dependencias `docs` no entra en `uv sync`:
 ```bash
-uv run --group docs sphinx-build -W --keep-going -b html website site   # como en CI
-uv run python -m http.server 8000 --bind 127.0.0.1 --directory site     # para verla
+uv run --group docs sphinx-build -E -W --keep-going -b html website site   # como en CI
+uv run python -m http.server 8000 --bind 127.0.0.1 --directory site        # para verla
 ```
+`-E` lee todas las páginas de nuevo: sin él, Sphinx solo reescribe las que cambiaron, y
+las demás conservan el menú superior anterior (el tema no registra esa dependencia). CI
+no lo necesita, porque siempre construye desde cero.
 La referencia de la API sale de los docstrings, en reST con roles de Sphinx
 (`:meth:`Store.set``). Un nombre público nuevo va en una página de
 `website/api/` (lo comprueba `tests/architecture/test_docs_site.py`). El job de CI `docs`

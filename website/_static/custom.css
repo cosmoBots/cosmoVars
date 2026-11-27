@@ -1,0 +1,5 @@
+/* Inline code is an expression or a name: never split it across lines, where the
+   theme's box would show it in two pieces. */
+code.literal {
+  white-space: nowrap;
+}
