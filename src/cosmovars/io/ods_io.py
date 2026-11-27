@@ -1,10 +1,11 @@
-"""ODS (LibreOffice) import/export with the standard library only (ADR-0009).
+"""ODS (LibreOffice) import/export with the standard library only.
 
 An ``.ods`` file is a zip with ``mimetype`` stored first and uncompressed, and the cells
 in ``content.xml``. The reader expands ``table:number-*-repeated``, interprets
 ``text:s``/``text:tab``/``text:line-break``/multiple ``text:p`` and returns formula cells
 as :class:`~cosmovars.io.sheets.Formula`, which the import rejects.
 """
+# Design: ADR-0009.
 
 from __future__ import annotations
 

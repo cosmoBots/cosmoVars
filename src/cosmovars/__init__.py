@@ -1,6 +1,6 @@
 """cosmovars: named parameters with units and expressions, with dependency tracking.
 
-Library entry point. Typical use (from M1 on)::
+Library entry point. Typical use::
 
     import cosmovars as cvars
 

@@ -1,8 +1,9 @@
-"""CSV import/export; ``definitions`` or ``values`` mode (REQ-IO-003, REQ-IO-004).
+"""CSV import/export; ``definitions`` or ``values`` mode.
 
 One file holds any number of tables: the first column, ``table``, has the qualified table
 name (``ns.table``) and ``name`` the parameter name relative to it.
 """
+# Design: REQ-IO-003, REQ-IO-004.
 
 from __future__ import annotations
 
@@ -61,7 +62,7 @@ def export(
 
 
 def import_(store: Store, path: Path, *, message: str = "") -> None:
-    """Read definitions from ``path`` into ``store`` as one revision (ADR-0009).
+    """Read definitions from ``path`` into ``store`` as one revision.
 
     ``table``, ``name`` and ``expression`` are required columns. A missing column keeps
     the current value of its field and an empty cell clears it (``type`` cannot be

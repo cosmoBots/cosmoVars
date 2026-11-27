@@ -1,4 +1,5 @@
-"""Persistence contract shared by every backend (ADR-0008, ADR-0009, ADR-0016)."""
+"""Persistence contract shared by every backend."""
+# Design: ADR-0008, ADR-0009, ADR-0016.
 
 from __future__ import annotations
 
@@ -35,13 +36,15 @@ class Entity(enum.StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Change:
-    """One entity of a revision, before and after (ADR-0008).
+    """One entity of a revision, before and after.
 
     ``None`` means "does not exist": ``before=None`` is a creation and ``after=None`` a
     removal. The changes of a revision are its net difference of state, so applying them
     to the definitions of the parent gives those of the revision, without the engine, and
     swapping ``before`` and ``after`` undoes them.
     """
+
+    # Design: ADR-0008.
 
     entity: Entity
     key: Ref | TableKey | str
@@ -100,16 +103,18 @@ class Revision:
 
 @dataclass(frozen=True, slots=True)
 class Tag:
-    """Immutable name for a revision, with frozen values (REQ-VER-007).
+    """Immutable name for a revision, with frozen values.
 
     ``values`` are the resolved values when the tag was made, ``semantics`` and
-    ``package_version`` what computed them (ADR-0016). A frozen value keeps everything but
+    ``package_version`` what computed them. A frozen value keeps everything but
     its ``depends_on``, which the definitions give, and its ``origin``.
 
     A tag of a variant names a revision of the variant (``revision``, its own ids) over
     the revision of the main line it read then (``base``). Tags of the main line and of
     variants share one namespace.
     """
+
+    # Design: REQ-VER-007, ADR-0016.
 
     name: str
     #: A revision of the main line, or of the variant ``variant``.
@@ -131,7 +136,9 @@ class Tag:
 class VariantOverlay:
     """What a variant changed over its base: every entity it touched, with its version in
     the variant (``None``: deleted there). An override stays one even when it ends up equal
-    to the base, so a base that moves never takes it back (ADR-0007)."""
+    to the base, so a base that moves never takes it back."""
+
+    # Design: ADR-0007.
 
     params: Mapping[Ref, Parameter | None] = field(default_factory=dict)
     tables: Mapping[TableKey, str | None] = field(default_factory=dict)
@@ -172,7 +179,9 @@ class VariantOverlay:
 
 @dataclass(frozen=True, slots=True)
 class VariantRecord:
-    """A persistent variant as a backend keeps it (ADR-0007)."""
+    """A persistent variant as a backend keeps it."""
+
+    # Design: ADR-0007.
 
     name: str
     #: ``"head"``, a revision id or a tag name of the main line.
@@ -194,10 +203,12 @@ def archived_error(name: str) -> ModelError:
 
 @dataclass(frozen=True, slots=True)
 class MountRef:
-    """What a mount follows (ADR-0015): the source store (``source``, its path relative
+    """What a mount follows: the source store (``source``, its path relative
     to the host when both are files, ``""`` when it has none; ``store_id``, its identity),
     ``track`` (a revision id, a tag name or ``"head"``) and the revision of the source its
     copy comes from."""
+
+    # Design: ADR-0015.
 
     source: str
     store_id: str
@@ -218,8 +229,10 @@ class MountState:
 @dataclass(frozen=True, slots=True)
 class StoreState:
     """Definitions of a store at one revision; ``header.semantics`` is the semantics of
-    that revision (ADR-0016). The tables of a mount hold its copy of the source; the
-    host's overrides are in ``mounts`` (ADR-0015)."""
+    that revision. The tables of a mount hold its copy of the source; the
+    host's overrides are in ``mounts``."""
+
+    # Design: ADR-0016, ADR-0015.
 
     header: StoreHeader
     head: int | None
@@ -241,7 +254,7 @@ def apply_changes(
     state: StoreState, changes: Sequence[Change], head: int | None, *, reverse: bool = False
 ) -> tuple[StoreState, set[TableKey]]:
     """``state`` with ``changes`` applied (undone with ``reverse``), now at ``head``, and
-    the tables they touch. Needs no engine: changes are differences of state (ADR-0008).
+    the tables they touch. Needs no engine: changes are differences of state.
     """
     tables = {key: dict(table.parameters) for key, table in state.tables.items()}
     descriptions = {key: table.description for key, table in state.tables.items()}
@@ -306,8 +319,8 @@ def overlay_of(revisions: Sequence[Revision]) -> VariantOverlay:
 
 def overlay_state(state: StoreState, overlay: VariantOverlay) -> StoreState:
     """The definitions a variant shows: ``state``, its base, with ``overlay`` over it, as
-    the private store of a variant builds them (ADR-0007). An override whose table the
-    base does not have keeps that table in the variant (REQ-OVL-011)."""
+    the private store of a variant builds them. An override whose table the
+    base does not have keeps that table in the variant."""
     tables = {key: dict(table.parameters) for key, table in state.tables.items()}
     descriptions = {key: table.description for key, table in state.tables.items()}
     for key, description in overlay.tables.items():
@@ -354,7 +367,9 @@ def tag_state(backend: Backend, tag: Tag) -> StoreState:
 
 class Backend(Protocol):
     """What the core needs from persistence. The DB is a durable log, not a
-    concurrency coordinator: the core serialises commits (ADR-0006, ADR-0009)."""
+    concurrency coordinator: the core serialises commits."""
+
+    # Design: ADR-0006, ADR-0009.
 
     #: Whether it keeps its revisions, so that any of them can be read by id and pinned
     #: to; without history (jsonfile), only the head and tags, by name.
@@ -378,7 +393,7 @@ class Backend(Protocol):
         ...
 
     def read(self, revision: int) -> StoreState:
-        """Definitions at ``revision`` (using periodic full states, REQ-VER-008).
+        """Definitions at ``revision`` (using periodic full states).
 
         Raises :class:`~cosmovars.errors.ModelError` for a revision it cannot give.
         """

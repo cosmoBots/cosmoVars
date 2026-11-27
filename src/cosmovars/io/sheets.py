@@ -1,4 +1,4 @@
-"""Layout and round-trip logic shared by spreadsheet formats (ODS, XLSX), ADR-0009.
+"""Layout and round-trip logic shared by spreadsheet formats (ODS, XLSX).
 
 Format modules only read and write cells; everything about sheets, the manifest and the
 import lives here so both formats behave identically.
@@ -8,6 +8,7 @@ informative :data:`VALUE_COLUMNS`; a ``cosmovars`` sheet with the manifest (one
 ``key, value`` row per :data:`MANIFEST_KEYS`); and a hidden ``cosmovars_base`` sheet with
 the definitions as exported, for the three-way import of M3.
 """
+# Design: ADR-0009.
 
 from __future__ import annotations
 
@@ -78,10 +79,12 @@ class Workbook:
 class RowChange:
     """One parameter as base (exported), current (store head) and proposed (sheet).
 
-    Each version is its editable cells as text, as the sheet shows them (ADR-0009), or
+    Each version is its editable cells as text, as the sheet shows them, or
     ``None`` where the parameter does not exist: ``proposed is None`` is a row deleted
     from the sheet.
     """
+
+    # Design: ADR-0009.
 
     ref: str
     base: Cells | None
@@ -103,7 +106,7 @@ class RowChange:
 def to_workbook(store: Store, *, tables: list[str] | None = None) -> Workbook:
     """Table sheets, manifest and hidden base sheet for ``store`` (or some tables).
 
-    Without ``tables``, those of mounts are left out (ADR-0015). Raises
+    Without ``tables``, those of mounts are left out. Raises
     :class:`~cosmovars.errors.ModelError` for a table that does not exist and
     :class:`~cosmovars.errors.SheetError` for one named like a control sheet.
     """
@@ -239,7 +242,7 @@ def apply_workbook(
     on_conflict: OnConflict = "fail",
     force: bool = False,
 ) -> CommitReport | None:
-    """Import a workbook (ADR-0009).
+    """Import a workbook.
 
     Every sheet but the control ones is a table. A sheet with a manifest is imported
     three-way, as a session: only the rows changed with respect to the base, a row deleted

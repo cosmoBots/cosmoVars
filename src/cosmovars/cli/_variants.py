@@ -1,4 +1,5 @@
-"""``cosmovars variant …``: persistent variants (ADR-0007)."""
+"""``cosmovars variant …``: persistent variants."""
+# Design: ADR-0007.
 
 from __future__ import annotations
 

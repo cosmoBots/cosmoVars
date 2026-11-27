@@ -1,9 +1,10 @@
-"""Sessions, variants and their common copy-on-write mechanism (ADR-0007).
+"""Sessions, variants and their common copy-on-write mechanism.
 
 The core is deterministic: commits never wait for a human. Conflicts are handled by an
 ``on_conflict`` policy; interactive resolution lives in the API/UI/CLI, built on
 :meth:`Session.diff`, :meth:`Session.conflicts` and :meth:`Session.apply`.
 """
+# Design: ADR-0007.
 
 from __future__ import annotations
 
@@ -29,13 +30,15 @@ Track = Literal["head"] | int | str
 @dataclass(frozen=True, slots=True)
 class Conflict:
     """Something the session changed that the head also changed, differently, since the
-    session began (ADR-0007).
+    session began.
 
     ``entity`` says what ``ref`` names and what the three versions hold, as in a
     :class:`~cosmovars.backends.base.Change`: a parameter (its :class:`Parameter`) or a
     table (its description). ``None`` means absent on that side. A table
     is also in conflict when one side deletes it and the other changed its parameters.
     """
+
+    # Design: ADR-0007.
 
     entity: Entity
     ref: str
@@ -62,7 +65,9 @@ class Diff:
 
 @dataclass(frozen=True, slots=True)
 class CommitReport:
-    """Outcome of a commit; inspecting it is optional (ADR-0007)."""
+    """Outcome of a commit; inspecting it is optional."""
+
+    # Design: ADR-0007.
 
     #: Head after the commit (the same as before if nothing changed; ``None`` while the
     #: store is empty).
@@ -79,26 +84,28 @@ class ParameterSpace:
 
     Names are always qualified here: ``table.param`` / ``ns.table.param`` for parameters,
     ``table`` / ``ns.table`` for tables. A :class:`TableView` offers the same operations
-    with names relative to one table (ADR-0002).
+    with names relative to one table.
 
     An interface: the store, sessions, variants and revision views implement it; the
     methods here raise ``NotImplementedError``.
     """
+
+    # Design: ADR-0002.
 
     def create_table(self, name: str, *, description: str = "") -> TableView:
         """Create the table ``name`` (``table`` or ``ns.table``) and return its view."""
         raise NotImplementedError
 
     def delete_table(self, name: str) -> None:
-        """Delete a table (REQ-TAB-002)."""
+        """Delete a table."""
         raise NotImplementedError
 
     def rename_table(self, name: str, new_name: str) -> None:
-        """Rename a table within its namespace, rewriting every reference (REQ-TAB-002)."""
+        """Rename a table within its namespace, rewriting every reference."""
         raise NotImplementedError
 
     def tables(self) -> list[str]:
-        """Qualified names of all tables (REQ-TAB-004)."""
+        """Qualified names of all tables."""
         raise NotImplementedError
 
     def table_description(self, name: str) -> str:
@@ -136,14 +143,14 @@ class ParameterSpace:
         ``None`` keeps the current value of a field; ``""`` clears ``unit``, ``tolerance``,
         ``uncertainty``, ``min`` and ``max``. ``meta`` replaces the free-form metadata.
         ``tolerance`` is one expression
-        (symmetric) or signed ``(upper, lower)`` deviations (ADR-0017). Raises
+        (symmetric) or signed ``(upper, lower)`` deviations. Raises
         :class:`~cosmovars.errors.ExpressionError` for invalid syntax and
-        :class:`~cosmovars.errors.UnitError` for unknown units (ADR-0002).
+        :class:`~cosmovars.errors.UnitError` for unknown units.
         """
         raise NotImplementedError
 
     def delete(self, ref: str) -> None:
-        """Delete a parameter; its dependents end up in error (ADR-0005)."""
+        """Delete a parameter; its dependents end up in error."""
         raise NotImplementedError
 
     def lock(self, ref: str) -> None:
@@ -155,7 +162,7 @@ class ParameterSpace:
         raise NotImplementedError
 
     def rename(self, ref: str, new_name: str) -> None:
-        """Rename a parameter, rewriting every reference in the store (ADR-0005)."""
+        """Rename a parameter, rewriting every reference in the store."""
         raise NotImplementedError
 
     def parameter(self, ref: str) -> Parameter:
@@ -165,7 +172,7 @@ class ParameterSpace:
     def find(self, text: str | None = None, *, tags: Iterable[str] = ()) -> list[str]:
         """Qualified references of the parameters whose reference or description holds
         every word of ``text`` (ignoring case and accents) and that have every tag of
-        ``tags`` (REQ-TAB-004). Without criteria, every parameter."""
+        ``tags``. Without criteria, every parameter."""
         raise NotImplementedError
 
     def snapshot(self) -> Snapshot:
@@ -177,12 +184,12 @@ class ParameterSpace:
         raise NotImplementedError
 
     def unit(self, ref: str) -> str:
-        """Unit the value of ``ref`` is expressed in (``""`` if it has none, REQ-PAR-007);
+        """Unit the value of ``ref`` is expressed in (``""`` if it has none);
         raises the stored error if it is in error, like :meth:`value`."""
         raise NotImplementedError
 
     def quantity(self, ref: str) -> Any:
-        """The value as an ``astropy.units.Quantity`` (extra ``astropy``, ADR-0004).
+        """The value as an ``astropy.units.Quantity`` (extra ``astropy``).
 
         Raises :class:`~cosmovars.errors.UnitError` for text and boolean parameters.
         """
@@ -295,16 +302,18 @@ class Overlay(ParameterSpace):
     """Copy-on-write changes over a base revision; reads fall back to the base."""
 
     def diff(self) -> Diff:
-        """Definitions and values changed against the base (REQ-OVL-006)."""
+        """Definitions and values changed against the base."""
         raise NotImplementedError
 
 
 class Session(Overlay):
     """Ephemeral, isolated editing until :meth:`commit` or :meth:`discard`.
 
-    Optional: scripts may write to the store directly (REQ-OVL-007). Use as a context
+    Optional: scripts may write to the store directly. Use as a context
     manager; leaving the block without committing discards the changes.
     """
+
+    # Design: REQ-OVL-007.
 
     def __enter__(self) -> Session:
         return self
@@ -335,9 +344,9 @@ class Session(Overlay):
         strict: Strict | None = None,
         author: str | None = None,
     ) -> CommitReport:
-        """Publish the changes; deterministic, never interactive (REQ-OVL-008).
+        """Publish the changes; deterministic, never interactive.
 
-        ``strict=None`` uses the store's policy (``Store.strict``, ADR-0005).
+        ``strict=None`` uses the store's policy (``Store.strict``).
         """
         raise NotImplementedError
 
@@ -363,9 +372,9 @@ class Session(Overlay):
 
 
 class Variant(Overlay):
-    """Persistent, named overlay spanning any number of tables (ADR-0007).
+    """Persistent, named overlay spanning any number of tables.
 
-    Follows the main line head by default (lazy re-evaluation, ADR-0006) or is pinned to
+    Follows the main line head by default (lazy re-evaluation) or is pinned to
     a revision/tag. Reads and writes work as on the store; each write that changes
     something is a revision of the variant, not of the main line. Its snapshot is
     labelled with the revision of the base it was evaluated on.
@@ -373,6 +382,8 @@ class Variant(Overlay):
     Experimental: it may change or go away in a 0.x release without notice (see
     "Stability" in the README).
     """
+
+    # Design: ADR-0007, ADR-0006.
 
     #: Its name, unique in the store ignoring case.
     name: str
@@ -407,20 +418,20 @@ class Variant(Overlay):
         raise NotImplementedError
 
     def log(self, *, limit: int | None = None) -> list[Revision]:
-        """The variant's own revision history, newest first (REQ-OVL-014)."""
+        """The variant's own revision history, newest first."""
         raise NotImplementedError
 
     def at(self, revision: int) -> RevisionView:
         """Read-only view of the variant at its own ``revision``, over the revision of the
-        main line it was made over (REQ-OVL-014)."""
+        main line it was made over."""
         raise NotImplementedError
 
     def tag(self, name: str, *, message: str = "", author: str | None = None) -> Tag:
-        """Tag the variant as it reads now and freeze its values (REQ-VER-003)."""
+        """Tag the variant as it reads now and freeze its values."""
         raise NotImplementedError
 
     def orphans(self) -> list[str]:
-        """Overrides of parameters the base no longer has (REQ-OVL-011)."""
+        """Overrides of parameters the base no longer has."""
         raise NotImplementedError
 
     def reset(self, ref: str) -> None:
@@ -439,7 +450,7 @@ class Variant(Overlay):
         strict: Strict | None = None,
         author: str | None = None,
     ) -> CommitReport:
-        """Apply the variant's changes to the main line (REQ-OVL-012).
+        """Apply the variant's changes to the main line.
 
         Same rules and arguments as :meth:`Session.commit`.
         """
@@ -451,13 +462,14 @@ class Variant(Overlay):
 
 
 class RevisionView(ParameterSpace):
-    """The store at one revision, read-only (:meth:`Store.at`, :meth:`Variant.at`,
-    REQ-VER-002).
+    """The store at one revision, read-only (:meth:`Store.at`, :meth:`Variant.at`).
 
     Reads work as on the store; writes raise :class:`~cosmovars.errors.ModelError`. A
     revision of a variant shows the variant over the revision of the main line it was
     made over (``base_revision``), the revision its snapshot is labelled with.
     """
+
+    # Design: REQ-VER-002.
 
     def __init__(
         self,

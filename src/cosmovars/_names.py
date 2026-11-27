@@ -1,10 +1,11 @@
-"""Names the expression language gives a meaning to (ADR-0003).
+"""Names the expression language gives a meaning to.
 
 Single source for the parser, which resolves them, the evaluator, which implements
 them, and the model, which reserves them. It sits at the bottom of the layering so
 that the model can read it without importing the expression language.
 Adding a function is a format change: stores may hold a parameter with that name.
 """
+# Design: ADR-0003.
 
 from __future__ import annotations
 

@@ -1,10 +1,10 @@
-"""Canonical file backend: one directory per store, one JSON file per table (ADR-0009).
+"""Canonical file backend: one directory per store, one JSON file per table.
 
 ```text
 proyA.cvstore/
 ├── .gitignore            written on creation: .local/ and .lock
 ├── .local/head           head counter of this working copy (not versioned)
-├── store.json            header (ADR-0016) and default units
+├── store.json            header and default units
 ├── tables/<table>.json   and tables/<ns1>/<ns2>/<table>.json in a namespace
 ├── mounts/<name>.json    what it follows + copy of the source + overrides
 ├── variants/<name>.json  variant: track (head or a tag), head, overlay
@@ -28,6 +28,7 @@ Files are written in a canonical form (sorted keys, two-space indentation, one f
 line, final newline, fields with their default value left out), so diffs stay small.
 Any other layout of the same content reads the same: hand edits only need valid JSON.
 """
+# Design: ADR-0009, ADR-0016.
 
 from __future__ import annotations
 

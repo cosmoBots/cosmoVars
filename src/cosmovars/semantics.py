@@ -1,4 +1,5 @@
-"""Format and evaluation-semantics versions recorded in every store (ADR-0016)."""
+"""Format and evaluation-semantics versions recorded in every store."""
+# Design: ADR-0016.
 
 from __future__ import annotations
 
@@ -36,10 +37,12 @@ CONSTANTS_EDITION = "cosmovars-1"
 class Semantics:
     """Everything that can change a resolved value besides the definitions.
 
-    Each component has editions (ADR-0016). A store pinned to editions this cosmovars
+    Each component has editions. A store pinned to editions this cosmovars
     declares compatible (:func:`compatible`) evaluates as before and takes writes, which
     move its header up to the current editions; any other is not available.
     """
+
+    # Design: ADR-0016.
 
     #: Edition of the evaluation engine (``ENGINE_EDITION``).
     engine: int
@@ -68,7 +71,7 @@ def semantics_of(units: UnitSystem) -> Semantics:
 
 
 def compatible(pinned: Semantics, current: Semantics) -> bool:
-    """Whether a store pinned to ``pinned`` evaluates with ``current`` as it did (ADR-0016):
+    """Whether a store pinned to ``pinned`` evaluates with ``current`` as it did:
     compatible engine and unit editions, or the same fingerprint for a unit system of the
     caller's own, and the same edition of constants (one is kept for now)."""
     if pinned == current:

@@ -1,9 +1,10 @@
-"""Apply imported definitions onto the head of a store (ADR-0009).
+"""Apply imported definitions onto the head of a store.
 
 Shared by every format: each one reads its file into :class:`Definition` rows and
 :func:`apply_definitions` writes them as one revision. Formats made of rows of text
 cells (CSV, spreadsheets) also share :func:`check_columns` and :func:`row_definition`.
 """
+# Design: ADR-0009.
 
 from __future__ import annotations
 
@@ -202,6 +203,6 @@ def _strip(spec: str | tuple[str, str]) -> str | tuple[str, str]:
 
 def own_tables(store: Store) -> list[str]:
     """The tables a ``definitions`` export takes by default: those of the store, not
-    those of its mounts, which their source defines (ADR-0015)."""
+    those of its mounts, which their source defines."""
     mounts = store.mounts()
     return [table for table in store.tables() if table.split(".", 1)[0] not in mounts]

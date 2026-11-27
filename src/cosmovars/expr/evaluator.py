@@ -1,9 +1,10 @@
-"""AST interpreter for validated expressions (ADR-0003).
+"""AST interpreter for validated expressions.
 
 Values are plain ``int``/``float``/``bool``/``str`` or quantities of the unit system.
 Nothing here uses ``eval``/``compile``. Failures raise :class:`~cosmovars.errors.CosmovarsError`
 subclasses (arithmetic and type errors are wrapped), so a caller can store them as values.
 """
+# Design: ADR-0003.
 
 from __future__ import annotations
 
@@ -91,7 +92,7 @@ def _too_large() -> ExpressionTooComplexError:
 
 
 def _bounded(value: Any) -> Any:
-    """``value``, unless it is an integer over ``MAX_INT_BITS`` (REQ-EXP-007)."""
+    """``value``, unless it is an integer over ``MAX_INT_BITS``."""
     if isinstance(value, int) and value.bit_length() > MAX_INT_BITS:
         raise _too_large()
     return value
@@ -144,7 +145,7 @@ class _Evaluator:
         return -operand if isinstance(node.op, ast.USub) else operand
 
     def _bool_op(self, node: ast.BoolOp) -> Any:
-        """``and``/``or`` evaluate every operand, without short-circuit (ADR-0003): an
+        """``and``/``or`` evaluate every operand, without short-circuit: an
         operand in error makes the result an error, whatever its position."""
         is_and = isinstance(node.op, ast.And)
         op = "and" if is_and else "or"

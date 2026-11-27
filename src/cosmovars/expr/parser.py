@@ -1,8 +1,9 @@
-"""Parsing and validation of expressions (ADR-0003).
+"""Parsing and validation of expressions.
 
 Expressions are a subset of Python parsed with :func:`ast.parse` (``mode="eval"``) and
 checked against a node whitelist. They are never passed to ``eval``/``compile``.
 """
+# Design: ADR-0003.
 
 from __future__ import annotations
 
@@ -81,7 +82,7 @@ class Expression:
 
     @property
     def is_literal(self) -> bool:
-        """True if the expression has no references (ADR-0003)."""
+        """True if the expression has no references."""
         return not self.references
 
 
@@ -170,7 +171,7 @@ def _unit_text(node: ast.expr) -> str:
 
 
 def _check_reference(text: str) -> None:
-    """``name``, ``table.name``, ``const.name`` or ``root.[path.]table.name`` (ADR-0020)."""
+    """``name``, ``table.name``, ``const.name`` or ``root.[path.]table.name``."""
     segments = text.split(".")
     if len(segments) > _MAX_REFERENCE_SEGMENTS:
         raise _not_allowed(f"reference '{text}' (at most {MAX_NAMESPACE_DEPTH} namespaces)")
@@ -325,5 +326,5 @@ def rewrite_references(
 
 def rename_reference(expression: Expression, old: str, new: str) -> str:
     """Return the expression text with references to ``old`` replaced by ``new``,
-    preserving the original formatting (ADR-0005)."""
+    preserving the original formatting."""
     return rewrite_references(expression, lambda span: new if span.text == old else None)

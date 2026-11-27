@@ -1,4 +1,4 @@
-"""Native unit engine: stdlib only, implementing the ``UnitSystem`` port (ADR-0004).
+"""Native unit engine: stdlib only, implementing the ``UnitSystem`` port.
 
 Model
 -----
@@ -8,16 +8,16 @@ Model
   definition allows) and the dimension vector derived from the terms.
 * Dimensions: the seven SI base dimensions, information (``bit``) and the angle, the
   last one tracked but mostly erased
-  (option H, ADR-0004): two units whose dimensions differ only in the angle are compatible,
+  (option H): two units whose dimensions differ only in the angle are compatible,
   as in the SI (``rad/s * m`` -> ``m/s``, ``N*m*rad`` -> ``J``), *except* when the rest of
   the dimension is a power of time alone (frequency, angular acceleration, dimensionless).
   There a plain ``1/s`` may mean cycles or radians per second and the engine cannot know
   which, so mixing it with an angular unit is a :class:`UnitError` (``rpm`` -> ``Hz``,
   ``1[rpm] == 1[1/min]``, ``90[deg] + k``); ``* 1[rev]`` or ``* 1[rad]`` says which it is.
-* Temperatures: ``degC`` and ``degF`` are *points* of a scale (they carry an offset);
-  ``delta_degC`` and ``delta_degF`` are *differences*. point - point = difference,
-  point ± difference = point; adding or multiplying points is a :class:`UnitError`
-  (REQ-UNI-006). ``K`` is absolute and acts as a difference next to a point.
+* Temperatures: ``degC`` and ``degF`` are *points* of a scale (they carry an offset); ``delta_degC``
+  and ``delta_degF`` are *differences*. point - point = difference, point ± difference = point;
+  adding or multiplying points is a :class:`UnitError`. ``K`` is absolute and acts as a difference
+  next to a point.
 * Levels (model T, ``docs/studies/logarithmic-units.md``): absolute levels (``dBm``,
   ``dBV``, ``ABmag``) are points too, ``L = k * log10(x / reference)``; relative ones
   (``dB``, ``Np``, ``dex``, ``mag``) are units of the dimensions ``level`` and
@@ -28,6 +28,7 @@ Model
 * Grammar (one way to write each thing): names, ``*``, ``/``, ``**`` with a signed integer
   or decimal exponent, parentheses, and ``1`` for "no unit" (``1/s``). Micro is ``u``.
 """
+# Design: ADR-0004, REQ-UNI-006.
 
 from __future__ import annotations
 
@@ -70,7 +71,9 @@ def _angle_clash(a: Dims, b: Dims) -> bool | None:
 
 
 class _AngleClashError(UnitError):
-    """A plain frequency (or number) mixed with an angular unit (option H, ADR-0004)."""
+    """A plain frequency (or number) mixed with an angular unit (option H)."""
+
+    # Design: ADR-0004.
 
     def __init__(self, a: NativeUnit, b: NativeUnit) -> None:
         super().__init__(
@@ -484,7 +487,7 @@ class NativeQuantity:
 
     def __eq__(self, other: object) -> bool:
         """Equal in absolute value. Incompatible units raise ``UnitError``, as ``<`` does
-        (``1[m] == 1[s]`` is a mistake, not ``False``; REQ-UNI-002); only a value that is
+        (``1[m] == 1[s]`` is a mistake, not ``False``); only a value that is
         not a number (text, booleans) compares unequal."""
         try:
             a, b = self._absolute_pair(other)
@@ -603,7 +606,7 @@ class NativeUnitSystem:
 
     # --- parsing ---------------------------------------------------------------------
     def parse_unit(self, text: str) -> NativeUnit:
-        """Parse a unit expression such as ``"m/s**2"`` (REQ-UNI-004)."""
+        """Parse a unit expression such as ``"m/s**2"``."""
         cached = self._cache.get(text)
         if cached is None:
             cached = self._cache[text] = self._parse(text)
@@ -666,7 +669,7 @@ class NativeUnitSystem:
         return entry
 
     def _simplify(self, merged: dict[str, Fraction]) -> tuple[dict[str, Fraction], Fraction]:
-        """Readable terms for a computed unit (ADR-0004) and the scale of the magnitude.
+        """Readable terms for a computed unit and the scale of the magnitude.
 
         :meth:`_fold` merges related dimensions; then a compound non-prefixable unit
         (``rpm``) is expanded into its definition (``rev/min``) only if that leaves fewer
@@ -858,7 +861,7 @@ class NativeUnitSystem:
         return self._unit(unit).dims[:_ANGLE] == self._zero[:_ANGLE]
 
     def constant(self, name: str) -> NativeQuantity:
-        """Physical constant exposed as ``const.<name>`` (REQ-EXP-013)."""
+        """Physical constant exposed as ``const.<name>``."""
         try:
             value, unit = CONSTANTS[name]
         except KeyError:
@@ -866,7 +869,7 @@ class NativeUnitSystem:
         return self.quantity(value, unit)
 
     def fingerprint(self) -> str:
-        """Stable hash of the registry, recorded as semantics (ADR-0016)."""
+        """Stable hash of the registry, recorded as semantics."""
         return registry_fingerprint()
 
     def _describe(self, unit: NativeUnit) -> str:
@@ -938,7 +941,7 @@ def _format_terms(terms: tuple[tuple[str, Fraction], ...]) -> str:
 
 def registry_fingerprint() -> str:
     """Stable hash of the built-in units and constants, without building a registry (every
-    native unit system has the same one, ADR-0016)."""
+    native unit system has the same one)."""
     definitions = [" ".join(line.split()) for line in DEFINITIONS.strip().splitlines()]
     prefixes = repr(sorted((n, str(f)) for n, f in _ALL_PREFIXES.items()))
     constants = repr(sorted(CONSTANTS.items()))

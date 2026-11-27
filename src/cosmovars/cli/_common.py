@@ -93,7 +93,7 @@ def _open(path_text: str) -> Store:
 
 def _check_writable(store: Store, path: str) -> None:
     """Refuse a write to a store pinned to a semantics that is not available, naming the
-    command that adopts the current one (ADR-0016)."""
+    command that adopts the current one."""
     if not compatible(store.header.semantics, current_semantics()):
         raise _CannotRunError(
             f"{path} is pinned to a semantics that is not available: it takes no writes "

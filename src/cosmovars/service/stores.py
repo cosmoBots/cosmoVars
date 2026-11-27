@@ -1,12 +1,13 @@
 """The stores a service instance serves: every ``<name>.cvstore`` directory and every
 ``<name>.sqlite3`` file of one directory.
 
-One instance serves many stores (ADR-0011, 2026-11-21): a new Redmine project only needs
+One instance serves many stores (2026-11-21): a new Redmine project only needs
 its directory, not a new deployment. A store is opened the first time it is asked for
 and reopened when its files change (a CLI write, a manual edit, ``git pull``), so
 readers always see what is on disk. A name with both a directory and a file is an error:
 the service never picks one of them silently.
 """
+# Design: ADR-0011.
 
 from __future__ import annotations
 
@@ -100,7 +101,7 @@ def _changed(store: Store) -> bool:
 
 
 def snapshot_payload(store: Store, refs: Sequence[str]) -> dict[str, Any]:
-    """Body of ``GET /v1/stores/{store}/snapshot`` (REQ-SVC-007).
+    """Body of ``GET /v1/stores/{store}/snapshot``.
 
     ``values`` has one entry per reference found; a value in error has ``value: null``
     and its ``error``. References that do not exist or are malformed go to ``missing``.

@@ -1,4 +1,5 @@
-"""History commands: log, diff, revert, tag and adopt-semantics (ADR-0008, ADR-0016)."""
+"""History commands: log, diff, revert, tag and adopt-semantics."""
+# Design: ADR-0008, ADR-0016.
 
 from __future__ import annotations
 

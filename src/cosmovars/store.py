@@ -130,9 +130,11 @@ class _Work:
 class _Published:
     """What readers see: the state of one revision, replaced in a single assignment.
 
-    Definitions and values of the same revision travel together (ADR-0006), so no reader
+    Definitions and values of the same revision travel together, so no reader
     ever sees a write half done, from this thread or from another.
     """
+
+    # Design: ADR-0006.
 
     params: Layered[Ref, Parameter]
     tables: Mapping[TableKey, str]
@@ -143,13 +145,15 @@ class _Published:
 
 
 class _Mounted:
-    """A mount of a store (ADR-0015): what it follows and its copy of the source, with
+    """A mount of a store: what it follows and its copy of the source, with
     full references and table keys. The store's definitions of its parameters are the
     copy except where the host overrides them: an override equal to the copy is none.
 
     Immutable by convention. A plain class, not a dataclass: creating a dataclass costs
     about 2 ms of ``import cosmovars`` (docs/tradeoffs.md).
     """
+
+    # Design: ADR-0015.
 
     __slots__ = ("params", "ref", "tables")
 
@@ -182,11 +186,13 @@ class _Source:
 
 @dataclass
 class _OverlayLog:
-    """What a session's private store has done since it was forked (ADR-0007).
+    """What a session's private store has done since it was forked.
 
     Its writes publish no revision: they are recorded here and applied to the store as one
     revision when the session commits.
     """
+
+    # Design: ADR-0007.
 
     #: The published state the session started from; it never changes.
     base: _Published
@@ -256,7 +262,7 @@ def _edit(param: Parameter, edit: Callable[[str], str]) -> Parameter:
 
 
 class Store(ParameterSpace):
-    """A set of tables sharing one dependency graph and one history (ADR-0008).
+    """A set of tables sharing one dependency graph and one history.
 
     Direct writes (:meth:`set`, :meth:`delete`…) are implicit commits, one revision each;
     use :meth:`update`/:meth:`transaction` to group them, or a :meth:`session` to isolate
@@ -268,12 +274,14 @@ class Store(ParameterSpace):
     block are seen all at once when it ends (use a :meth:`session` to read your own
     uncommitted changes).
 
-    ``strict`` is the store's consistency policy (ADR-0005): it applies to direct writes
+    ``strict`` is the store's consistency policy: it applies to direct writes
     and is the default of every commit. With ``"cycles"`` a direct write that creates a
     cycle raises :class:`~cosmovars.errors.StrictCommitError`; other new errors (e.g. a
     reference to a parameter not defined yet) are accepted silently and stay visible as
     values.
     """
+
+    # Design: ADR-0008, ADR-0005.
 
     def __init__(
         self,
@@ -331,7 +339,7 @@ class Store(ParameterSpace):
     def _load(self, state: StoreState, frozen: Snapshot | None = None) -> None:
         """Start from the definitions a backend holds (none for an in-memory store),
         evaluated, or with the ``frozen`` values of a tag. Mounts start from their copy
-        with the host's overrides over it (ADR-0015)."""
+        with the host's overrides over it."""
         if frozen is not None:
             self._snapshot = frozen
         self._mounts = _mounted_of(state)
@@ -359,7 +367,7 @@ class Store(ParameterSpace):
 
     def _labelled(self, snapshot: Snapshot, refs: Iterable[Ref]) -> Snapshot:
         """``snapshot`` with the provenance of the mounted values among ``refs`` set
-        (:class:`~cosmovars.Origin`, REQ-STO-007); nothing is evaluated."""
+        (:class:`~cosmovars.Origin`); nothing is evaluated."""
         mounts = self._mounts
         if not mounts:
             return snapshot
@@ -399,7 +407,7 @@ class Store(ParameterSpace):
         """Open a store by path: ``*.cvstore`` directory (JSON) or ``*.sqlite3`` file.
 
         ``units`` and ``strict`` as in the constructor; the default units are read from
-        the store (ADR-0018).
+        the store.
         """
         path = Path(path)
         backend: Backend = (
@@ -410,7 +418,7 @@ class Store(ParameterSpace):
     # --- metadata -----------------------------------------------------------------------
     @property
     def header(self) -> StoreHeader:
-        """Format and semantics header (ADR-0016): ``semantics`` is the one the store is
+        """Format and semantics header: ``semantics`` is the one the store is
         pinned to, which only :meth:`adopt_semantics` changes."""
         header = self._header
         if header.semantics != self._pinned:  # an adoption in progress
@@ -424,7 +432,7 @@ class Store(ParameterSpace):
 
     # --- default units (ADR-0018) -------------------------------------------------------
     def default_units(self) -> tuple[str, ...]:
-        """Units that complete bare literals when expressions are saved (ADR-0018)."""
+        """Units that complete bare literals when expressions are saved."""
         return self._published.default_units
 
     @_locked
@@ -470,7 +478,7 @@ class Store(ParameterSpace):
         return next((d for d in self._default_units if system.is_compatible(d, unit)), None)
 
     def _complete(self, text: str, origin: Ref, unit: str | None = None) -> str:
-        """``text`` with its bare literals completed (REQ-PAR-008, ADR-0018).
+        """``text`` with its bare literals completed.
 
         A bare number takes ``unit`` (the declared unit); otherwise literal operands of
         ``+``, ``-`` and comparisons take the default unit of the other operand's
@@ -691,7 +699,7 @@ class Store(ParameterSpace):
 
     def _settle(self) -> None:
         """In a session's private store: evaluate the writes not evaluated yet, all at
-        once (ADR-0007). Its values belong to no revision of the store."""
+        once. Its values belong to no revision of the store."""
         with self._lock:
             log = self._overlay
             if log is None or not log.pending:
@@ -708,7 +716,7 @@ class Store(ParameterSpace):
         """The net difference between the published definitions and the working ones.
 
         Computed here, from the state, instead of by each writing method: whatever a write
-        did, the revision records all of it, and nothing it undid itself (ADR-0008).
+        did, the revision records all of it, and nothing it undid itself.
         Order: tables that appear or change, parameters, tables that go, settings; so that
         applying them in order never leaves a parameter without its table.
         """
@@ -756,7 +764,7 @@ class Store(ParameterSpace):
     def _mount_changes(
         self, work: _Work, names: Iterable[str]
     ) -> tuple[list[Change], list[Change], list[Change]]:
-        """The changes of mounts (ADR-0015): their references (``MOUNT``), their copies of
+        """The changes of mounts: their references (``MOUNT``), their copies of
         the source (``TABLE`` and ``PARAMETER``, appended to the tables), and the host's
         overrides (``OVERRIDE``: an effective definition that differs from the copy)."""
         published = self._published
@@ -798,7 +806,7 @@ class Store(ParameterSpace):
     def _check_strict(
         before: Snapshot, after: Snapshot, strict: Strict, touched: Iterable[Ref]
     ) -> dict[str, ErrorInfo]:
-        """Reject the errors the ``strict`` policy forbids (ADR-0005) among the ``touched``
+        """Reject the errors the ``strict`` policy forbids among the ``touched``
         parameters; return the new ones it accepts (errors of parameters that had none
         before)."""
         old, new = before.by_ref(), after.by_ref()
@@ -827,7 +835,7 @@ class Store(ParameterSpace):
         return accepted
 
     def _current_semantics(self) -> Semantics:
-        """The semantics this store evaluates with: the only one available (ADR-0016)."""
+        """The semantics this store evaluates with: the only one available."""
         if self._semantics is None:
             units = self._units
             self._semantics = current_semantics() if units is None else semantics_of(units)
@@ -916,7 +924,7 @@ class Store(ParameterSpace):
         return entry.unit or ""
 
     def quantity(self, ref: str) -> Any:
-        """The value as an ``astropy.units.Quantity`` (extra ``astropy``, ADR-0004).
+        """The value as an ``astropy.units.Quantity`` (extra ``astropy``).
 
         Raises :class:`~cosmovars.errors.UnitError` for text and boolean parameters.
         """
@@ -933,7 +941,7 @@ class Store(ParameterSpace):
         return found
 
     def tables(self) -> list[str]:
-        """Qualified names of all tables (REQ-TAB-004)."""
+        """Qualified names of all tables."""
         return sorted(qualified_table(key) for key in self._published.tables)
 
     def table_description(self, name: str) -> str:
@@ -944,7 +952,7 @@ class Store(ParameterSpace):
         return found
 
     def find(self, text: str | None = None, *, tags: Iterable[str] = ()) -> list[str]:
-        """Qualified references of the parameters that match every criterion (REQ-TAB-004).
+        """Qualified references of the parameters that match every criterion.
 
         ``text`` is split into words, and each word must appear in the qualified reference
         or in the description, ignoring case and accents (``"presion"`` finds
@@ -984,8 +992,7 @@ class Store(ParameterSpace):
         return TableView(self, name)
 
     def _check_table_slot(self, key: TableKey) -> None:
-        """A new table must not clash with a table, a namespace (REQ-TAB-007) or a mount
-        (ADR-0015)."""
+        """A new table must not clash with a table, a namespace or a mount."""
         self._check_unmounted(key[0], "create a table")
         if not key[0] and key[1] in self._mounts:
             raise ModelError(f"{key[1]!r} is a mount")
@@ -1002,7 +1009,7 @@ class Store(ParameterSpace):
 
     @_locked
     def delete_table(self, name: str) -> None:
-        """Delete a table with its parameters; their dependents end up in error (REQ-TAB-002)."""
+        """Delete a table with its parameters; their dependents end up in error."""
         key = split_table(name)
         if key not in self._tables:
             raise ModelError(f"no table {name!r}")
@@ -1024,7 +1031,7 @@ class Store(ParameterSpace):
 
     @_locked
     def rename_table(self, name: str, new_name: str) -> None:
-        """Rename a table within its namespace, rewriting every reference (REQ-TAB-002)."""
+        """Rename a table within its namespace, rewriting every reference."""
         key = split_table(name)
         if key not in self._tables:
             raise ModelError(f"no table {name!r}")
@@ -1108,11 +1115,10 @@ class Store(ParameterSpace):
 
         ``None`` keeps the current value of a field; ``""`` clears ``unit``, ``tolerance``,
         ``uncertainty``, ``min`` and ``max``. ``meta`` replaces the free-form metadata.
-        ``tolerance`` is one expression (symmetric) or signed ``(upper, lower)`` deviations
-        (ADR-0017). A bare number takes the declared unit (``"120"`` with ``unit="mm"`` is
-        stored as ``120[mm]``, REQ-PAR-008). Raises
-        :class:`~cosmovars.errors.ExpressionError` for invalid syntax and
-        :class:`~cosmovars.errors.UnitError` for unknown units (ADR-0002).
+        ``tolerance`` is one expression (symmetric) or signed ``(upper, lower)`` deviations. A bare
+        number takes the declared unit (``"120"`` with ``unit="mm"`` is stored as ``120[mm]``).
+        Raises :class:`~cosmovars.errors.ExpressionError` for invalid syntax and
+        :class:`~cosmovars.errors.UnitError` for unknown units.
         """
         target = Ref.parse(ref)
         if target.table_key not in self._tables:
@@ -1218,7 +1224,7 @@ class Store(ParameterSpace):
 
     @_locked
     def delete(self, ref: str) -> None:
-        """Delete a parameter; its dependents end up in error (ADR-0005)."""
+        """Delete a parameter; its dependents end up in error."""
         target = Ref.parse(ref)
         existing = self._params.get(target)
         if existing is None:
@@ -1261,7 +1267,7 @@ class Store(ParameterSpace):
 
     @_locked
     def rename(self, ref: str, new_name: str) -> None:
-        """Rename a parameter, rewriting every reference in the store (ADR-0005)."""
+        """Rename a parameter, rewriting every reference in the store."""
         target = Ref.parse(ref)
         existing = self._params.get(target)
         if existing is None:
@@ -1302,7 +1308,7 @@ class Store(ParameterSpace):
 
     def _check_unmounted(self, path: NamespacePath, what: str) -> None:
         """Refuse to ``what`` inside a mount: it is read-only but for overrides of its
-        parameters with :meth:`set` (ADR-0015)."""
+        parameters with :meth:`set`."""
         mount = self._mount_of(path)
         if mount is not None:
             raise ModelError(
@@ -1341,7 +1347,7 @@ class Store(ParameterSpace):
 
     # --- sessions and variants (ADR-0007) ----------------------------------------------
     def session(self) -> Session:
-        """Open an isolated session over the current head (ADR-0007).
+        """Open an isolated session over the current head.
 
         The session edits a private copy of the definitions and the graph, evaluated
         without the store lock; its changes reach the store only when it commits. The copy
@@ -1396,12 +1402,11 @@ class Store(ParameterSpace):
         refusal: str = "cannot read a variant inside a transaction",
     ) -> Store:
         """The private store of a variant: the published state of this store (its base)
-        with ``overlay`` over it, evaluated incrementally (ADR-0007). Its writes are
+        with ``overlay`` over it, evaluated incrementally. Its writes are
         revisions of the variant, sent to ``line``; ``head`` is the variant's last one and
         ``main`` the store the variant belongs to, whose policy and semantics apply.
 
-        An override whose table the base deleted keeps that table in the variant
-        (REQ-OVL-011).
+        An override whose table the base deleted keeps that table in the variant.
         """
         space = self._copy(line, refusal)
         space.strict = main.strict
@@ -1432,10 +1437,10 @@ class Store(ParameterSpace):
         return space
 
     def _advance(self, base: _Published, overlay: VariantOverlay, main: Store) -> None:
-        """Move the private store of a variant onto a newer ``base`` (ADR-0006): what the
+        """Move the private store of a variant onto a newer ``base``: what the
         base changed since, except what the overlay overrides, evaluated incrementally
         from the variant's own values, like a write. A table the base deleted stays while
-        an override lives in it (REQ-OVL-011)."""
+        an override lives in it."""
         with self._lock:
             old = self._variant_of
             assert old is not None
@@ -1479,7 +1484,7 @@ class Store(ParameterSpace):
         author: str | None,
     ) -> CommitReport:
         """Apply a session's changes as one revision, rebased on the head, and close the
-        session (ADR-0007). Locks: the session's first, then the store's."""
+        session. Locks: the session's first, then the store's."""
         fork, log = self._overlay_of(overlay)
         with fork._lock:
             return self._commit_locked(fork, log, message, on_conflict, strict, author)
@@ -1540,7 +1545,7 @@ class Store(ParameterSpace):
 
     def _conflicts(self, ours: _Published, log: _OverlayLog, head: _Published) -> list[Conflict]:
         """What the session and ``head`` both changed since the base, differently,
-        including the conflicts already resolved as "ours" (ADR-0007).
+        including the conflicts already resolved as "ours".
 
         Reads only published states, which never change: no lock needed. A table in
         conflict covers its parameters: they are not listed on their own.
@@ -1669,7 +1674,7 @@ class Store(ParameterSpace):
         self, work: _Work, ref: Ref, param: Parameter | None, base: Parameter | None
     ) -> None:
         """Write a session's version of ``ref`` over the head's, unless they are equal.
-        A parameter locked in the head after the session began wins (ADR-0007)."""
+        A parameter locked in the head after the session began wins."""
         current = self._params.get(ref)
         if param == current:
             return
@@ -1702,13 +1707,13 @@ class Store(ParameterSpace):
         message: str = "",
         author: str | None = None,
     ) -> Variant:
-        """Create the persistent variant ``name`` and return it (REQ-OVL-005, ADR-0007).
+        """Create the persistent variant ``name`` and return it.
 
-        ``track="head"`` follows the main line; a revision id or a tag name pins it there
-        (REQ-OVL-010). Names follow the rules of tag names, in their own namespace. Raises
-        :class:`~cosmovars.errors.ModelError` for an invalid or taken name (ignoring
-        case), an unknown revision or tag, or, in a jsonfile store, any revision id
-        (its ids are local to each working copy: pin to a tag).
+        ``track="head"`` follows the main line; a revision id or a tag name pins it there. Names
+        follow the rules of tag names, in their own namespace. Raises
+        :class:`~cosmovars.errors.ModelError` for an invalid or taken name (ignoring case), an
+        unknown revision or tag, or, in a jsonfile store, any revision id (its ids are local to each
+        working copy: pin to a tag).
 
         Experimental: it may change or go away in a 0.x release without notice (see
         "Stability" in the README).
@@ -1798,22 +1803,22 @@ class Store(ParameterSpace):
         """History of the main line, newest first: the last ``limit`` revisions, or all.
 
         Raises :class:`~cosmovars.errors.ModelError` for a jsonfile store, whose history
-        lives in git (REQ-VER-002).
+        lives in git.
         """
         head = self.head
         since = None if limit is None or head is None else max(head - limit, 0)
         return list(reversed(self.backend.revisions(since)))
 
     def at(self, revision: int | str) -> RevisionView:
-        """Read-only view of the store at a revision id or tag name (REQ-VER-002). A tag
+        """Read-only view of the store at a revision id or tag name. A tag
         of a variant shows that variant as it was tagged (the view's ``variant`` and
         ``base_revision`` say so); :meth:`Variant.at` reads its other revisions.
 
-        Definitions come from the backend (from its closest full state, REQ-VER-008). A
+        Definitions come from the backend (from its closest full state). A
         revision is evaluated with the semantics it recorded; when that one is not
         available, with the current one, and with a
-        :class:`~cosmovars.errors.SemanticsUnavailableWarning` (ADR-0016). A tag shows its
-        frozen values, not evaluated again (REQ-VER-007): ``at(tag.revision)`` evaluates
+        :class:`~cosmovars.errors.SemanticsUnavailableWarning`. A tag shows its
+        frozen values, not evaluated again: ``at(tag.revision)`` evaluates
         them. Raises :class:`~cosmovars.errors.ModelError` for an unknown tag or a revision
         the backend does not have (a jsonfile store has only its head; its tags are read
         by name).
@@ -1845,7 +1850,7 @@ class Store(ParameterSpace):
 
     def diff(self, a: int | str, b: int | str) -> Diff:
         """Differences from revision ``a`` to revision ``b``: definitions, tables and the
-        values that change (REQ-VER-004). ``a`` may come after ``b``. Either may be a tag
+        values that change. ``a`` may come after ``b``. Either may be a tag
         of a variant, to compare scenarios."""
         before, after = _space(self.at(a))._published, _space(self.at(b))._published
         definitions = {
@@ -1863,9 +1868,9 @@ class Store(ParameterSpace):
         on_conflict: OnConflict = "fail",
         author: str | None = None,
     ) -> CommitReport:
-        """Undo ``revision`` with a new revision; history is never rewritten (REQ-VER-006).
+        """Undo ``revision`` with a new revision; history is never rewritten.
 
-        A three-way merge, like a session commit (ADR-0007): the base is the store after
+        A three-way merge, like a session commit: the base is the store after
         ``revision``, "ours" the store before it and "theirs" the head. What the head
         changed since, differently, is a conflict: ``on_conflict="fail"`` raises
         :class:`~cosmovars.errors.ConflictError`, ``"ours"`` undoes it anyway and
@@ -1934,11 +1939,11 @@ class Store(ParameterSpace):
         author: str | None = None,
     ) -> Tag:
         """Name a revision (the head by default) and freeze its resolved values, with the
-        semantics and the package version that computed them (REQ-VER-003, REQ-VER-007).
+        semantics and the package version that computed them.
 
         The values of the head are the published ones; an older revision is evaluated
         as :meth:`at` does. The tag records the semantics that computed its values: the
-        current one, the only one available (ADR-0016). A tag is not a revision: the head
+        current one, the only one available. A tag is not a revision: the head
         does not move. Tags are immutable: they cannot be replaced or deleted.
 
         Raises :class:`~cosmovars.errors.ModelError` for an invalid name (letters, digits,
@@ -1983,7 +1988,7 @@ class Store(ParameterSpace):
         author: str | None = None,
     ) -> Mount:
         """Mount the store ``source`` (a store or its path) as the read-only namespace
-        ``name`` of the root, in one revision (REQ-STO-001, REQ-STO-002).
+        ``name`` of the root, in one revision.
 
         The host keeps a copy of the source's definitions, so it is self-contained; its
         expressions read ``root`` as the root of the mount, and the host refers to them as
@@ -2033,7 +2038,7 @@ class Store(ParameterSpace):
         author: str | None = None,
     ) -> CommitReport:
         """Move the mount ``name`` to what ``track`` gives (as in :meth:`mount`), in one
-        revision, and report the values that change (REQ-STO-003, REQ-STO-004).
+        revision, and report the values that change.
 
         Without ``track`` a mount that follows the head moves to the source's last
         revision; a pinned one stays. ``source`` reads the source from somewhere else (it
@@ -2150,7 +2155,7 @@ class Store(ParameterSpace):
         """Release the override of the mounted parameter ``ref``: it takes the source's
         definition again, or disappears if the source no longer has it (an orphan). One
         revision. Raises :class:`~cosmovars.errors.ModelError` if the store does not
-        override it (ADR-0015).
+        override it.
 
         Experimental: it may change or go away in a 0.x release without notice (see
         "Stability" in the README).
@@ -2174,7 +2179,7 @@ class Store(ParameterSpace):
         self._write(action)
 
     def _source(self, source: Store | str | Path) -> _Source:
-        """The source of a mount, given as a store or its path (ADR-0015)."""
+        """The source of a mount, given as a store or its path."""
         if isinstance(source, Store):
             if source is self:
                 raise ModelError("a store cannot mount itself")
@@ -2215,7 +2220,7 @@ class Store(ParameterSpace):
 
     def _read_source(self, name: str, source: _Source, track: Track | None) -> _Mounted:
         """What the mount ``name`` holds following ``track`` in ``source``: its reference
-        and its copy, under the namespace ``name`` (ADR-0015)."""
+        and its copy, under the namespace ``name``."""
         if source.store_id == self._header.store_id:
             raise ModelError("a store cannot mount itself")
         backend, text, head = source.backend, source.where, source.head
@@ -2304,7 +2309,7 @@ class Store(ParameterSpace):
         self, semantics: Semantics, *, message: str = "", author: str | None = None
     ) -> SemanticsReport:
         """Pin the store to ``semantics`` with a new revision, and report the values that
-        change (REQ-SEM-006, REQ-SEM-007).
+        change.
 
         Only the current semantics (:func:`~cosmovars.current_semantics`) is available;
         any other raises :class:`~cosmovars.errors.ModelError`. A store pinned to a
@@ -2360,11 +2365,13 @@ class Store(ParameterSpace):
 
 @dataclass(frozen=True, slots=True)
 class SemanticsReport:
-    """Outcome of :meth:`Store.adopt_semantics` (ADR-0016).
+    """Outcome of :meth:`Store.adopt_semantics`.
 
     Experimental: it may change or go away in a 0.x release without notice (see
     "Stability" in the README).
     """
+
+    # Design: ADR-0016.
 
     #: Head after adopting (the same as before if the store was pinned to it already).
     revision: int | None
@@ -2478,7 +2485,7 @@ def _effective(state: StoreState) -> tuple[dict[TableKey, str], dict[Ref, Parame
 
 def _override(ref: Ref, param: Parameter | None, mounted: _Mounted | None) -> Parameter | None:
     """The host's override of the mounted parameter ``ref`` defined as ``param``: that
-    definition if it differs from the copy (ADR-0015)."""
+    definition if it differs from the copy."""
     if mounted is None or param is None or param == mounted.params.get(ref):
         return None
     return param
@@ -2502,15 +2509,15 @@ class _Delegating(ParameterSpace):
         return TableView(self, name)
 
     def delete_table(self, name: str) -> None:
-        """Delete a table with its parameters (REQ-TAB-002)."""
+        """Delete a table with its parameters."""
         self._writer().delete_table(name)
 
     def rename_table(self, name: str, new_name: str) -> None:
-        """Rename a table within its namespace, rewriting every reference (REQ-TAB-002)."""
+        """Rename a table within its namespace, rewriting every reference."""
         self._writer().rename_table(name, new_name)
 
     def tables(self) -> list[str]:
-        """Qualified names of all tables (REQ-TAB-004)."""
+        """Qualified names of all tables."""
         return self._writer().tables()
 
     def table_description(self, name: str) -> str:
@@ -2555,7 +2562,7 @@ class _Delegating(ParameterSpace):
         )
 
     def delete(self, ref: str) -> None:
-        """Delete a parameter; its dependents end up in error (ADR-0005)."""
+        """Delete a parameter; its dependents end up in error."""
         self._writer().delete(ref)
 
     def lock(self, ref: str) -> None:
@@ -2567,7 +2574,7 @@ class _Delegating(ParameterSpace):
         self._writer().unlock(ref)
 
     def rename(self, ref: str, new_name: str) -> None:
-        """Rename a parameter, rewriting every reference (ADR-0005)."""
+        """Rename a parameter, rewriting every reference."""
         self._writer().rename(ref, new_name)
 
     # --- reading -------------------------------------------------------------------------
@@ -2600,9 +2607,11 @@ class _StoreSession(_Delegating, Session):
     """A session over a :class:`Store`: a private fork of it, applied on commit.
 
     Reads and writes go to the fork, which shares with the store everything the session
-    did not change (copy-on-write, REQ-OVL-004). After a commit or a discard the session
+    did not change (copy-on-write). After a commit or a discard the session
     is closed and every operation raises :class:`~cosmovars.errors.ModelError`.
     """
+
+    # Design: REQ-OVL-004.
 
     def __init__(self, store: Store, fork: Store) -> None:
         self._store = store
@@ -2640,9 +2649,9 @@ class _StoreSession(_Delegating, Session):
         strict: Strict | None = None,
         author: str | None = None,
     ) -> CommitReport:
-        """Publish the changes as one revision and close the session (REQ-OVL-008).
+        """Publish the changes as one revision and close the session.
 
-        ``strict=None`` uses the store's policy (``Store.strict``, ADR-0005). If the commit
+        ``strict=None`` uses the store's policy (``Store.strict``). If the commit
         is rejected the session stays open, with its changes.
         """
         report = self._target()._commit_overlay(
@@ -2660,7 +2669,7 @@ class _StoreSession(_Delegating, Session):
 
     def conflicts(self) -> list[Conflict]:
         """Conflicts a commit would hit against the current head now, leaving out those
-        resolved with :meth:`apply` (ADR-0007)."""
+        resolved with :meth:`apply`."""
         fork = self._writer()
         log = fork._overlay
         assert log is not None
@@ -2672,13 +2681,13 @@ class _StoreSession(_Delegating, Session):
     def apply(self, resolution: Mapping[str, Literal["ours", "theirs"]]) -> None:
         """Resolve conflicts one by one, by their ``ref``: ``"theirs"`` adopts the head's
         version in the session; ``"ours"`` keeps the session's, until the head changes
-        that version again (ADR-0007). Raises :class:`~cosmovars.errors.ModelError` for
+        that version again. Raises :class:`~cosmovars.errors.ModelError` for
         a ``ref`` with no conflict."""
         self._target()._resolve(self, resolution)
 
     def diff(self) -> Diff:
-        """Definitions the session changed and values that differ from its base
-        (REQ-OVL-006); a parameter that does not exist on one side is ``None`` there."""
+        """Definitions the session changed and values that differ from its base; a parameter that
+        does not exist on one side is ``None`` there."""
         fork = self._writer()
         log = fork._overlay
         assert log is not None
@@ -2708,8 +2717,8 @@ class _StoreSession(_Delegating, Session):
         message: str = "",
         author: str | None = None,
     ) -> Variant:
-        """Persist the session's changes as the new variant ``name`` and close the session
-        (ADR-0007); see :meth:`Store.create_variant` for ``track``.
+        """Persist the session's changes as the new variant ``name`` and close the session; see
+        :meth:`Store.create_variant` for ``track``.
 
         All at once: the variant is evaluated in memory, the store's ``strict`` policy
         applies, and the variant is persisted with its first revision. The session's
@@ -2781,14 +2790,15 @@ class _VariantSession(_StoreSession):
 
 
 class _StoreVariant(_Delegating, Variant):
-    """A persistent variant of a :class:`Store` (ADR-0007).
+    """A persistent variant of a :class:`Store`.
 
-    Its state lives in a private store: the base (the published head, or the pinned
-    revision evaluated once) with its overlay over it. Following the head, that private
-    store moves onto the new head on the first read after the head moves (lazily,
-    ADR-0006), evaluating only what the head changed. Its writes are revisions of the
-    variant, with its own ids.
+    Its state lives in a private store: the base (the published head, or the pinned revision
+    evaluated once) with its overlay over it. Following the head, that private store moves onto the
+    new head on the first read after the head moves (lazily), evaluating only what the head changed.
+    Its writes are revisions of the variant, with its own ids.
     """
+
+    # Design: ADR-0007, ADR-0006.
 
     def __init__(self, store: Store, record: VariantRecord) -> None:
         self._store = store
@@ -2857,7 +2867,7 @@ class _StoreVariant(_Delegating, Variant):
         return self._record.archived
 
     def archive(self) -> None:
-        """Archive it (ADR-0007): it stays readable, with its history, and takes no more
+        """Archive it: it stays readable, with its history, and takes no more
         writes; its name stays taken. Idempotent."""
         with self._lock:
             self._store.backend.archive_variant(self.name)
@@ -2907,7 +2917,7 @@ class _StoreVariant(_Delegating, Variant):
 
     def conflicts(self) -> list[Conflict]:
         """Conflicts :meth:`promote` would hit against the head now: overrides of what the
-        head changed since the variant overrode it (ADR-0007)."""
+        head changed since the variant overrode it."""
         fork, log = self._promotion()
         main = self._store
         return main._conflicts(fork._published, log, main._published)
@@ -2920,7 +2930,7 @@ class _StoreVariant(_Delegating, Variant):
         strict: Strict | None = None,
         author: str | None = None,
     ) -> CommitReport:
-        """Apply its overrides to the main line as one revision (REQ-OVL-012).
+        """Apply its overrides to the main line as one revision.
 
         Over the current head, with the rules of a session commit: an override is a
         conflict if the head changed that entity since the variant overrode it (compared
@@ -2936,12 +2946,12 @@ class _StoreVariant(_Delegating, Variant):
         return dataclasses.replace(report, rebased=moved)
 
     def at(self, revision: int) -> RevisionView:
-        """Read-only view of the variant at its own ``revision`` (REQ-OVL-014): its
+        """Read-only view of the variant at its own ``revision``: its
         overrides then, over the revision of the main line it was made over
         (``Revision.base``, the view's ``base_revision``), not over the one it reads now.
         Evaluated with the semantics the revision recorded; when that one is not
         available, with the current one and a
-        :class:`~cosmovars.errors.SemanticsUnavailableWarning` (ADR-0016). Its tags are
+        :class:`~cosmovars.errors.SemanticsUnavailableWarning`. Its tags are
         read with :meth:`Store.at`. Raises :class:`~cosmovars.errors.ModelError` for a
         revision it does not have, or in a jsonfile store, which keeps no history."""
         if not isinstance(revision, int) or isinstance(revision, bool):
@@ -2974,7 +2984,7 @@ class _StoreVariant(_Delegating, Variant):
     def tag(self, name: str, *, message: str = "", author: str | None = None) -> Tag:
         """Tag the variant as it reads now, its last revision over the revision of the
         main line it reads, and freeze its resolved values with the semantics and the
-        package version that computed them (REQ-VER-003, REQ-VER-007). The tag records
+        package version that computed them. The tag records
         both revisions (``Tag.revision``, ``Tag.base``); :meth:`Store.at` reads it.
 
         Tags of variants and of the main line share one namespace, with the same rules
@@ -3007,17 +3017,16 @@ class _StoreVariant(_Delegating, Variant):
         return tag
 
     def log(self, *, limit: int | None = None) -> list[Revision]:
-        """Its own history, newest first: the last ``limit`` revisions, or all
-        (REQ-OVL-014). Each records the revision of the base it was made over
-        (``Revision.base``). Raises :class:`~cosmovars.errors.ModelError` for a jsonfile
-        store, whose history lives in git."""
+        """Its own history, newest first: the last ``limit`` revisions, or all. Each records the
+        revision of the base it was made over (``Revision.base``). Raises
+        :class:`~cosmovars.errors.ModelError` for a jsonfile store, whose history lives in git."""
         head = self.head
         since = None if limit is None or head is None else max(head - limit, 0)
         return list(reversed(self._store.backend.variant_revisions(self.name, since)))
 
     def orphans(self) -> list[str]:
         """Overrides of parameters the base no longer has (deleted or renamed there), kept
-        by the variant (REQ-OVL-011). Parameters the variant created are not orphans."""
+        by the variant. Parameters the variant created are not orphans."""
         space = self._writer()
         with space._lock:
             return self._orphans(space)
@@ -3104,7 +3113,7 @@ class _StoreVariant(_Delegating, Variant):
             space._write(action)
 
     def diff(self) -> Diff:
-        """Definitions, tables and values that differ from its base (REQ-OVL-006); a
+        """Definitions, tables and values that differ from its base; a
         parameter that does not exist on one side is ``None`` there."""
         space = self._writer()
         with space._lock:  # the published state and the overlay, of the same write

@@ -1,8 +1,9 @@
-"""Pluggable registry of import/export formats (ADR-0009, ADR-0014).
+"""Pluggable registry of import/export formats.
 
 Adding a format never touches the core: a module registers a :class:`Format` here.
 Optional formats are registered by name and import their dependency only when used.
 """
+# Design: ADR-0009, ADR-0014.
 
 from __future__ import annotations
 

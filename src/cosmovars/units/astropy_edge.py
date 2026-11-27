@@ -1,9 +1,10 @@
-"""The only bridge from cosmovars values to ``astropy.units`` (ADR-0004, optional extra).
+"""The only bridge from cosmovars values to ``astropy.units`` (optional extra).
 
 The native engine's quantities never leave cosmovars: a value and the text of its unit
 cross this edge and become an ``astropy.units.Quantity``. The library mode and the
 service client share this one converter, so both give the same quantity.
 """
+# Design: ADR-0004.
 
 from __future__ import annotations
 

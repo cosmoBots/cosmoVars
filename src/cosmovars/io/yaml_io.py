@@ -1,4 +1,4 @@
-"""YAML import/export (optional extra ``yaml``, ADR-0009, ADR-0014).
+"""YAML import/export (optional extra ``yaml``).
 
 The document has the shape of the JSON format (:mod:`cosmovars.io.json_io`)::
 
@@ -23,6 +23,7 @@ there is an error asking for quotes. Duplicate keys are an error, as in JSON.
 Quotes are YAML syntax: ``expression: "panel"`` is the reference ``panel``; the text
 literal is written ``'"panel"'``, as the export does.
 """
+# Design: ADR-0009, ADR-0014.
 
 from __future__ import annotations
 

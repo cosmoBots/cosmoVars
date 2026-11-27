@@ -1,4 +1,5 @@
-"""Mounting shared stores as read-only namespaces (ADR-0015)."""
+"""Mounting shared stores as read-only namespaces."""
+# Design: ADR-0015.
 
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ from cosmovars.overlay import Track
 
 @dataclass(frozen=True, slots=True)
 class Mount:
-    """A shared store mounted as a namespace of the root of the host (ADR-0015).
+    """A shared store mounted as a namespace of the root of the host.
 
     ``source`` is where the source store is (its path relative to the host when both are
     files; ``""`` when it has none) and ``store_id`` its identity. ``track`` is what the
@@ -27,6 +28,8 @@ class Mount:
     Experimental: it may change or go away in a 0.x release without notice (see
     "Stability" in the README).
     """
+
+    # Design: ADR-0015.
 
     name: str
     source: str

@@ -1,8 +1,9 @@
-"""Port between the core and the unit engine (ADR-0004).
+"""Port between the core and the unit engine.
 
 Nothing outside :mod:`cosmovars.units` depends on the engine behind it: the native,
-stdlib-only engine chosen in ADR-0004.
+stdlib-only engine.
 """
+# Design: ADR-0004.
 
 from __future__ import annotations
 
@@ -65,7 +66,7 @@ class UnitSystem(Protocol):
     name: str
 
     def parse_unit(self, text: str) -> Unit:
-        """Parse a unit expression such as ``"m/s**2"`` (REQ-UNI-004)."""
+        """Parse a unit expression such as ``"m/s**2"``."""
         ...
 
     def format_unit(self, unit: Unit) -> str:
@@ -81,7 +82,7 @@ class UnitSystem(Protocol):
         ...
 
     def is_compatible(self, a: Unit | str, b: Unit | str) -> bool:
-        """True if one converts to the other (same dimension; angles as in ADR-0004)."""
+        """True if one converts to the other (same dimension; angles by the angle rule)."""
         ...
 
     def is_dimensionless(self, unit: Unit | str) -> bool:
@@ -93,11 +94,11 @@ class UnitSystem(Protocol):
         ...
 
     def constant(self, name: str) -> Quantity:
-        """Physical constant exposed as ``const.<name>`` (REQ-EXP-013)."""
+        """Physical constant exposed as ``const.<name>``."""
         ...
 
     def fingerprint(self) -> str:
-        """Stable hash of the registry, recorded as semantics (ADR-0016)."""
+        """Stable hash of the registry, recorded as semantics."""
         ...
 
 

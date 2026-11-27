@@ -1,12 +1,13 @@
-"""Evaluation engine and immutable snapshots (ADR-0005, ADR-0006).
+"""Evaluation engine and immutable snapshots.
 
 Evaluation runs in three passes over the affected parameters:
 
 1. **nominals**, in topological order; cycles become :class:`CycleError` values;
 2. **fields** (tolerance, uncertainty, bounds): they read nominals only, so they never
-   form cycles and an error in one never reaches dependents (ADR-0017);
+   form cycles and an error in one never reaches dependents;
 3. **notices**: bounds violations and tolerances tighter than what the inputs induce.
 """
+# Design: ADR-0005, ADR-0006, ADR-0017.
 
 from __future__ import annotations
 
@@ -49,13 +50,15 @@ _RELATIVE_STEP = 1e-6
 class Snapshot(Mapping[str, ResolvedValue]):
     """Immutable set of resolved values of a store at a revision.
 
-    Readers take a reference to the published snapshot and read without locks
-    (REQ-NFR-008, REQ-CON-001). Keys are textual references (``"chasis.largo"``).
+    Readers take a reference to the published snapshot and read without locks. Keys are textual
+    references (``"chasis.largo"``).
 
     A snapshot produced by an evaluation shares everything unchanged with the previous
     one (:class:`~cosmovars._layered.Layered`), so a write costs proportionally to what
     it affects and not to the size of the store.
     """
+
+    # Design: REQ-NFR-008, REQ-CON-001.
 
     __slots__ = ("_lookup", "_values", "_view", "revision", "touched")
 
@@ -211,9 +214,8 @@ def evaluate_incremental(
     units: UnitSystem,
     mounts: Collection[str] = (),
 ) -> Snapshot:
-    """Re-evaluate only the transitive dependents of ``changed`` (REQ-DEP-004/005).
-    ``mounts`` names the namespaces that are mounts, where ``root`` is the mount's
-    (ADR-0015)."""
+    """Re-evaluate only the transitive dependents of ``changed``.
+    ``mounts`` names the namespaces that are mounts, where ``root`` is the mount's."""
     run = _Run(previous, parameters, graph, units, mounts)
     return run.execute(changed)
 
@@ -342,7 +344,7 @@ class _Run:
         param: Parameter,
         unit: str | None,
     ) -> tuple[Any, str | None]:
-        """Coerce ``raw`` to the type and unit of ``param`` (REQ-PAR-002, REQ-PAR-008)."""
+        """Coerce ``raw`` to the type and unit of ``param``."""
         target = unit or None
         is_quantity = hasattr(raw, "magnitude") and hasattr(raw, "unit")
         if param.type is ParamType.STR:

@@ -1,4 +1,5 @@
-"""``cosmovars mount …``: shared stores mounted as namespaces (ADR-0015)."""
+"""``cosmovars mount …``: shared stores mounted as namespaces."""
+# Design: ADR-0015.
 
 from __future__ import annotations
 

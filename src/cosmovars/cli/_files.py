@@ -206,7 +206,7 @@ def _import(ns: argparse.Namespace) -> int:
     """Apply a file as one revision; exit 1 if any value of the store ends in error.
 
     Creates the tables the file names and keeps the parameters it does not mention. A
-    sheet exported from this store is imported three-way (ADR-0009): conflicts exit with
+    sheet exported from this store is imported three-way: conflicts exit with
     3 under ``--on-conflict fail``, listed on stderr, and nothing is written.
     """
     store = _open(ns.store)
@@ -234,7 +234,7 @@ def _import(ns: argparse.Namespace) -> int:
 
 
 def _serve(ns: argparse.Namespace) -> int:
-    """Run the service on every store of a directory until interrupted (ADR-0011).
+    """Run the service on every store of a directory until interrupted.
 
     No authentication until M5: keep the default host, or a private network.
     """

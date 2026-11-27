@@ -1,10 +1,10 @@
-"""SQLite backend: the current definitions plus the full history in one file (ADR-0009).
+"""SQLite backend: the current definitions plus the full history in one file.
 
 Default backend of the service, and of library users who want history without git.
 
 Tables:
 
-- ``meta(key, value)``: the header (ADR-0016), ``head`` and ``default_units``, each value
+- ``meta(key, value)``: the header, ``head`` and ``default_units``, each value
   as JSON, with the same fields as the ``store.json`` of a jsonfile store.
 - ``tables(namespace, name, description)`` and ``parameters(namespace, tbl, name,
   definition)``: the definitions at the head, so loading never replays the history.
@@ -19,20 +19,21 @@ Tables:
   history in ``variant_revisions`` and ``variant_changes``, shaped like the main line's.
 - ``mounts(name, mount)``: each mount at the head as JSON (source, store id, track,
   revision and the host's overrides); its copy of the source is in ``tables`` and
-  ``parameters``, under the namespace of the mount (ADR-0015).
+  ``parameters``, under the namespace of the mount.
 - ``checkpoints(revision, state)``: full definitions, as JSON (``{"tables": {qualified
   name: jsonfile table}, "default_units", "mounts"}``), written when the changes since the last one
   reach ``CHECKPOINT_MIN_CHANGES`` or the number of parameters, whichever is larger.
   ``read()`` starts from the closest of the checkpoint before the revision and the head,
-  so it replays about one state's worth of changes at most (REQ-VER-008).
+  so it replays about one state's worth of changes at most.
 
 One connection per operation, closed at its end, so no file stays open between writes.
-WAL mode. Compare-and-swap (ADR-0009): ``BEGIN IMMEDIATE`` → read head → compare →
+WAL mode. Compare-and-swap: ``BEGIN IMMEDIATE`` → read head → compare →
 insert → update head → ``COMMIT``; anything that fails rolls the whole revision back.
 
 Keep the file on a local volume, never on NFS/SMB: SQLite's locks are not reliable there.
 ``sqlite3`` and ``json`` are imported when a store is used, not with ``cosmovars``.
 """
+# Design: ADR-0009, ADR-0016, ADR-0015, REQ-VER-008.
 
 from __future__ import annotations
 

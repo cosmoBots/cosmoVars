@@ -1,4 +1,5 @@
-"""Units port and the native engine behind it (ADR-0004)."""
+"""Units port and the native engine behind it."""
+# Design: ADR-0004.
 
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ ENGINEERING_DEFAULTS: tuple[str, ...] = (
 
 
 def get_unit_system() -> UnitSystem:
-    """Return the unit system (the native engine, ADR-0004).
+    """Return the unit system (the native engine).
 
     Imported on first use so that ``import cosmovars`` stays light.
     """

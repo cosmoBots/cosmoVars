@@ -1,4 +1,5 @@
-"""Expression language (ADR-0003)."""
+"""Expression language."""
+# Design: ADR-0003.
 
 from cosmovars.expr.evaluator import evaluate
 from cosmovars.expr.functions import ALLOWED_FUNCTIONS, MATH_CONSTANTS

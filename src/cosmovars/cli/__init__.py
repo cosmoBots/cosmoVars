@@ -1,4 +1,4 @@
-"""Command line interface: ``cosmovars <command>`` (REQ-CON-*, ADR-0007).
+"""Command line interface: ``cosmovars <command>``.
 
 Exit codes: 0 when everything resolves, 1 when some parameter is in error, 2 when the
 command cannot run (bad arguments, a path that is not a store, an unknown reference,
@@ -9,6 +9,7 @@ revision, tag, variant or mount, history a jsonfile store does not keep, or a wr
 Revisions are written ``r42`` and tags by their name. The commands that write print the
 new revision and every value that changed.
 """
+# Design: REQ-CON-*, ADR-0007.
 
 from __future__ import annotations
 
@@ -76,7 +77,7 @@ COMMANDS: dict[str, str] = {
     "check": "validate a store: syntax, units, cycles, unresolved references",
     "eval": "evaluate and print parameters, now, at a revision or tag, or in a variant",
     "find": "search parameters by reference, description and tags",
-    "set": "set a parameter directly (one revision per call, REQ-OVL-007)",
+    "set": "set a parameter directly (one revision per call)",
     "export": "export definitions or values to json/csv/ods/xlsx/yaml",
     "import": "import definitions from json/csv/ods/xlsx/yaml (--on-conflict for sheets)",
     "log": "show the revision history of the main line or of a variant",
