@@ -31,6 +31,7 @@ Jupyter is not a project dependency: `--with` adds it for that run only. VS Code
 opens the `.ipynb` files directly with the `.venv` interpreter. The astropy example in
 the first notebook needs the `astropy` extra (included in `--all-extras`).
 
+<!-- docs:examples:end -->
 ## Maintenance
 
 `tests/examples/test_notebooks.py` runs every notebook in the default test suite,

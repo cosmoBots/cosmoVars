@@ -16,7 +16,7 @@ El 2026-11-26 se acordó primero MkDocs Material (M1–M10) y se montó. Al cons
 
 1. Fuentes en `website/` (`docs/` sigue siendo el diseño), con `conf.py`; se construye en `site/`, que git ignora. El README y el CHANGELOG entran con `{include}` de MyST: el README marca sus secciones con comentarios `<!-- docs:intro:start -->`. `conf.py` escribe antes de leer las fuentes las páginas que salen del repositorio, también ignoradas: `examples/` (los notebooks y su README) y `cli.md` (la ayuda de argparse de cada comando).
 2. Menú en inglés: Units and constants, Stability, Examples, Command line, API reference y Changelog. `docs/` no entra; la portada enlaza al repositorio.
-3. Referencia de la API por áreas (`website/api/*.rst`, directivas de autodoc), solo con los `__all__` de los módulos públicos (`cosmovars`, `cosmovars.expr`, `cosmovars.io`, `cosmovars.units`). `tests/architecture/test_docs_site.py` exige que cada nombre público tenga página y que cada página esté en el índice.
+3. Referencia de la API por áreas (`website/api/*.rst`, directivas de autodoc), solo con los `__all__` de los módulos públicos (`cosmovars`, `cosmovars.expr`, `cosmovars.io`, `cosmovars.units`). `tests/architecture/test_docs_site.py` exige que cada nombre público tenga página y que cada página esté en el índice; el propio build (`_check_published` en `conf.py`) avisa de cada nombre público que autodoc no llegó a publicar, y con `-W` falla.
 4. **Los docstrings siguen en reST con roles de Sphinx**, que autodoc convierte en enlaces.
 5. **Sin referencias ADR/REQ en los docstrings**: los de módulo y clase las dejan en un comentario `# Design: ADR-…` tras el docstring; los de función y atributo, ninguna (los tests trazan los requisitos con `req`). Los comentarios `#:` no se publican y las conservan.
 6. El párrafo `Experimental:` se queda en el docstring (lo comprueba `test_stability.py`); `conf.py` lo muestra como un aviso (`autodoc-process-docstring`).
@@ -44,6 +44,7 @@ El 2026-11-26 se acordó primero MkDocs Material (M1–M10) y se montó. Al cons
 ## Consecuencias
 - Un docstring nuevo se escribe en reST con roles de Sphinx y sin ADR/REQ (AGENTS.md).
 - Un nombre público nuevo necesita su línea en una página de `website/api/`.
+- Una constante que un módulo público reexporta de uno privado (`cosmovars.expr.ALLOWED_FUNCTIONS`, `cosmovars.io.FORMATS`) va en una directiva `autodata` con su descripción como contenido: autodoc no lee el comentario `#:` del módulo donde se define y, sin descripción, la omite sin avisar (2026-11-27).
 - Tema PyData en lugar de Furo (el del estudio): lo usan NumPy y pandas y tiene más comunidad detrás; Furo depende sobre todo de una persona.
 
 ## Preguntas abiertas

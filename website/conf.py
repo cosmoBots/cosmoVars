@@ -9,13 +9,19 @@ the index) and ``cli.md`` (the help of every command, from its argument parser).
 from __future__ import annotations
 
 import argparse
+import importlib
 import os
 import re
 import shutil
 from pathlib import Path
 from typing import Any
 
+from sphinx.util import logging
+from sphinx.util.docstrings import prepare_docstring
+
 import cosmovars
+
+logger = logging.getLogger(__name__)
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -65,6 +71,8 @@ def _examples() -> None:
         if not copy.exists() or copy.read_bytes() != notebook.read_bytes():
             shutil.copyfile(notebook, copy)
     index = (ROOT / "examples" / "README.md").read_text(encoding="utf-8")
+    # What follows the mark (keeping the notebooks' outputs) is for contributors.
+    index = index.partition("<!-- docs:examples:end -->")[0]
     toctree = ["", "```{toctree}", ":hidden:", "", *(nb.stem for nb in notebooks), "```", ""]
     _write(target / "index.md", index + "\n".join(toctree))
 
@@ -136,11 +144,54 @@ def _experimental_box(
         while end < len(lines) and lines[end].strip():
             end += 1
         text = " ".join([match.group(2), *(ln.strip() for ln in lines[i + 1 : end])])
+        # The docstring points to the README, which help() readers have; here, the page.
+        text = text.replace('"Stability" in the README', ":doc:`/stability`")
         indent = match.group(1)
         box = [f"{indent}.. admonition:: Experimental", f"{indent}   :class: warning", ""]
         lines[i:end] = [*box, f"{indent}   {text[:1].upper()}{text[1:]}"]
         return
 
 
+def _no_builtin_docstring(
+    app: Any, what: str, name: str, obj: Any, options: Any, lines: list[str]
+) -> None:
+    """Drop the docstring of a constant's type (``frozenset``, ``dict``), not its own.
+
+    autodoc falls back to it for a constant without a ``#:`` comment; the API page
+    describes the constant in the directive's content, which comes after.
+    """
+    doc = type(obj).__doc__
+    if what != "data" or not doc or type(obj).__module__ != "builtins":
+        return
+    builtin = prepare_docstring(doc)
+    if lines[: len(builtin)] == builtin:
+        del lines[: len(builtin)]
+
+
+# --- every public name is published ----------------------------------------------------
+
+#: The modules whose ``__all__`` is the public API; the same tuple as in
+#: ``tests/architecture/test_stability.py`` (``test_docs_site.py`` checks it).
+PUBLIC_MODULES = ("cosmovars", "cosmovars.expr", "cosmovars.units", "cosmovars.io")
+
+
+def _check_published(app: Any, env: Any) -> None:
+    """Warn about each public name the site does not document.
+
+    ``test_docs_site.py`` checks that every name is in a directive; this checks that
+    autodoc really rendered it, which it does not for a re-exported constant without
+    a description, silently. The build runs with ``-W``, so a warning fails it.
+    """
+    documented = env.get_domain("py").objects
+    for module in PUBLIC_MODULES:
+        for name in importlib.import_module(module).__all__:
+            if name != "__version__" and f"{module}.{name}" not in documented:
+                logger.warning(
+                    "%s.%s is public but has no entry in the API reference", module, name
+                )
+
+
 def setup(app: Any) -> None:
     app.connect("autodoc-process-docstring", _experimental_box)
+    app.connect("autodoc-process-docstring", _no_builtin_docstring)
+    app.connect("env-check-consistency", _check_published)
