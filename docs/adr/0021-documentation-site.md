@@ -15,13 +15,13 @@ El 2026-11-26 se acordó primero MkDocs Material (M1–M10) y se montó. Al cons
 **Sphinx** con autodoc, MyST (páginas en Markdown), myst-nb (notebooks) y el tema PyData:
 
 1. Fuentes en `website/` (`docs/` sigue siendo el diseño), con `conf.py`; se construye en `site/`, que git ignora. El README y el CHANGELOG entran con `{include}` de MyST: el README marca sus secciones con comentarios `<!-- docs:intro:start -->`. `conf.py` escribe antes de leer las fuentes las páginas que salen del repositorio, también ignoradas: `examples/` (los notebooks y su README) y `cli.md` (la ayuda de argparse de cada comando).
-2. Menú en inglés: Concepts y Expressions (añadidas el 2026-11-27), Units and constants, Stability, Examples, Command line, API reference y Changelog. `docs/` no entra; la portada enlaza al repositorio.
+2. Menú en inglés: Tutorials, Concepts y Expressions (añadidas el 2026-11-27), Units and constants, Stability, Examples, Command line, API reference y Changelog. `docs/` no entra; la portada enlaza al repositorio.
 3. Referencia de la API por áreas (`website/api/*.rst`, directivas de autodoc), solo con los `__all__` de los módulos públicos (`cosmovars`, `cosmovars.expr`, `cosmovars.io`, `cosmovars.units`). `tests/architecture/test_docs_site.py` exige que cada nombre público tenga página y que cada página esté en el índice; el propio build (`_check_published` en `conf.py`) avisa de cada nombre público que autodoc no llegó a publicar, y con `-W` falla.
 4. **Los docstrings siguen en reST con roles de Sphinx**, que autodoc convierte en enlaces.
 5. **Sin referencias ADR/REQ en los docstrings**: los de módulo y clase las dejan en un comentario `# Design: ADR-…` tras el docstring; los de función y atributo, ninguna (los tests trazan los requisitos con `req`). Los comentarios `#:` no se publican y las conservan.
 6. El párrafo `Experimental:` se queda en el docstring (lo comprueba `test_stability.py`); `conf.py` lo muestra como un aviso (`autodoc-process-docstring`).
-7. Los notebooks se muestran con las salidas guardadas (`nb_execution_mode = "off"`).
-8. Dependencias en el grupo `docs` (`sphinx`, `pydata-sphinx-theme`, `myst-parser`, `myst-nb`), fuera de `dev`.
+7. Los notebooks se muestran con las salidas guardadas (`nb_execution_mode = "off"`). Los tutoriales (`website/tutorials/`, 2026-11-27) son páginas MyST con celdas `{code-cell}` que se ejecutan en cada build (`mystnb: execution_mode: force` en su cabecera), en un directorio temporal; una celda que falla rompe el build, salvo las marcadas `raises-exception`, y una celda oculta pone `%xmode Minimal` para que un error muestre solo su última línea.
+8. Dependencias en el grupo `docs` (`sphinx`, `pydata-sphinx-theme`, `myst-parser`, `myst-nb`, `ipykernel` para ejecutar los tutoriales), fuera de `dev`.
 9. CI: job `docs` con `sphinx-build -W`; `.github/workflows/docs.yml` publica en GitHub Pages en cada push a `main`.
 10. Una sola versión de la web, la última; `sphinx-multiversion` o Read the Docs si hacen falta varias.
 

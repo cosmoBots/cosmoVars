@@ -1,0 +1,20 @@
+# Tutorials
+
+Step-by-step lessons for a first contact with cosmovars. Each one builds something small
+from scratch; type the code as you go, in Python or in a Jupyter notebook. The pages run
+every time the site is built, so what you see is what cosmovars does.
+
+| Tutorial | You will learn to |
+|---|---|
+| [Your first parameter table](first-table.md) | create tables of parameters with units and formulas, connect two tables, read the results and save them to a file |
+| [When something goes wrong](errors.md) | find, read and fix the errors of a store, and tell an error from a notice |
+
+Then [Concepts](../concepts.md) explains how the pieces fit together, and the
+[examples](../examples/index.md) show cosmovars on larger engineering cases.
+
+```{toctree}
+:hidden:
+
+first-table
+errors
+```

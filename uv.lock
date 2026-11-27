@@ -484,6 +484,7 @@ dev = [
     { name = "ruff" },
 ]
 docs = [
+    { name = "ipykernel" },
     { name = "myst-nb" },
     { name = "myst-parser" },
     { name = "pydata-sphinx-theme" },
@@ -517,6 +518,7 @@ dev = [
     { name = "ruff", specifier = ">=0.8" },
 ]
 docs = [
+    { name = "ipykernel", specifier = ">=6.29" },
     { name = "myst-nb", specifier = ">=1.2" },
     { name = "myst-parser", specifier = ">=4.0" },
     { name = "pydata-sphinx-theme", specifier = ">=0.16" },

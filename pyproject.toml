@@ -43,6 +43,7 @@ dev = [
     "pre-commit>=4.0",
 ]
 docs = [
+    "ipykernel>=6.29",
     "myst-nb>=1.2",
     "myst-parser>=4.0",
     "pydata-sphinx-theme>=0.16",

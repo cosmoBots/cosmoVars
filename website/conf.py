@@ -38,6 +38,11 @@ exclude_patterns = ["_build", "**/.ipynb_checkpoints"]
 myst_enable_extensions = ["colon_fence"]
 myst_heading_anchors = 3
 nb_execution_mode = "off"  # the notebooks keep their outputs; tests/examples refreshes them
+# A page that sets ``mystnb: execution_mode: force`` (the tutorials) runs at every build,
+# in a temporary directory; a failing cell fails the build, unless tagged raises-exception.
+nb_execution_in_temp = True
+nb_execution_raise_on_error = True
+nb_execution_timeout = 120
 
 autodoc_default_options = {"members": True, "member-order": "bysource", "show-inheritance": True}
 autoclass_content = "both"
