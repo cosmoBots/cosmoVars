@@ -3,3 +3,47 @@
 code.literal {
   white-space: nowrap;
 }
+
+/* The diagram of the Concepts page: inline SVG, coloured by the theme's variables so it
+   follows the light and dark modes. */
+.cv-diagram {
+  margin: 1.5rem 0;
+  overflow-x: auto; /* on a phone it scrolls instead of shrinking the text */
+}
+.cv-diagram svg {
+  width: 100%;
+  min-width: 560px;
+  height: auto;
+  font-family: var(--pst-font-family-base);
+}
+.cv-diagram rect {
+  fill: var(--pst-color-on-background);
+  stroke: var(--pst-color-border);
+  stroke-width: 1.5;
+}
+.cv-diagram rect.cv-store {
+  fill: var(--pst-color-primary-bg);
+  stroke: var(--pst-color-primary);
+}
+.cv-diagram .cv-title {
+  fill: var(--pst-color-text-base);
+  font-size: 16px;
+  font-weight: 600;
+}
+.cv-diagram .cv-sub {
+  fill: var(--pst-color-text-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.cv-diagram .cv-link line {
+  stroke: var(--pst-color-text-muted);
+  stroke-width: 1.5;
+}
+.cv-diagram .cv-link text {
+  fill: var(--pst-color-text-muted);
+  font-size: 12px;
+  font-style: italic;
+}
+.cv-diagram .cv-head {
+  fill: var(--pst-color-text-muted);
+}
