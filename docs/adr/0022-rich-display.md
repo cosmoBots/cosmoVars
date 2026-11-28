@@ -43,5 +43,5 @@ Jupyter, VS Code, JupyterLite, myst-nb y GitHub muestran un objeto con los méto
 - Representar un espacio resuelve todos sus parámetros (`snapshot()`), con su coste; el truncado limita lo que se dibuja, no lo que se evalúa.
 
 ## Preguntas abiertas
-- El número de filas a partir del que se trunca (¿60, como pandas?).
-- Si `Diff`, `CommitReport` y `Conflict` merecen su propia representación, y cuándo.
+- El número de filas a partir del que se trunca: 60, como pandas (2026-11-28, al implementarlo).
+- Si `Diff`, `CommitReport` y `Conflict` merecen su propia representación: en el roadmap de M5 (2026-11-28).

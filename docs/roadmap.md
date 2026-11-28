@@ -97,6 +97,7 @@ Se hace en pasos pequeños (acordado el 2026-11-23):
 - API REST + OpenAPI (el `GET` de solo lectura del snapshot ya llega en el paso 2 de M2), sesiones de servicio con TTL.
 - Tokens, ACL por tabla, delegación.
 - Resolución interactiva de conflictos vía API.
+- Representación en Jupyter de `Diff`, `CommitReport` y `Conflict` (pregunta abierta de ADR-0022): encaja con la resolución de conflictos, que los muestra.
 - Imagen Docker, `compose.yml`, documentación de despliegue.
 
 ## M6 — UI e integración cosmoSys

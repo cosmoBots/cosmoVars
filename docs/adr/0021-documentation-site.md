@@ -52,6 +52,7 @@ El 2026-11-26 se acordó primero MkDocs Material (M1–M10) y se montó. Al cons
 - Tema PyData en lugar de Furo (el del estudio): lo usan NumPy y pandas y tiene más comunidad detrás; Furo depende sobre todo de una persona.
 
 - JupyterLite tiene sus trampas (2026-11-27): ignora todo contenido cuya ruta contenga el nombre de su carpeta de salida (`lite`); vacía `website/_contents/` al leer la configuración, así que las copias se escriben en `_lite/examples/` y él las lleva allí; y su base de tareas (`website/.jupyterlite.doit.db`) se salta la copia en un `site/` nuevo, así que `conf.py` la borra en cada build. `%pip install cosmovars[astropy]` no instala el extra si cosmovars ya está instalado: se instala `astropy` por su nombre.
+- JupyterLite guarda en el navegador (IndexedDB, por sitio) los notebooks que se abren y se autoguardan, y esa copia tapa la del servidor: tras cambiar un ejemplo, quien ya lo abrió sigue viendo el antiguo hasta borrar su copia o los datos del sitio (2026-11-28; pasó al retirar `show.py`). Sin usuarios no importa; antes de publicar habrá que decidir si se avisa en la página de ejemplos o se cambia la ruta de los notebooks en cada versión.
 
 ## Preguntas abiertas
 - La API REST (`docs/api/openapi.yaml`) entra en M5, con una página Redoc (estudio, §6.3).
