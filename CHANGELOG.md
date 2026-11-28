@@ -7,6 +7,12 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 
 ## [Unreleased]
 
+### Added
+- **Display in Jupyter**: a table, a store, a session, a variant or a revision left as the last line of a cell shows as a table of its parameters, with their expression, value, unit, tolerance, uncertainty, bounds and notices or error; the IPython console shows it as aligned text. The format is not part of the API.
+
+### Fixed
+- A parameter type given as text (`type="str"`) was accepted and then evaluated as a number; it now raises `ModelError`. Use `ParamType.STR`.
+
 ## [0.1.0] - 2026-11-26
 
 First release. The README section "Stability" says which parts are stable and which are experimental.

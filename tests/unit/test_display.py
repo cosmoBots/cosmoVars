@@ -1,0 +1,132 @@
+"""Rich display in Jupyter and IPython: HTML and aligned text from the same rows
+(ADR-0022)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from cosmovars import Store, _display
+
+pytestmark = pytest.mark.milestone("M4")
+
+
+class Printer:
+    """The part of IPython's pretty printer that ``_repr_pretty_`` uses."""
+
+    def __init__(self) -> None:
+        self.output = ""
+
+    def text(self, text: str) -> None:
+        self.output += text
+
+
+def pretty(obj: Any) -> str:
+    printer = Printer()
+    obj._repr_pretty_(printer, False)
+    return printer.output
+
+
+@pytest.fixture
+def store() -> Store:
+    store = Store()
+    beam = store.create_table("beam", description="Simply supported beam")
+    beam.set("length", "1200[mm]", description="Span between supports")
+    beam.set("width", "40[mm]", tolerance="0.1[mm]")
+    beam.set("area", "length * width", unit="m**2")
+    material = store.create_table("aero.material")
+    material.set("density", "2700[kg/m**3]")
+    return store
+
+
+def test_a_table_shows_its_parameters_with_relative_names(store: Store) -> None:
+    text = pretty(store.table("beam"))
+    lines = text.splitlines()
+    assert lines[0].split() == ["parameter", "expression", "value", "unit", "tolerance"]
+    assert lines[1] == "beam  Simply supported beam"
+    assert lines[2].split() == ["length", "1200[mm]", "1200", "mm"]
+    assert lines[4].split() == ["area", "length", "*", "width", "0.048", "m**2"]
+    assert "± 0.1" in lines[3]
+    assert "density" not in text
+
+
+def test_a_store_shows_every_table_under_its_own_header(store: Store) -> None:
+    html = store._repr_html_()
+    assert html.startswith('<table class="cv-table">')
+    assert html.index(">aero.material<") < html.index(">beam <")
+    assert html.count('class="cv-group"') == 2
+    assert ">length * width</code>" in html
+
+
+def test_empty_columns_are_left_out(store: Store) -> None:
+    html = store._repr_html_()
+    assert ">tolerance</th>" in html
+    assert ">uncertainty</th>" not in html
+    assert ">bounds</th>" not in html
+    assert ">notices</th>" not in html
+
+
+def test_the_description_is_a_tooltip_and_text_is_escaped() -> None:
+    store = Store()
+    table = store.create_table("t", description="<b>bold</b>")
+    table.set("x", "1", description='a "quoted" <tip>')
+    html = table._repr_html_()
+    assert 'title="a &quot;quoted&quot; &lt;tip&gt;"' in html
+    assert "&lt;b&gt;bold&lt;/b&gt;" in html
+    assert "<b>" not in html
+
+
+def test_an_error_is_shown_in_its_column_instead_of_raising() -> None:
+    store = Store()
+    table = store.create_table("t")
+    table.set("x", "missing * 2")
+    cells = pretty(table).splitlines()[2]
+    assert "—" in cells
+    assert "error: unresolved reference: t.missing" in cells
+    assert ">notices</th>" in table._repr_html_()
+
+
+def test_a_long_space_is_truncated_with_a_note(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_display, "MAX_ROWS", 3)
+    store = Store()
+    first = store.create_table("first")
+    second = store.create_table("second")
+    for name in "abc":
+        first.set(name, "1")
+        second.set(name, "2")
+    text = pretty(store)
+    assert "second" not in text
+    assert text.endswith("… 3 more parameters: display one table at a time with table(name)")
+    assert 'class="cv-more"' in store._repr_html_()
+
+
+def test_an_empty_store_still_renders() -> None:
+    store = Store()
+    assert pretty(store).split() == ["parameter", "expression", "value"]
+    assert "<tbody></tbody>" in store._repr_html_()
+
+
+def test_repr_stays_short(store: Store) -> None:
+    assert repr(store.table("beam")) == "<TableView beam>"
+
+
+def test_a_session_and_a_revision_display_like_the_store(store: Store) -> None:
+    with store.session() as session:
+        session.set("beam.length", "1500[mm]")
+        assert "1500" in pretty(session)
+    assert store.head is not None
+    revision = store.at(store.head)
+    assert pretty(revision) == pretty(store)
+
+
+def test_one_sided_bounds_read_as_inequalities() -> None:
+    store = Store()
+    table = store.create_table("t")
+    table.set("low", "5", min="1")
+    table.set("high", "5", max="9")
+    table.set("both", "5", min="1", max="9")
+    lines = pretty(table).splitlines()
+    assert lines[2].endswith("≥ 1")
+    assert lines[3].endswith("≤ 9")
+    assert lines[4].endswith("[1, 9]")
