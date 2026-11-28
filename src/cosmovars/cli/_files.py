@@ -19,6 +19,8 @@ from cosmovars.cli._common import (
     _format,
     _open,
     _point,
+    _print_changes,
+    _resolved,
     _table,
 )
 from cosmovars.errors import ConflictError, CosmovarsError, FeatureNotInstalledError
@@ -30,6 +32,7 @@ from cosmovars.overlay import (
     ParameterSpace,
 )
 from cosmovars.service.app import create_app
+from cosmovars.store import Store
 
 
 def _check_arguments(cmd: argparse.ArgumentParser) -> None:
@@ -88,7 +91,11 @@ def _export_arguments(cmd: argparse.ArgumentParser) -> None:
 
 
 def _import_arguments(cmd: argparse.ArgumentParser) -> None:
-    _add_store(cmd)
+    cmd.add_argument(
+        "store",
+        help="path of the store (a *.cvstore directory or a *.sqlite3 file); "
+        "created if it does not exist",
+    )
     cmd.add_argument("file", help="file to read; its suffix picks the format")
     cmd.add_argument("--format", choices=list(FORMATS), help="format (default: by suffix)")
     _add_message(cmd, author=False)
@@ -160,7 +167,8 @@ def _find(ns: argparse.Namespace) -> int:
 
 
 def _set(ns: argparse.Namespace) -> int:
-    """Write one parameter as a revision and print it; exit 1 if it ends in error.
+    """Write one parameter as a revision and print it with every value that changed;
+    exit 1 if the parameter ends in error.
 
     Never creates tables: a typo in the table name exits with 2. With ``--variant`` the
     revision is one of the variant, with its message and author.
@@ -168,7 +176,9 @@ def _set(ns: argparse.Namespace) -> int:
     store = _open(ns.store)
     _check_writable(store, ns.store)
     kind = None if ns.type is None else ParamType(ns.type)
-    space: ParameterSpace = store
+    space: ParameterSpace = store if ns.variant is None else _variant(store, ns.variant)
+    head = store.head
+    before = _resolved(space)
     try:
         if ns.variant is None:
             if ns.author:
@@ -178,16 +188,25 @@ def _set(ns: argparse.Namespace) -> int:
             with store.transaction(ns.message):
                 store.set(ns.ref, ns.expression, unit=ns.unit, type=kind)
         else:
-            variant = store.variant(ns.variant)
-            space = variant
-            with variant.session() as session:
+            with store.variant(ns.variant).session() as session:
                 session.set(ns.ref, ns.expression, unit=ns.unit, type=kind)
                 session.commit(ns.message, author=ns.author)
     except CosmovarsError as exc:
         raise _CannotRunError(f"{ns.ref}: {exc}") from None
-    entry = space.snapshot()[ns.ref]
-    print(f"{ns.ref} = {_format(entry)}")
-    return IN_ERROR if entry.error is not None else OK
+    after = _resolved(space)
+    if ns.variant is not None:
+        print(f"{ns.variant} r{store.variant(ns.variant).head}")
+    else:
+        print("no new revision" if store.head == head else f"r{store.head}")
+    _print_changes(before, after, {})
+    return IN_ERROR if space.snapshot()[ns.ref].error is not None else OK
+
+
+def _variant(store: Store, name: str) -> ParameterSpace:
+    try:
+        return store.variant(name)
+    except CosmovarsError as exc:
+        raise _CannotRunError(str(exc)) from None
 
 
 def _export(ns: argparse.Namespace) -> int:
@@ -203,14 +222,26 @@ def _export(ns: argparse.Namespace) -> int:
 
 
 def _import(ns: argparse.Namespace) -> int:
-    """Apply a file as one revision; exit 1 if any value of the store ends in error.
+    """Apply a file as one revision and print it with every value that changed; exit 1 if
+    any value of the store ends in error.
 
     Creates the tables the file names and keeps the parameters it does not mention. A
-    sheet exported from this store is imported three-way: conflicts exit with
+    store path that does not exist is created, once the file has been read without
+    errors. A sheet exported from this store is imported three-way: conflicts exit with
     3 under ``--on-conflict fail``, listed on stderr, and nothing is written.
     """
-    store = _open(ns.store)
+    path = Path(ns.store)
+    new = not path.exists()
+    if new:
+        _check_new_store(path)
+        try:  # read the file into a scratch store first: a bad file creates nothing
+            import_file(Store(), ns.file, format=ns.format)
+        except (CosmovarsError, OSError) as exc:
+            raise _CannotRunError(str(exc)) from None
+    store = _open(ns.store) if not new else Store.open(path)
     _check_writable(store, ns.store)
+    head = store.head
+    before = _resolved(store)
     try:
         report = import_file(
             store,
@@ -228,9 +259,23 @@ def _import(ns: argparse.Namespace) -> int:
             "warning: --on-conflict ignored: the file was not imported three-way",
             file=sys.stderr,
         )
-    entries = _entries(store)
-    print(f"{len(entries)} parameters in {len(store.tables())} tables after the import")
-    return IN_ERROR if any(e.error is not None for _, e in entries) else OK
+    after = _resolved(store)
+    if new:
+        print(f"new store {path}")
+    print("no new revision" if store.head == head else f"r{store.head}")
+    _print_changes(before, after, {})
+    return IN_ERROR if any(e.error is not None for e in after.values()) else OK
+
+
+def _check_new_store(path: Path) -> None:
+    """A path ``import`` may create a store at: ``*.cvstore`` or ``*.sqlite3``, in a
+    directory that exists."""
+    if path.suffix not in (".cvstore", ".sqlite3"):
+        raise _CannotRunError(
+            f"{path} is not a store path (a *.cvstore directory or *.sqlite3 file)"
+        )
+    if not path.parent.is_dir():
+        raise _CannotRunError(f"{path.parent} is not a directory")
 
 
 def _serve(ns: argparse.Namespace) -> int:

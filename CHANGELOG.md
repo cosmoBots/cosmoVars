@@ -10,6 +10,10 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 ### Added
 - **Display in Jupyter**: a table, a store, a session, a variant or a revision left as the last line of a cell shows as a table of its parameters, with their expression, value, unit, tolerance, uncertainty, bounds and notices or error; the IPython console shows it as aligned text. Units are typeset (`kg/m³`, `N·m`, `µm`, `kΩ`, `°C`), with the written form as a tooltip. References to other tables show the parameter name (`root.material.density` as `density`), with the qualified reference as a tooltip; a name shared with another one in the same expression keeps enough of its path to tell them apart. The format is not part of the API.
 
+### Changed
+- `cosmovars import` creates the store when its path does not exist, so a store can be started from the command line with a CSV or a sheet written by hand. The other commands still need an existing store.
+- `cosmovars set` and `cosmovars import` print the new revision and every value that changed (`value box.mass: 4.4274 kg -> 5.0868 kg`), as the help said and `revert` already did, instead of the parameter written or a count.
+
 ### Fixed
 - A parameter type given as text (`type="str"`) was accepted and then evaluated as a number; it now raises `ModelError`. Use `ParamType.STR`.
 - A tolerance range ending at zero read as floating-point noise in its notice ("can reach 1.44936e-15 mm"); it now reads 0.

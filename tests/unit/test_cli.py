@@ -159,8 +159,11 @@ def test_load_warnings_go_to_stderr(store_path: Path, capsys: pytest.CaptureFixt
 def test_set_prints_the_value_and_keeps_unset_fields(
     store_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    head = Store.open(store_path).head
+    assert head is not None
     assert main(["set", str(store_path), "t.a", "3[m]"]) == 0
-    assert capsys.readouterr().out.strip() == "t.a = 3000 mm"  # the unit is kept
+    out = capsys.readouterr().out.splitlines()
+    assert out == [f"r{head + 1}", "value t.a: 2000 mm -> 3000 mm"]  # the unit is kept
     assert main(["set", str(store_path), "t.n", "4", "--type", "int", "--unit", ""]) == 0
     param = Store.open(store_path).parameter("t.n")
     assert (param.type, param.unit) == (ParamType.INT, None)
@@ -237,10 +240,67 @@ def test_import_csv_is_one_revision(
     csv_file = tmp_path / "in.csv"
     csv_file.write_text("table,name,expression\nt,b,a * 2\nu,c,1\n", encoding="utf-8")
     assert main(["import", str(store_path), str(csv_file), "-m", "from csv"]) == 0
-    assert capsys.readouterr().out.strip() == "3 parameters in 2 tables after the import"
+    assert capsys.readouterr().out.splitlines() == [
+        f"r{head + 1}",
+        "value t.b: (none) -> 4000 mm",
+        "value u.c: (none) -> 1",
+    ]
     reopened = Store.open(store_path)
     assert reopened.head == head + 1
     assert reopened.value("t.b") == pytest.approx(4000)
+
+
+@pytest.mark.milestone("M2", step=3)
+def test_set_prints_every_value_that_changed(
+    store_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["set", str(store_path), "t.b", "a * 2"]) == 0
+    capsys.readouterr()
+    assert main(["set", str(store_path), "t.a", "3[m]"]) == 0
+    assert capsys.readouterr().out.splitlines()[1:] == [
+        "value t.a: 2000 mm -> 3000 mm",
+        "value t.b: 4000 mm -> 6000 mm",
+    ]
+    assert main(["set", str(store_path), "t.a", "3000[mm]"]) == 0  # same value
+    assert len(capsys.readouterr().out.splitlines()) == 1
+
+
+@pytest.mark.milestone("M2", step=3)
+@pytest.mark.parametrize("name", ["new.cvstore", "new.sqlite3"])
+def test_import_creates_a_store_that_does_not_exist(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    path = tmp_path / name
+    csv_file = tmp_path / "in.csv"
+    csv_file.write_text("table,name,expression,unit\nt,a,2[m],mm\n", encoding="utf-8")
+    assert main(["import", str(path), str(csv_file), "-m", "first"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"new store {path}",
+        "r1",
+        "value t.a: (none) -> 2000 mm",
+    ]
+    store = Store.open(path)
+    assert (store.head, store.value("t.a")) == (1, pytest.approx(2000))
+
+
+@pytest.mark.milestone("M2", step=3)
+@pytest.mark.parametrize(
+    ("name", "content", "message"),
+    [
+        ("new.sqlite3", "table,name,expression\nt,a,1 +\n", "invalid syntax"),
+        ("new.db", "table,name,expression\nt,a,1\n", "is not a store path"),
+        ("missing/new.sqlite3", "table,name,expression\nt,a,1\n", "is not a directory"),
+    ],
+)
+def test_import_that_cannot_run_creates_no_store(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, content: str, message: str
+) -> None:
+    path = tmp_path / name
+    csv_file = tmp_path / "in.csv"
+    csv_file.write_text(content, encoding="utf-8")
+    assert main(["import", str(path), str(csv_file)]) == 2
+    assert message in capsys.readouterr().err
+    assert not path.exists()
 
 
 @pytest.mark.milestone("M2", step=3)

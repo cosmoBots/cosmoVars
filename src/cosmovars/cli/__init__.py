@@ -7,7 +7,8 @@ revision, tag, variant or mount, history a jsonfile store does not keep, or a wr
 ``mount update`` find conflicts and ``--on-conflict`` is ``fail``.
 
 Revisions are written ``r42`` and tags by their name. The commands that write print the
-new revision and every value that changed.
+new revision and every value that changed. Every command but ``import`` needs an existing
+store; ``import`` creates it when its path does not exist.
 """
 # Design: REQ-CON-*, ADR-0007.
 

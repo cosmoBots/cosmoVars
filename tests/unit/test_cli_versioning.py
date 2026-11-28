@@ -66,7 +66,11 @@ def test_log_lists_revisions_newest_first_with_operations_and_tags(
 def test_log_of_a_variant(path: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(capsys, "variant", "create", path, "big")[0] == 0
     args = ["--variant", "big", "-m", "five", "--author", "bob"]
-    assert run(capsys, "set", path, "t.a", "5[m]", *args) == (0, ["t.a = 5000 mm"], "")
+    assert run(capsys, "set", path, "t.a", "5[m]", *args) == (
+        0,
+        ["big r1", "value t.a: 2000 mm -> 5000 mm", "value t.b: 4000 mm -> 10000 mm"],
+        "",
+    )
     code, out, _ = run(capsys, "log", path, "--variant", "big")
     assert code == 0
     assert matches(out, [rf"r1  over r3  {TIME}  bob  five", r"    set t\.a"])
