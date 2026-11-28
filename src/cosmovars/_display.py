@@ -31,6 +31,13 @@ _ALWAYS = 3
 _RIGHT = frozenset({2, 4, 5, 6})
 
 _CELL = "padding:0.2em 0.6em;text-align:{align};vertical-align:top"
+# The row of each table is a band, with a line above it from the second table on, and
+# the parameters are indented under it. Translucent grey works in light and dark themes.
+_GROUP = "background:rgba(127,127,127,0.12);padding-top:0.35em;padding-bottom:0.35em"
+_GROUP_LINE = ";border-top:1px solid rgba(127,127,127,0.6)"
+_INDENT = ";padding-left:1.4em"
+# Lighter than the name, relative to the text colour of the theme, light or dark.
+_DESCRIPTION = "font-weight:normal;opacity:0.75"
 
 
 class _Space(Protocol):
@@ -226,16 +233,15 @@ def to_html(display: _Display) -> str:
         for i in visible
     )
     body = []
-    for group in display.groups:
+    for n, group in enumerate(display.groups):
         description = (
-            f' <span class="cv-description" style="font-weight:normal">'
-            f"{esc(group.description)}</span>"
+            f' <span class="cv-description" style="{_DESCRIPTION}">{esc(group.description)}</span>'
             if group.description
             else ""
         )
+        style = _CELL.format(align="left") + ";" + _GROUP + (_GROUP_LINE if n else "")
         body.append(
-            f'<tr class="cv-group"><th colspan="{len(visible)}" '
-            f'style="{_CELL.format(align="left")}">'
+            f'<tr class="cv-group"><th colspan="{len(visible)}" style="{style}">'
             f"{esc(group.table)}{description}</th></tr>"
         )
         for row in group.rows:
@@ -256,6 +262,8 @@ def _cell(row: _Row, i: int) -> str:
     style = _CELL.format(align="right" if i in _RIGHT else "left")
     if i in _RIGHT or i in (0, 3):
         style += ";white-space:nowrap"
+    if i == 0:
+        style += _INDENT
     if i == 0 and row.description:
         title = html.escape(row.description)
         return f'<td class="cv-name" style="{style}" title="{title}">{text}</td>'

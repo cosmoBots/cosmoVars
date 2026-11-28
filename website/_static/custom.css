@@ -1,3 +1,29 @@
+/* The page uses the whole width of the screen, so the tables of parameters (up to eight
+   columns) fit beside both menus; paragraphs and lists keep a readable line length. */
+.bd-page-width {
+  max-width: none;
+}
+.bd-main .bd-content .bd-article-container {
+  max-width: none;
+}
+.bd-article p,
+.bd-article li,
+.bd-article dd {
+  max-width: 50rem;
+}
+@media (min-width: 960px) {
+  .bd-sidebar-primary {
+    flex-basis: 16rem;
+    max-width: 16rem;
+  }
+}
+@media (min-width: 1200px) {
+  .bd-sidebar-secondary {
+    flex-basis: 14rem;
+    max-width: 14rem;
+  }
+}
+
 /* Inline code is an expression or a name: never split it across lines, where the
    theme's box would show it in two pieces. */
 code.literal {
@@ -66,7 +92,7 @@ a.cv-run:hover {
    header row per table. Left-aligned, like code output, and without the theme's boxes
    around the expressions. */
 table.cv-table {
-  margin: 0.25rem 0 0.75rem;
+  margin: 0;
   border-collapse: collapse;
   font-size: 0.875rem;
 }
@@ -75,12 +101,7 @@ table.cv-table thead th {
   font-weight: 600;
 }
 table.cv-table tr.cv-group th {
-  padding-top: 0.6em;
-  border-bottom: 1px solid var(--pst-color-border);
-  font-weight: 600;
-}
-table.cv-table .cv-description {
-  color: var(--pst-color-text-muted);
+  font-weight: 600; /* the band and its line are inline styles, shared with Jupyter */
 }
 /* In the narrow column of a page a short expression stays on one line and a long one
    wraps, so the bounds and the notices stay in view; a table still too wide scrolls. */
@@ -90,8 +111,22 @@ table.cv-table td.cv-expression {
 table.cv-table td.cv-notices {
   min-width: 12em;
 }
-.cell_output .output.text_html:has(> table.cv-table) {
+/* "html" ties the specificity of the theme's dark-mode rule for HTML outputs, which this
+   file, loaded later, then overrides. */
+html .bd-content div.cell_output .output.text_html:has(> table.cv-table) {
+  /* A frame around the table, as wide as the table; a table too wide scrolls in it. */
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
   overflow-x: auto;
+  margin: 0.5rem 0 0.75rem;
+  padding: 0.25rem;
+  border: 1px solid var(--pst-color-border);
+  border-radius: 0.375rem;
+  /* In dark mode the theme puts HTML outputs on a light box, for third-party HTML with
+     fixed colours; the table of parameters follows the theme, so it keeps the page's. */
+  background-color: var(--pst-color-on-background);
+  color: var(--pst-color-text-base);
 }
 table.cv-table code {
   padding: 0;

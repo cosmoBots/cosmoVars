@@ -61,6 +61,15 @@ def test_a_store_shows_every_table_under_its_own_header(store: Store) -> None:
     assert ">length * width</code>" in html
 
 
+def test_each_table_starts_a_band_and_its_parameters_are_indented(store: Store) -> None:
+    html = store._repr_html_()
+    first, second = html.split('class="cv-group"')[1:]
+    assert "background:" in first
+    assert "border-top:" not in first.split("</tr>")[0]  # the header row is above it
+    assert "border-top:" in second.split("</tr>")[0]
+    assert "padding-left:1.4em" in first.split("</tr>")[1]  # first parameter
+
+
 def test_empty_columns_are_left_out(store: Store) -> None:
     html = store._repr_html_()
     assert ">tolerance</th>" in html
