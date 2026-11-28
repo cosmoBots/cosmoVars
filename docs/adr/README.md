@@ -25,6 +25,7 @@ Formato basado en MADR ([plantilla](0000-template.md)). Cada ADR nace en estado 
 | [0019](0019-dependency-rules.md) | Reglas de dependencia entre módulos | **Accepted** (2026-11-17) |
 | [0020](0020-namespace-tree.md) | Árbol de namespaces y referencias explícitas | **Accepted** (2026-11-23) |
 | [0021](0021-documentation-site.md) | Sitio de documentación | **Accepted** (2026-11-26) |
+| [0022](0022-rich-display.md) | Representación de tablas en Jupyter | **Accepted** (2026-11-28) |
 
 ## Proceso
 1. Nuevo ADR: copiar la plantilla con el siguiente número, estado `Proposed`.

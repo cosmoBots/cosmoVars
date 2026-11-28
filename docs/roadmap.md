@@ -115,7 +115,7 @@ Se hace en pasos pequeños (acordado el 2026-11-23):
 - Librería de presupuestos (error, masa, óptico) sobre cosmovars, que use tolerancias e incertidumbres (ADR-0017).
 - Namespaces jerárquicos (si aparece la necesidad; v1 usa un único nivel).
 - Tipos compuestos (vectores/arrays).
-- **Representación legible de expresiones (LaTeX, Unicode, MathML)**: idea del autor registrada el 2026-11-02, pendiente de discutir; ver [estudio](studies/expression-rendering.md) (REQ-EXP-012).
+- **Representación legible de expresiones (LaTeX, Unicode, MathML)**: idea del autor registrada el 2026-11-02; fases acordadas el 2026-11-28 (unidades, expresiones, símbolos), la primera con la tabla de Jupyter de ADR-0022; ver [estudio](studies/expression-rendering.md) (REQ-EXP-012).
 - Entry points para formatos de terceros.
 - Interoperabilidad con astropy (`to_astropy()`), numpy.
 - Equivalencias de unidades (espectral: longitud de onda ↔ frecuencia ↔ energía; impedancia: `dBm` ↔ `dBV`), hoy escritas como física explícita (`const.h * const.c / lambda`).
