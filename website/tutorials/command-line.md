@@ -40,10 +40,11 @@ def write_file(name, text):
     print(text, end="")
 ```
 
-Install cosmovars, which brings the `cosmovars` command, and check that it answers:
+Install cosmovars, which brings the `cosmovars` command (see
+[Installation](../index.md#installation)), and check that it answers:
 
 ```bash
-pip install cosmovars
+pip install "cosmovars @ git+https://github.com/cosmoBots/cosmoVars"
 cosmovars --version
 ```
 
