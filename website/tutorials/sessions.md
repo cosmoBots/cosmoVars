@@ -225,6 +225,8 @@ You have seen that:
 
 Next:
 
+- [Versioning a design](versioning.md), the next tutorial, uses the history the commits
+  leave behind.
 - [Sessions: editing without getting in each other's way](../examples/06-sessions.ipynb)
   goes through the same on a quadcopter, with a spreadsheet edited meanwhile.
 - [Concepts](../concepts.md#writing) puts sessions next to transactions and direct
