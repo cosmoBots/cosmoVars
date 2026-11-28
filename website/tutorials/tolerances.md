@@ -212,6 +212,8 @@ You have seen that:
 
 Next:
 
+- [From a spreadsheet and back](spreadsheets.md), the next tutorial, takes a store to a
+  spreadsheet and back.
 - [Concepts](../concepts.md) puts notices next to errors and the other pieces of a store.
 - The [mechanics example](../examples/02-mechanics-and-structures.ipynb) adds up the
   tolerances of an assembly, and the [optics example](../examples/04-optical-systems.ipynb)
