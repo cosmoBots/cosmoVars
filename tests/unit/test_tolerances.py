@@ -140,6 +140,19 @@ def test_tolerance_range_outside_bounds(geom: Store) -> None:
 
 
 @pytest.mark.req("REQ-PAR-013")
+def test_a_tolerance_range_ending_at_zero_says_zero(geom: Store) -> None:
+    geom.set("geom.hole", "20[mm]", unit="mm")
+    geom.set("geom.pin", "19.993[mm]", unit="mm")
+    geom.set(
+        "geom.gap", "hole - pin", unit="mm", tolerance=("0.01[mm]", "-0.007[mm]"), min="0.005[mm]"
+    )
+    (notice,) = geom.snapshot()["geom.gap"].notices
+    assert notice.message == (
+        "0.007 mm can reach 0 mm within its tolerance, below the minimum 0.005 mm"
+    )
+
+
+@pytest.mark.req("REQ-PAR-013")
 @pytest.mark.parametrize(("declared", "warned"), [("0.1[mm]", True), ("0.3[mm]", False)])
 def test_tolerance_tighter_than_inputs(geom: Store, declared: str, warned: bool) -> None:
     geom.set("geom.a", "10[mm]", unit="mm", tolerance="0.1[mm]")

@@ -499,7 +499,7 @@ class _Run:
             message = f"{amount(value)} is below the minimum {amount(low)}"
             return [Notice(NoticeCode.OUT_OF_BOUNDS, message)]
         if entry.tolerance is not None:
-            top, bottom = value + entry.tolerance[0], value + entry.tolerance[1]
+            top, bottom = _shift(value, entry.tolerance[0]), _shift(value, entry.tolerance[1])
             if high is not None and _below(high, top):
                 message = (
                     f"{amount(value)} can reach {amount(top)} within its tolerance, above the "
@@ -617,6 +617,12 @@ def _clean(entry: ResolvedValue) -> ResolvedValue:
 def _below(a: float, b: float) -> bool:
     """``a < b`` under the comparison rule of expressions (``close``)."""
     return a < b and not close(a, b)
+
+
+def _shift(value: float, deviation: float) -> float:
+    """``value + deviation``, exactly 0 when they cancel under the comparison rule (a sum
+    such as ``0.007 - 0.007`` leaves a residue of 1e-18 that a message would show)."""
+    return 0.0 if close(value, -deviation) else value + deviation
 
 
 def _amount(value: float, unit: str | None) -> str:

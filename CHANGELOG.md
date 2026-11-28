@@ -12,6 +12,7 @@ Changes that can alter resolved values go under a separate **Semantics changes**
 
 ### Fixed
 - A parameter type given as text (`type="str"`) was accepted and then evaluated as a number; it now raises `ModelError`. Use `ParamType.STR`.
+- A tolerance range ending at zero read as floating-point noise in its notice ("can reach 1.44936e-15 mm"); it now reads 0.
 
 ## [0.1.0] - 2026-11-26
 
