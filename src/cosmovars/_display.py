@@ -8,11 +8,14 @@ One set of rows, built once, rendered as HTML (``_repr_html_``) and as aligned t
 from __future__ import annotations
 
 import html
-from collections.abc import Iterable, Sequence
+import re
+from collections.abc import Container, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from cosmovars.model import Parameter, ResolvedValue
+from cosmovars.errors import CosmovarsError
+from cosmovars.expr import MATH_CONSTANTS, parse
+from cosmovars.model import Parameter, Ref, ResolvedValue, is_constant, resolve_reference
 from cosmovars.units import _typeset
 
 #: Parameters drawn at most; the rest is summarised in a note.
@@ -39,12 +42,19 @@ class _Space(Protocol):
     def snapshot(self) -> Any: ...
 
 
+#: A piece of an expression: its text, and the qualified reference if it is a shortened
+#: reference (``None`` otherwise).
+type _Piece = tuple[str, str | None]
+
+
 @dataclass(frozen=True, slots=True)
 class _Row:
     cells: tuple[str, ...]
     description: str
     #: The unit as written (``kg/m**3``); ``cells`` holds it typeset.
     unit: str
+    #: The expression in pieces: text, or a shortened reference and its qualified form.
+    expression: tuple[_Piece, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,7 +117,66 @@ def _row(ref: str, table: str, parameter: Parameter, resolved: ResolvedValue) ->
         _bounds(resolved.min, resolved.max),
         "; ".join(notes),
     )
-    return _Row(cells, parameter.description, unit)
+    mounts = () if resolved.origin is None else (resolved.origin.mount,)
+    pieces = _short_references(parameter.expression, Ref.parse(ref), mounts)
+    return _Row(cells, parameter.description, unit, pieces)
+
+
+_LINE_BREAK = re.compile(r"\r\n|\r|\n")
+
+
+def _short_references(text: str, origin: Ref, mounts: Container[str]) -> tuple[_Piece, ...]:
+    """``text`` with each reference to another table shortened to its name, or to the
+    shortest ending that no other name of the expression shares.
+
+    Local names and constants (``const.g0``) stay as written.
+    """
+    try:
+        spans = parse(text).references
+    except CosmovarsError:  # stored expressions parse; a display never raises
+        return ((text, None),)
+    taken = set(MATH_CONSTANTS) | {span.text for span in spans if "." not in span.text}
+    resolved = [resolve_reference(span.text, origin, mounts) for span in spans]
+    targets: dict[str, list[list[str]]] = {}  # qualified -> the written forms, split
+    for span, ref in zip(spans, resolved, strict=True):
+        if "." in span.text and not is_constant(ref):
+            targets.setdefault(str(ref), []).append(span.text.split("."))
+    # Lengthen the endings that collide until none does (or they are written in full).
+    size = dict.fromkeys(targets, 1)
+
+    def shown(target: str) -> set[str]:
+        return {".".join(parts[-size[target] :]) for parts in targets[target]}
+
+    while True:
+        owners: dict[str, set[str]] = {}
+        for target in targets:
+            for name in shown(target):
+                owners.setdefault(name, set()).add(target)
+        clashing = {
+            target
+            for name, group in owners.items()
+            if len(group) > 1 or name in taken
+            for target in group
+            if size[target] < max(len(parts) for parts in targets[target])
+        }
+        if not clashing:
+            break
+        for target in clashing:
+            size[target] += 1
+    breaks = [0] + [m.end() for m in _LINE_BREAK.finditer(text)]
+    pieces: list[_Piece] = []
+    pos = 0
+    for span, ref in zip(spans, resolved, strict=True):
+        start = breaks[span.lineno - 1] + span.col
+        end = breaks[span.lineno - 1] + span.end_col
+        target = str(ref)
+        if target not in targets:
+            continue
+        name = ".".join(span.text.split(".")[-size[target] :])
+        pieces += [(text[pos:start], None), (name, target)]
+        pos = end
+    pieces.append((text[pos:], None))
+    return tuple(piece for piece in pieces if piece[0])
 
 
 def _number(value: Any) -> str:
@@ -190,8 +259,18 @@ def _cell(row: _Row, i: int) -> str:
         typeset = _typeset.to_html(row.unit)
         return f'<td class="cv-unit" style="{style}" title="{title}">{typeset}</td>'
     if i == 1:
-        return f'<td class="cv-expression" style="{style}"><code>{text}</code></td>'
+        code = "".join(_piece(text, target) for text, target in row.expression)
+        return f'<td class="cv-expression" style="{style}"><code>{code}</code></td>'
     return f'<td class="cv-{COLUMNS[i]}" style="{style}">{text}</td>'
+
+
+def _piece(text: str, target: str | None) -> str:
+    if target is None:
+        return html.escape(text)
+    return (
+        f'<span class="cv-ref" title="{html.escape(target)}" '
+        f'style="text-decoration:underline dotted">{html.escape(text)}</span>'
+    )
 
 
 def to_text(display: _Display) -> str:

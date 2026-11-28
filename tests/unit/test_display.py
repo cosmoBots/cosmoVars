@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -130,3 +132,53 @@ def test_one_sided_bounds_read_as_inequalities() -> None:
     assert lines[2].endswith("≥ 1")
     assert lines[3].endswith("≤ 9")
     assert lines[4].endswith("[1, 9]")
+
+
+def shown(html: str) -> list[tuple[str, str]]:
+    """The shortened references in ``html``: (tooltip, shown)."""
+    return re.findall(r'<span class="cv-ref" title="([^"]*)"[^>]*>([^<]*)</span>', html)
+
+
+def test_references_to_other_tables_show_their_name_with_the_full_one_as_a_tooltip() -> None:
+    store = Store()
+    store.create_table("aero.wing").set("mass", "10[kg]")
+    store.create_table("material").set("density", "2700[kg/m**3]")
+    spar = store.create_table("aero.spar")
+    spar.set("k", "2")
+    spar.set("total", "k * root.aero.wing.mass  +  wing.mass * const.g0 / 1[m/s**2]")
+    spar.set("rho", "root.material.density")
+    html = spar._repr_html_()
+    assert shown(html) == [
+        ("aero.wing.mass", "mass"),
+        ("aero.wing.mass", "mass"),
+        ("material.density", "density"),
+    ]
+    assert "  +  " in html  # the rest stays as written
+    assert "const.g0" in html
+    assert "root.aero.wing.mass" in pretty(spar)  # text has no tooltip: in full
+
+
+def test_a_shortened_name_never_collides_with_another_one() -> None:
+    store = Store()
+    store.create_table("material").set("density", "1")
+    store.create_table("aero.material").set("density", "2")
+    spar = store.create_table("aero.spar")
+    spar.set("density", "3")
+    spar.set("a", "density * root.material.density")
+    spar.set("b", "material.density * root.material.density")
+    rows = spar._repr_html_().split("<tr>")
+    a, b = (next(row for row in rows if f">{name}</td>" in row) for name in "ab")
+    assert shown(a) == [("material.density", "material.density")]
+    assert shown(b) == [
+        ("aero.material.density", "material.density"),
+        ("material.density", "root.material.density"),
+    ]
+
+
+def test_inside_a_mount_root_is_the_root_of_the_mount(tmp_path: Path) -> None:
+    corp = Store.open(tmp_path / "corp.sqlite3")
+    corp.create_table("mat").set("rho", "2700[kg/m**3]")
+    corp.create_table("parts.beam").set("mass", "root.mat.rho * 2[m**3]")
+    host = Store()
+    host.mount("corp", corp)
+    assert shown(host.table("corp.parts.beam")._repr_html_()) == [("corp.mat.rho", "rho")]
