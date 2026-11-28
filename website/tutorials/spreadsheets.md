@@ -244,6 +244,8 @@ that:
 
 Next:
 
+- [Collaborating with sessions](sessions.md), the next tutorial, works on the store
+  with a colleague at the same time.
 - [Files, exchange and the command line](../examples/05-files-and-exchange.ipynb) shows
   the other formats: CSV, JSON, and XLSX for Excel.
 - [Concepts](../concepts.md#writing) explains the sessions an import uses inside.

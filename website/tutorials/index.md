@@ -10,6 +10,7 @@ every time the site is built, so what you see is what cosmovars does.
 | [When something goes wrong](errors.md) | find, read and fix the errors of a store, and tell an error from a notice |
 | [Tolerances, uncertainty and bounds](tolerances.md) | give values limits, tolerances and uncertainties, and read the notices that flag what does not add up |
 | [From a spreadsheet and back](spreadsheets.md) | export a store to a spreadsheet, import the edited file, and settle a conflict with changes made in the store meanwhile |
+| [Collaborating with sessions](sessions.md) | try changes in private, keep or drop them, and settle a conflict with a colleague who changed the same parameter |
 
 Then [Concepts](../concepts.md) explains how the pieces fit together, and the
 [examples](../examples/index.md) show cosmovars on larger engineering cases.
@@ -21,4 +22,5 @@ first-table
 errors
 tolerances
 spreadsheets
+sessions
 ```
