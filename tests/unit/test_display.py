@@ -46,7 +46,7 @@ def test_a_table_shows_its_parameters_with_relative_names(store: Store) -> None:
     assert lines[0].split() == ["parameter", "expression", "value", "unit", "tolerance"]
     assert lines[1] == "beam  Simply supported beam"
     assert lines[2].split() == ["length", "1200[mm]", "1200", "mm"]
-    assert lines[4].split() == ["area", "length", "*", "width", "0.048", "m**2"]
+    assert lines[4].split() == ["area", "length", "*", "width", "0.048", "m²"]
     assert "± 0.1" in lines[3]
     assert "density" not in text
 

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from cosmovars.model import Parameter, ResolvedValue
+from cosmovars.units import _typeset
 
 #: Parameters drawn at most; the rest is summarised in a note.
 MAX_ROWS = 60
@@ -42,6 +43,8 @@ class _Space(Protocol):
 class _Row:
     cells: tuple[str, ...]
     description: str
+    #: The unit as written (``kg/m**3``); ``cells`` holds it typeset.
+    unit: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,17 +96,18 @@ def _row(ref: str, table: str, parameter: Parameter, resolved: ResolvedValue) ->
     value = "—" if error is not None and error.field is None else _number(resolved.value)
     notes = [f"error: {error.message}"] if error is not None else []
     notes.extend(notice.message for notice in resolved.notices)
+    unit = resolved.unit or ""
     cells = (
         ref.removeprefix(table + "."),
         parameter.expression,
         value,
-        resolved.unit or "",
+        _typeset.to_text(unit),
         _tolerance(resolved.tolerance),
         "" if resolved.uncertainty is None else _number(resolved.uncertainty),
         _bounds(resolved.min, resolved.max),
         "; ".join(notes),
     )
-    return _Row(cells, parameter.description)
+    return _Row(cells, parameter.description, unit)
 
 
 def _number(value: Any) -> str:
@@ -180,6 +184,11 @@ def _cell(row: _Row, i: int) -> str:
     if i == 0 and row.description:
         title = html.escape(row.description)
         return f'<td class="cv-name" style="{style}" title="{title}">{text}</td>'
+    if i == 3 and row.unit:
+        # The written form as a tooltip, to copy it into an expression.
+        title = html.escape(row.unit)
+        typeset = _typeset.to_html(row.unit)
+        return f'<td class="cv-unit" style="{style}" title="{title}">{typeset}</td>'
     if i == 1:
         return f'<td class="cv-expression" style="{style}"><code>{text}</code></td>'
     return f'<td class="cv-{COLUMNS[i]}" style="{style}">{text}</td>'
