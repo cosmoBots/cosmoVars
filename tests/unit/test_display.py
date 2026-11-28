@@ -182,3 +182,19 @@ def test_inside_a_mount_root_is_the_root_of_the_mount(tmp_path: Path) -> None:
     host = Store()
     host.mount("corp", corp)
     assert shown(host.table("corp.parts.beam")._repr_html_()) == [("corp.mat.rho", "rho")]
+
+
+@pytest.mark.parametrize(
+    ("tolerance", "shown"),
+    [
+        ("0.1", "± 0.1"),
+        (("0.021", "0"), "+0.021 / 0"),
+        (("0", "-0.013"), "0 / -0.013"),
+        (("-0.007", "-0.020"), "-0.007 / -0.02"),
+    ],
+)
+def test_deviations_carry_their_sign(tolerance: Any, shown: str) -> None:
+    store = Store()
+    table = store.create_table("t")
+    table.set("x", "20", tolerance=tolerance)
+    assert pretty(table).splitlines()[2].endswith(shown)

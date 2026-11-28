@@ -191,9 +191,15 @@ def _tolerance(pair: tuple[Any, Any] | None) -> str:
     if pair is None:
         return ""
     upper, lower = pair
-    if upper == -lower:
+    if upper == -lower and upper > 0:
         return f"± {_number(upper)}"
-    return f"+{_number(upper)} / {_number(lower)}"
+    return f"{_signed(upper)} / {_signed(lower)}"
+
+
+def _signed(deviation: Any) -> str:
+    """A deviation with its sign; zero has none (ISO 286: ``+0.021 / 0``)."""
+    text = _number(deviation)
+    return "+" + text if isinstance(deviation, int | float) and deviation > 0 else text
 
 
 def _bounds(low: Any, high: Any) -> str:
