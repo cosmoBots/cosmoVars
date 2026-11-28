@@ -38,6 +38,15 @@ def test_import_does_not_load_sqlite3() -> None:
     assert out.stdout.strip() == "False"
 
 
+@pytest.mark.milestone("M4")
+def test_import_does_not_load_the_jupyter_display() -> None:
+    """The display (and ``html``, ~10 ms of a cold import on Linux) loads when a table is
+    first shown, not with the package."""
+    code = "import sys, cosmovars; print(sorted({'cosmovars._display', 'html'} & set(sys.modules)))"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "[]"
+
+
 @pytest.mark.req("REQ-NFR-004")
 def test_supported_python() -> None:
     assert PYPROJECT["project"]["requires-python"] == ">=3.12"

@@ -14,7 +14,6 @@ from datetime import datetime
 from types import TracebackType
 from typing import Any, Literal, Protocol
 
-from cosmovars._display import build, to_html, to_text
 from cosmovars.backends.base import Entity, Revision, Tag
 from cosmovars.engine import Snapshot
 from cosmovars.errors import ModelError
@@ -117,10 +116,16 @@ class ParameterSpace:
         """Replace the description of the table ``name``."""
         raise NotImplementedError
 
+    # The display is imported on first use: it loads ``html``, which ``import cosmovars``
+    # should not pay for (cold import budget, tests/performance/test_footprint.py).
     def _repr_html_(self) -> str:
+        from cosmovars._display import build, to_html
+
         return to_html(build(self, self.tables()))
 
     def _repr_pretty_(self, printer: Any, cycle: bool) -> None:
+        from cosmovars._display import build, to_text
+
         printer.text(repr(self) if cycle else to_text(build(self, self.tables())))
 
     def table(self, name: str) -> TableView:
@@ -220,9 +225,13 @@ class TableView:
         return f"<TableView {self.name}>"
 
     def _repr_html_(self) -> str:
+        from cosmovars._display import build, to_html
+
         return to_html(build(self.space, [self.name]))
 
     def _repr_pretty_(self, printer: Any, cycle: bool) -> None:
+        from cosmovars._display import build, to_text
+
         printer.text(repr(self) if cycle else to_text(build(self.space, [self.name])))
 
     def ref(self, name: str) -> str:
