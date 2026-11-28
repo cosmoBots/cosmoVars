@@ -82,6 +82,17 @@ table.cv-table tr.cv-group th {
 table.cv-table .cv-description {
   color: var(--pst-color-text-muted);
 }
+/* In the narrow column of a page a short expression stays on one line and a long one
+   wraps, so the bounds and the notices stay in view; a table still too wide scrolls. */
+table.cv-table td.cv-expression {
+  min-width: 9em;
+}
+table.cv-table td.cv-notices {
+  min-width: 12em;
+}
+.cell_output .output.text_html:has(> table.cv-table) {
+  overflow-x: auto;
+}
 table.cv-table code {
   padding: 0;
   border: none;

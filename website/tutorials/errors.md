@@ -179,6 +179,8 @@ You have seen that:
 
 Next:
 
+- [Tolerances, uncertainty and bounds](tolerances.md), the next tutorial, gives values
+  limits and tolerances, and shows the notices they raise.
 - [Expressions](../expressions.md#errors) lists every kind of error.
 - [Concepts](../concepts.md) explains how sessions let you try changes before anybody
   else sees them.
