@@ -1,12 +1,13 @@
-"""Evaluation engine and immutable snapshots (ADR-0005, ADR-0006).
+"""Evaluation engine and immutable snapshots.
 
 Evaluation runs in three passes over the affected parameters:
 
 1. **nominals**, in topological order; cycles become :class:`CycleError` values;
 2. **fields** (tolerance, uncertainty, bounds): they read nominals only, so they never
-   form cycles and an error in one never reaches dependents (ADR-0017);
+   form cycles and an error in one never reaches dependents;
 3. **notices**: bounds violations and tolerances tighter than what the inputs induce.
 """
+# Design: ADR-0005, ADR-0006, ADR-0017.
 
 from __future__ import annotations
 
@@ -39,24 +40,25 @@ from cosmovars.model import (
     is_constant,
     resolve_reference,
 )
-from cosmovars.units.base import UnitSystem
+from cosmovars.units.base import UnitSystem, close, difference_unit
 
 FIELDS: tuple[Field, ...] = ("tolerance", "uncertainty", "min", "max")
 _RELATIVE_STEP = 1e-6
 #: Relative distance to an integer still read as that integer (as ``==`` of quantities).
-_INTEGER_TOLERANCE = 1e-12
 
 
 class Snapshot(Mapping[str, ResolvedValue]):
     """Immutable set of resolved values of a store at a revision.
 
-    Readers take a reference to the published snapshot and read without locks
-    (REQ-NFR-008, REQ-CON-001). Keys are textual references (``"chasis.largo"``).
+    Readers take a reference to the published snapshot and read without locks. Keys are textual
+    references (``"chasis.largo"``).
 
     A snapshot produced by an evaluation shares everything unchanged with the previous
-    one (:class:`~cosmovars._layered.Layered`), so a write costs proportionally to what
+    one, so a write costs proportionally to what
     it affects and not to the size of the store.
     """
+
+    # Design: REQ-NFR-008, REQ-CON-001.
 
     __slots__ = ("_lookup", "_values", "_view", "revision", "touched")
 
@@ -90,7 +92,13 @@ class Snapshot(Mapping[str, ResolvedValue]):
         layer.touched = touched
         return layer
 
-    def with_revision(self, revision: int) -> Snapshot:
+    def with_values(self, values: Mapping[Ref, ResolvedValue]) -> Snapshot:
+        """The same snapshot with ``values`` replaced (nothing re-evaluated)."""
+        if not values:
+            return self
+        return Snapshot._layer(self, dict(values), frozenset(), self.touched)
+
+    def with_revision(self, revision: int | None) -> Snapshot:
         """The same values under another revision id (nothing was re-evaluated)."""
         same = Snapshot._layer(self, {}, frozenset(), frozenset())
         same.revision = revision
@@ -193,15 +201,9 @@ def evaluate_all(
     parameters: Mapping[Ref, Parameter],
     graph: DependencyGraph,
     units: UnitSystem,
-    *,
-    tables: Collection[tuple[str | None, str]] | None = None,
 ) -> Snapshot:
-    """Full evaluation in topological order; reference implementation for tests.
-
-    ``tables`` lists the existing tables (relative references are resolved by their
-    existence, ADR-0010); by default, those that hold a parameter.
-    """
-    return evaluate_incremental(Snapshot({}), parameters, graph, parameters, units, tables=tables)
+    """Full evaluation in topological order; reference implementation for tests."""
+    return evaluate_incremental(Snapshot({}), parameters, graph, parameters, units)
 
 
 def evaluate_incremental(
@@ -210,12 +212,11 @@ def evaluate_incremental(
     graph: DependencyGraph,
     changed: Iterable[Ref],
     units: UnitSystem,
-    *,
-    tables: Collection[tuple[str | None, str]] | None = None,
+    mounts: Collection[str] = (),
 ) -> Snapshot:
-    """Re-evaluate only the transitive dependents of ``changed`` (REQ-DEP-004/005)."""
-    table_set = tables if tables is not None else {(ref.namespace, ref.table) for ref in parameters}
-    run = _Run(previous, parameters, graph, units, table_set)
+    """Re-evaluate only the transitive dependents of ``changed``.
+    ``mounts`` names the namespaces that are mounts, where ``root`` is the mount's."""
+    run = _Run(previous, parameters, graph, units, mounts)
     return run.execute(changed)
 
 
@@ -228,13 +229,13 @@ class _Run:
         parameters: Mapping[Ref, Parameter],
         graph: DependencyGraph,
         units: UnitSystem,
-        tables: Collection[tuple[str | None, str]],
+        mounts: Collection[str] = (),
     ) -> None:
         self.values = _Working(previous)
         self.parameters = parameters
         self.graph = graph
         self.units = units
-        self.tables = tables
+        self.mounts = mounts
 
     # --- driver ----------------------------------------------------------------------
     def execute(self, changed: Iterable[Ref]) -> Snapshot:
@@ -279,7 +280,8 @@ class _Run:
             for node in cycle:
                 if isinstance(node, Ref) and node in self.parameters:
                     error = ErrorInfo.of(CycleError([*path, path[0]]))
-                    self.values[node] = ResolvedValue(None, None, Status.ERROR, error)
+                    unit = self._declared_unit(self.parameters[node])
+                    self.values[node] = ResolvedValue(None, unit, Status.ERROR, error)
         for ref in order:
             if isinstance(ref, Ref):
                 self.values[ref] = self._nominal(ref, self.parameters[ref])
@@ -295,8 +297,18 @@ class _Run:
             value, unit = self._finish(raw, param, param.unit)
         except _EVALUATION_ERRORS as error:
             info = ErrorInfo.of(error)
-            return ResolvedValue(None, None, Status.ERROR, info, frozenset(depends))
+            unit = self._declared_unit(param)
+            return ResolvedValue(None, unit, Status.ERROR, info, frozenset(depends))
         return ResolvedValue(value, unit, Status.OK, None, frozenset(depends))
+
+    def _declared_unit(self, param: Parameter) -> str | None:
+        """The unit a value in error keeps: the declared one, as a value has it."""
+        if not param.unit:
+            return None
+        try:
+            return self.units.format_unit(self.units.parse_unit(param.unit)) or None
+        except UnitError:
+            return None  # the expression's error says enough
 
     def _resolver(
         self,
@@ -305,7 +317,7 @@ class _Run:
         overrides: Mapping[Ref, Any] | None = None,
     ) -> Callable[[str], Any]:
         def resolve(text: str) -> Any:
-            target = resolve_reference(text, origin, self.tables)
+            target = resolve_reference(text, origin, self.mounts)
             if is_constant(target):
                 try:
                     return self.units.constant(target.name)
@@ -332,7 +344,7 @@ class _Run:
         param: Parameter,
         unit: str | None,
     ) -> tuple[Any, str | None]:
-        """Coerce ``raw`` to the type and unit of ``param`` (REQ-PAR-002, REQ-PAR-008)."""
+        """Coerce ``raw`` to the type and unit of ``param``."""
         target = unit or None
         is_quantity = hasattr(raw, "magnitude") and hasattr(raw, "unit")
         if param.type is ParamType.STR:
@@ -373,7 +385,7 @@ class _Run:
         if param.type is ParamType.INT:
             whole = round(magnitude)
             # A conversion may leave float noise (0.1[m] * 3 is 300.00000000000006 mm).
-            if not math.isclose(magnitude, whole, rel_tol=_INTEGER_TOLERANCE, abs_tol=0.0):
+            if not close(magnitude, whole):
                 raise EvaluationError(f"{magnitude} is not an integer")
             return whole, text
         return float(magnitude), text
@@ -408,13 +420,26 @@ class _Run:
             )
 
     def _field(self, ref: Ref, param: Parameter, entry: ResolvedValue, name: str) -> Any:
+        """A field in the unit of the value; a deviation (tolerance, uncertainty) is a
+        difference, so for a point (``degC``) it is in ``delta_degC``."""
+        unit = entry.unit
+        if unit is not None and name in ("tolerance", "uncertainty"):
+            unit = difference_unit(self.units, unit)
+
         def number(text: str) -> float:
             expression = parse(text)
             raw = evaluate(expression, self._resolver(ref), self.units)
-            if entry.unit is None and hasattr(raw, "magnitude") and hasattr(raw, "unit"):
+            is_quantity = hasattr(raw, "magnitude") and hasattr(raw, "unit")
+            if entry.unit is None and is_quantity:
                 # The nominal is a plain number: 50[percent] is 0.5, and 5[m] is an error.
                 raw = self.units.to(raw, "1").magnitude
-            return float(self._finish(raw, _NUMBER, entry.unit)[0])
+            elif unit != entry.unit and is_quantity and (raw - raw).unit != raw.unit:
+                written = self.units.format_unit(raw.unit)
+                raise UnitError(
+                    f"the {name} is a difference of two values: write it in {unit!r}"
+                    f" (not {written!r}), e.g. 2[{unit}]"
+                )
+            return float(self._finish(raw, _NUMBER, unit)[0])
 
         if name == "tolerance":
             if param.tolerance is None:
@@ -445,16 +470,16 @@ class _Run:
         """
         found: list[Notice] = []
         amount = functools.partial(_amount, unit=entry.unit)
-        if entry.tolerance is not None and entry.tolerance[0] < entry.tolerance[1]:
+        if entry.tolerance is not None and _below(*entry.tolerance):
             upper, lower = entry.tolerance
             message = f"the upper deviation {amount(upper)} is below the lower one {amount(lower)}"
             found.append(Notice(NoticeCode.INVERTED_TOLERANCE, message))
             entry = dataclasses.replace(entry, tolerance=None)
-        if entry.min is not None and entry.max is not None and entry.min > entry.max:
+        if entry.min is not None and entry.max is not None and _below(entry.max, entry.min):
             message = f"the minimum {amount(entry.min)} is above the maximum {amount(entry.max)}"
             found.append(Notice(NoticeCode.INCONSISTENT_BOUNDS, message))
             entry = dataclasses.replace(entry, min=None, max=None)
-        if entry.uncertainty is not None and entry.uncertainty < 0:
+        if entry.uncertainty is not None and _below(entry.uncertainty, 0):
             message = f"the uncertainty {amount(entry.uncertainty)} is negative"
             found.append(Notice(NoticeCode.NEGATIVE_UNCERTAINTY, message))
             entry = dataclasses.replace(entry, uncertainty=None)
@@ -467,21 +492,21 @@ class _Run:
             return []
         low, high = entry.min, entry.max
         amount = functools.partial(_amount, unit=entry.unit)
-        if high is not None and value > high:
+        if high is not None and _below(high, value):
             message = f"{amount(value)} is above the maximum {amount(high)}"
             return [Notice(NoticeCode.OUT_OF_BOUNDS, message)]
-        if low is not None and value < low:
+        if low is not None and _below(value, low):
             message = f"{amount(value)} is below the minimum {amount(low)}"
             return [Notice(NoticeCode.OUT_OF_BOUNDS, message)]
         if entry.tolerance is not None:
-            top, bottom = value + entry.tolerance[0], value + entry.tolerance[1]
-            if high is not None and top > high:
+            top, bottom = _shift(value, entry.tolerance[0]), _shift(value, entry.tolerance[1])
+            if high is not None and _below(high, top):
                 message = (
                     f"{amount(value)} can reach {amount(top)} within its tolerance, above the "
                     f"maximum {amount(high)}"
                 )
                 return [Notice(NoticeCode.TOLERANCE_OUT_OF_BOUNDS, message)]
-            if low is not None and bottom < low:
+            if low is not None and _below(bottom, low):
                 message = (
                     f"{amount(value)} can reach {amount(bottom)} within its tolerance, below the "
                     f"minimum {amount(low)}"
@@ -587,6 +612,17 @@ def _clean(entry: ResolvedValue) -> ResolvedValue:
     return dataclasses.replace(
         entry, status=Status.OK, error=None, tolerance=None, uncertainty=None, min=None, max=None
     )
+
+
+def _below(a: float, b: float) -> bool:
+    """``a < b`` under the comparison rule of expressions (``close``)."""
+    return a < b and not close(a, b)
+
+
+def _shift(value: float, deviation: float) -> float:
+    """``value + deviation``, exactly 0 when they cancel under the comparison rule (a sum
+    such as ``0.007 - 0.007`` leaves a residue of 1e-18 that a message would show)."""
+    return 0.0 if close(value, -deviation) else value + deviation
 
 
 def _amount(value: float, unit: str | None) -> str:

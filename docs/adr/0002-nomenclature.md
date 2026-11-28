@@ -43,7 +43,7 @@ Tolerancia e incertidumbre no son tipos sino campos del parámetro (ADR-0017).
 - Alternativas descartadas: solo nombres cualificados (repetitivo en scripts de una tabla); `store.table()` devolviendo el `Table` inmutable del modelo (no ayuda a escribir).
 
 ### Excepciones y avisos (acordado 2026-11-02)
-- **Una sola convención** (PEP 8, como la stdlib): toda excepción termina en `Error` y todo aviso en `Warning` (`UnresolvedReferenceError`, `FeatureNotInstalledError`, `ReferenceRetargetedWarning`). La comprueban ruff (`N818`) y `tests/unit/test_errors.py` (los avisos, que ruff no cubre).
+- **Una sola convención** (PEP 8, como la stdlib): toda excepción termina en `Error` y todo aviso en `Warning` (`UnresolvedReferenceError`, `FeatureNotInstalledError`, `SemanticsUnavailableWarning`). La comprueban ruff (`N818`) y `tests/unit/test_errors.py` (los avisos, que ruff no cubre).
 - Jerarquía con raíces `CosmovarsError` y `CosmovarsWarning`:
   ```text
   CosmovarsError
@@ -56,7 +56,7 @@ Tolerancia e incertidumbre no son tipos sino campos del parámetro (ADR-0017).
   ├── FormatNotSupportedError (también ValueError)
   ├── SheetError
   └── FeatureNotInstalledError (también ImportError)
-  CosmovarsWarning ───── ReferenceRetargetedWarning, SemanticsUnavailableWarning
+  CosmovarsWarning ───── SemanticsUnavailableWarning, …
   ```
 - Ninguna operación de cosmovars lanza excepciones genéricas (`ValueError`, `KeyError`…) por errores del usuario (acordado 2026-11-03): un formato desconocido o solo de exportación es `FormatNotSupportedError` (que sigue siendo un `ValueError`), un tag duplicado es `ModelError`, y la semántica no disponible avisa con `SemanticsUnavailableWarning` (ADR-0016).
 
@@ -98,7 +98,7 @@ Tolerancia e incertidumbre no son tipos sino campos del parámetro (ADR-0017).
 cosmotab, cosmoeq, cosmosheet, cosmopar, cosmoquant, cosmodim, cosmoform (libres en PyPI a 2026-11-02), cosmocalc (ocupado); cosmoval(s) descartado por proximidad a los "valis" de Valispace; `cosmoSys_*` reservado para el plugin Redmine (p.ej. `cosmoSys_Params`/`cosmoSys_Vars`).
 
 ## Consecuencias
-- API: `store.table("chasis").value("largo")` (vista con nombres relativos), `store.snapshot()["chasis.largo"]` (→ `ResolvedValue`), `store.value("chasis.largo")` (→ valor), `store.session()`, `store.variant("ligero")`.
+- API: `store.table("chasis").value("largo")` (vista con nombres relativos), `store.snapshot()["chasis.largo"]` (→ `ResolvedValue`), `store.value("chasis.largo")` (→ valor), `store.session()`, `store.variant("ligero")` (creada antes con `store.create_variant("ligero")`).
 - Formatos de fichero usan las mismas claves que el modelo (`parameters`, `expression`, `unit`, `locked`…).
 - El servicio expone `/sessions` y `/variants` como recursos distintos.
 
@@ -113,6 +113,7 @@ cosmotab, cosmoeq, cosmosheet, cosmopar, cosmoquant, cosmodim, cosmoform (libres
 - 2026-11-03: `ValueWarning`/`WarningCode`/`ResolvedValue.warnings` pasan a `Notice`/`NoticeCode`/`ResolvedValue.notices`; nuevos `FormatNotSupportedError` y `SemanticsUnavailableWarning`; sin excepciones genéricas en la API.
 - 2026-11-03: `Parameter` valida solo lo independiente del contexto; sintaxis y unidades en `set()`; los cargadores dejan las definiciones rotas como valores en error.
 - 2026-11-03: `const` es una tabla reservada (no un namespace), ver ADR-0010.
+- 2026-11-23: nombres cualificados en árbol (`aero.alas`, `aero.alas.masa`), ADR-0020.
 - 2026-11-11: en `set()`, `None` conserva un campo y `""` lo borra (`unit`, `tolerance`, `uncertainty`, `min`, `max`); `set(meta=…)` sustituye los metadatos enteros, sin mezclarlos, y `Parameter.meta` es de solo lectura.
 - 2026-11-22: `unit()` (store, sesión, variante y `TableView`) lanza la excepción del error de un valor en error, como `value()`. Antes devolvía `""`, y un parámetro declarado en `mm` y en error parecía no tener unidad. Se mantienen las dos convenciones: `None` en los datos (`Parameter.unit`, `ResolvedValue.unit`, `null` en JSON) y `""` en el acceso de conveniencia, que siempre devuelve `str`. Queda para cuando haga falta que `ResolvedValue.unit` conserve la unidad declarada de un valor en error (toca el motor).
 - 2026-11-22: búsqueda (`find`, REQ-TAB-004; M2, paso 3):
@@ -120,3 +121,4 @@ cosmotab, cosmoeq, cosmosheet, cosmopar, cosmoquant, cosmodim, cosmoform (libres
   - Sin más filtros (tabla, estado, `locked`) hasta que la UI de M6 diga cuáles hacen falta. Se descartaron la frase como una sola subcadena, distinguir acentos, glob/regex (otra sintaxis) y tags con O.
   - Lo implementa `Store`; en sesiones y variantes sigue el stub de `ParameterSpace` (M3).
   - CLI `cosmovars find <store> [texto] [--tag T]...`: imprime como `eval` (`ref = valor unidad`) y sale igual (1 si algún valor mostrado está en error); sin resultados, nada y 0.
+- 2026-11-24 (paso 4 de M4): las variantes se crean con `store.create_variant(name, track=…)` y se obtienen con `store.variant(name)`, que ya no las crea (ADR-0007). Ningún tag se llama `head`: `track="head"` lo nombra.

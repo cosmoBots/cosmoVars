@@ -48,14 +48,40 @@ def test_syntax_error_reports_position() -> None:
 
 @pytest.mark.req("REQ-EXP-009", "REQ-EXP-003", "REQ-TAB-005")
 def test_references_are_extracted_without_evaluating() -> None:
-    expr = parse("largo + materiales.densidad * ns.tabla.param - sqrt(largo)")
+    expr = parse("largo + materiales.densidad * root.ns.sub.tabla.param - sqrt(largo)")
     assert [r.text for r in expr.references] == [
         "largo",
         "materiales.densidad",
-        "ns.tabla.param",
+        "root.ns.sub.tabla.param",
         "largo",
     ]
     assert expr.references[1].col == len("largo + ")
+
+
+@pytest.mark.req("REQ-EXP-003", "REQ-TAB-005")
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ns.tabla.param",  # another namespace needs root
+        "root.param",  # root needs at least table.param
+        "root",
+        "root.const.g0",  # const is not a table of the root path
+        "root." + "ns." * 9 + "t.p",  # deeper than MAX_NAMESPACE_DEPTH
+    ],
+)
+def test_absolute_references_start_with_root(text: str) -> None:
+    with pytest.raises(ExpressionNotAllowedError):
+        parse(text)
+
+
+@pytest.mark.req("REQ-EXP-003")
+def test_root_and_const_heads_are_references() -> None:
+    expr = parse("root.t.p + root." + "ns." * 8 + "t.p + const.g0")
+    assert [r.text for r in expr.references] == [
+        "root.t.p",
+        "root." + "ns." * 8 + "t.p",
+        "const.g0",
+    ]
 
 
 @pytest.mark.req("REQ-EXP-009")

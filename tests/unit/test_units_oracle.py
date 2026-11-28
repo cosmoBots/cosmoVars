@@ -90,3 +90,104 @@ def test_store_quantity(store: Store) -> None:
         store.quantity("t.s")
     with pytest.raises(ModelError):
         store.quantity("t.missing")
+
+
+#: Units of edition 2 against astropy's own definitions (``u.imperial`` where it keeps them).
+EDITION_2 = [
+    ("lb", "imperial.lb"), ("oz", "imperial.oz"), ("yd", "imperial.yd"),
+    ("mi", "imperial.mi"), ("nmi", "imperial.nmi"), ("mil", "imperial.mil"),
+    ("kn", "imperial.kn"), ("hp", "imperial.hp"), ("cal", "imperial.cal"),
+    ("angstrom", "Angstrom"), ("ha", "ha"), ("week", "wk"), ("yr", "yr"), ("Torr", "Torr"),
+    ("atm", "cds.atm"), ("lm", "lm"), ("lx", "lx"), ("gauss", "G"), ("Oe", "Oe"),
+    ("AU", "AU"), ("ly", "lyr"), ("pc", "pc"), ("Mpc", "Mpc"), ("Jy", "Jy"), ("mJy", "mJy"),
+    ("mas", "mas"), ("kWh", "kW*h"), ("mAh", "mA*h"), ("bit", "bit"), ("B", "byte"),
+    ("kB", "kbyte"), ("MiB", "Mibyte"), ("Gbit", "Gbit"),
+]  # fmt: skip
+
+
+def _astropy(path: str) -> Any:
+    head, _, name = path.rpartition(".")
+    if head == "imperial":
+        return getattr(u.imperial, name)
+    if head == "cds":
+        from astropy.units import cds
+
+        return getattr(cds, name)
+    return u.Unit(name)
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-UNI-003")
+@pytest.mark.parametrize(("ours", "theirs"), EDITION_2)
+def test_units_of_edition_2_match_astropy(ours: str, theirs: str) -> None:
+    units = get_unit_system()
+    reference = _astropy(theirs)
+    composite = to_astropy(1, ours)  # also: the edge gives every unit of the catalogue
+    assert composite.to_value(reference) == pytest.approx(1, rel=1e-9)
+    assert units.to(units.quantity(1, ours), ours).magnitude == 1
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-UNI-001")
+def test_every_unit_of_the_catalogue_crosses_the_edge() -> None:
+    from cosmovars.units import native
+
+    units = native.create()
+    for name in units._units:
+        if name in ("degC", "degF") or units._units[name].level is not None:
+            continue  # points: checked with the conversions and with the levels below
+        if name in ("dB", "Np", "dex", "mag"):
+            continue  # relative levels: astropy function units, checked below
+        ours = units.parse_unit(name)
+        crossed = to_astropy(1.0, name)
+        bases = [u.m, u.kg, u.s, u.A, u.K, u.mol, u.cd, u.bit, u.rad]
+        value = crossed.decompose(bases=bases).value
+        tolerance = 1e-6 if name in ("lbf", "psi", "ksi") else 1e-9  # astropy's lbf, above
+        assert value == pytest.approx(float(ours.factor), rel=tolerance), name
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-EXP-013")
+@pytest.mark.parametrize(
+    ("name", "reference"),
+    [("GM_earth", const.GM_earth), ("GM_sun", const.GM_sun), ("R_earth", const.R_earth),
+     ("R_sun", const.R_sun), ("L_sun", const.L_sun), ("M_earth", const.M_earth),
+     ("M_sun", const.M_sun)],
+)  # fmt: skip
+def test_astronomical_constants_are_the_iau_2015_values(name: str, reference: Any) -> None:
+    units = get_unit_system()
+    constant = units.constant(name)
+    expected = to_astropy(constant.magnitude, units.format_unit(constant.unit))
+    assert expected.si.value == pytest.approx(reference.si.value, rel=1e-9)
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-UNI-012")
+@pytest.mark.parametrize(
+    ("value", "source", "linear"),
+    [
+        (30, "dBm", "mW"),
+        (-3, "dBW", "W"),
+        (20, "dBV", "V"),
+        (100, "dBuV", "uV"),
+        (0, "ABmag", "Jy"),
+        (21.5, "ABmag", "Jy"),
+        (0, "STmag", "W/m**3"),
+    ],
+)
+def test_levels_match_astropy(value: float, source: str, linear: str) -> None:
+    units = get_unit_system()
+    ours = units.to(units.quantity(value, source), linear).magnitude
+    crossed = to_astropy(value, source)
+    physical = getattr(crossed, "physical", crossed)  # dBV, dBuV cross as volts
+    theirs = physical.to(to_astropy(1.0, linear).unit).value
+    assert theirs == pytest.approx(ours, rel=1e-9)
+
+
+@pytest.mark.milestone("M4")
+@pytest.mark.req("REQ-UNI-012")
+@pytest.mark.parametrize(
+    ("value", "source", "decibels"), [(1, "Np", 8.685889638065035), (3, "dB", 3)]
+)
+def test_relative_levels_cross_as_decibels(value: float, source: str, decibels: float) -> None:
+    assert to_astropy(value, source).to(u.dB).value == pytest.approx(decibels, rel=1e-12)

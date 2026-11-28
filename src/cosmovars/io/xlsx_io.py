@@ -1,4 +1,4 @@
-"""Excel import/export (extra ``xlsx``) with the same layout as ODS (ADR-0009).
+"""Excel import/export (extra ``xlsx``) with the same layout as ODS.
 
 Values plus the expression as text, never native formulas. Layout and round-trip logic
 live in :mod:`cosmovars.io.sheets`; this module only reads and writes cells, with
@@ -7,6 +7,7 @@ openpyxl loaded lazily so ``import cosmovars`` does not need it.
 Unlike ODS, the files are not byte-identical between equal exports: openpyxl stamps the
 current time in the document properties and in the zip entries.
 """
+# Design: ADR-0009.
 
 from __future__ import annotations
 

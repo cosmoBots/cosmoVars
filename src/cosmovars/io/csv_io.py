@@ -1,8 +1,9 @@
-"""CSV import/export; ``definitions`` or ``values`` mode (REQ-IO-003, REQ-IO-004).
+"""CSV import/export; ``definitions`` or ``values`` mode.
 
 One file holds any number of tables: the first column, ``table``, has the qualified table
 name (``ns.table``) and ``name`` the parameter name relative to it.
 """
+# Design: REQ-IO-003, REQ-IO-004.
 
 from __future__ import annotations
 
@@ -11,10 +12,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from cosmovars.errors import ModelError
-from cosmovars.io.apply import Definition, apply_definitions, check_columns, row_definition
+from cosmovars.io.apply import (
+    Definition,
+    apply_definitions,
+    check_columns,
+    own_tables,
+    row_definition,
+)
 from cosmovars.io.registry import Mode
 from cosmovars.io.sheets import DEFINITION_COLUMNS, VALUE_COLUMNS, cell_text, definition_cells
-from cosmovars.model import Ref
+from cosmovars.model import Ref, qualified_table
 
 if TYPE_CHECKING:
     from cosmovars.model import ResolvedValue
@@ -38,6 +45,8 @@ def export(
     Rows follow reference order (root namespace first). Raises
     :class:`~cosmovars.errors.ModelError` for a table that does not exist.
     """
+    if mode == "definitions" and tables is None:
+        tables = own_tables(store)
     by_ref = store.snapshot().by_ref()
     refs = sorted(selected(store, by_ref, tables))
     header: tuple[str, ...]
@@ -53,7 +62,7 @@ def export(
 
 
 def import_(store: Store, path: Path, *, message: str = "") -> None:
-    """Read definitions from ``path`` into ``store`` as one revision (ADR-0009).
+    """Read definitions from ``path`` into ``store`` as one revision.
 
     ``table``, ``name`` and ``expression`` are required columns. A missing column keeps
     the current value of its field and an empty cell clears it (``type`` cannot be
@@ -96,8 +105,8 @@ def selected(store: Store, refs: Any, tables: list[str] | None) -> list[Ref]:
 
 
 def table_of(ref: Ref) -> str:
-    """Qualified name of the table of ``ref`` (``ns.table`` or ``table``)."""
-    return ref.table if ref.namespace is None else f"{ref.namespace}.{ref.table}"
+    """Qualified name of the table of ``ref`` (``table`` or ``ns1.ns2.table``)."""
+    return qualified_table(ref.table_key)
 
 
 def _value_row(ref: Ref, entry: ResolvedValue) -> list[Any]:

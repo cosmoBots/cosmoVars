@@ -13,28 +13,29 @@
 
 | ID | Requisito | Prioridad | Hito | Verificación | Origen |
 |---|---|---|---|---|---|
-| REQ-PAR-001 | Un parámetro tiene un nombre que es un identificador válido (`[A-Za-z_][A-Za-z0-9_]*`), único dentro de su tabla y distinto de los nombres reservados del lenguaje (palabras clave, `True`/`False`/`None`, `pi`/`e`/`tau`, funciones incorporadas, `const`); lo mismo aplica a tablas y namespaces. | MUST | M1 | test | Features |
+| REQ-PAR-001 | Un parámetro tiene un nombre que es un identificador válido (`[A-Za-z_][A-Za-z0-9_]*`), único dentro de su tabla y distinto de los nombres reservados del lenguaje (palabras clave, `True`/`False`/`None`, `pi`/`e`/`tau`, funciones incorporadas, `const`, `root`); lo mismo aplica a tablas y namespaces. | MUST | M1 | test | Features |
 | REQ-PAR-002 | Un parámetro tiene un tipo de dato entre `float`, `int`, `str`, `bool`. | MUST | M1 | test | Features |
 | REQ-PAR-003 | Un parámetro numérico puede tener una unidad; `str` y `bool` no. | MUST | M1 | test | Features |
 | REQ-PAR-004 | Un parámetro se define siempre mediante una expresión; un literal es una expresión sin referencias, con la misma sintaxis (`1200[mm]`). | MUST | M1 | test | Features, ADR-0003 |
 | REQ-PAR-005 | Un parámetro tiene descripción opcional y metadatos (`tags`, `meta`). | SHOULD | M1 | test | Features |
 | REQ-PAR-006 | Un parámetro puede marcarse como `locked` (constante): no se puede editar, borrar ni renombrar salvo desbloqueo explícito (`unlock`), que queda en el historial. | SHOULD | M1 | test | Análisis 3.1 |
-| REQ-PAR-007 | El valor evaluado se almacena separado de la definición e incluye valor, unidad, estado (`ok`/`error`) y mensaje de error. | MUST | M1 | test | Features |
+| REQ-PAR-007 | El valor evaluado se almacena separado de la definición e incluye valor, unidad, estado (`ok`/`error`) y mensaje de error. Un valor en error conserva la unidad declarada. | MUST | M1 | test | Features |
 | REQ-PAR-008 | El valor resultante se convierte al tipo y unidad declarados; incompatibilidad → estado `error`. Si la expresión es un único literal numérico sin unidad y el parámetro declara unidad, se completa al guardar (`120` con `unit="mm"` → `120[mm]`), en todos los caminos de escritura. | MUST | M1 | test | Análisis 3.3 |
 | REQ-PAR-009 | Un parámetro numérico puede declarar una tolerancia como desviaciones con signo (superior, inferior), con forma abreviada simétrica. | SHOULD | M1 | test | ADR-0017 |
 | REQ-PAR-010 | Un parámetro numérico puede declarar una incertidumbre típica (1σ). | SHOULD | M1 | test | ADR-0017 |
 | REQ-PAR-011 | Un parámetro numérico puede declarar límites `min`/`max`. | SHOULD | M1 | test | ADR-0017 |
-| REQ-PAR-012 | Tolerancia, incertidumbre y límites son expresiones con unidad compatible, pueden referenciar otros parámetros y el nominal del propio parámetro, y no se propagan a los dependientes (ni sus valores ni sus errores). | SHOULD | M1 | test | ADR-0017 |
+| REQ-PAR-012 | Tolerancia, incertidumbre y límites son expresiones con unidad compatible (tolerancia e incertidumbre son diferencias: en un parámetro en °C se escriben en `delta_degC`, un número sin unidad se completa así y `2[degC]` da error; los límites son puntos), pueden referenciar otros parámetros y el nominal del propio parámetro, y no se propagan a los dependientes (ni sus valores ni sus errores). | SHOULD | M1 | test | ADR-0017 |
 | REQ-PAR-013 | Un nominal o rango de tolerancia fuera de límites, o una tolerancia/incertidumbre más estrecha que la inducida por sus entradas directas, o unos campos que se contradicen (tolerancia invertida, `min` mayor que `max`, incertidumbre negativa), produce un aviso en el valor resuelto sin marcarlo como error. | SHOULD | M1 | test | ADR-0017 |
 
 ## Expresiones (EXP)
 
 | ID | Requisito | Prioridad | Hito | Verificación | Origen |
 |---|---|---|---|---|---|
-| REQ-EXP-001 | Las expresiones admiten aritmética (`+ - * / **` con números y cantidades; `//` y `%` solo entre números sin unidad), paréntesis y signo. | MUST | M1 | test | Features |
-| REQ-EXP-002 | Las expresiones admiten funciones matemáticas (trigonométricas, `sqrt`, `exp`, `log`, `abs`, `min`, `max`, `round`, `floor`, `ceil`…) de una lista blanca. | MUST | M1 | test | Features |
-| REQ-EXP-003 | Las expresiones referencian parámetros de la misma tabla por nombre y de otras tablas como `tabla.param`. | MUST | M1 | test | Features |
+| REQ-EXP-001 | Las expresiones admiten aritmética (`+ - * / // % **` con números y cantidades), paréntesis y signo. `//` y `%` con cantidades de la misma dimensión: `1[m] // 300[mm]` = 3 y `1[m] % 300[mm]` = `0.1 m` (unidad del primer operando); un cociente a menos de la regla de comparación de un entero cuenta como ese entero (`0.3 // 0.1` = 3); con un punto de una escala (°C), error. | MUST | M1 | test | Features |
+| REQ-EXP-002 | Las expresiones admiten funciones matemáticas (trigonométricas, `sqrt`, `exp`, `log`, `abs`, `min`, `max`, `round`, `floor`, `ceil`…) de una lista blanca. `round`, `floor` y `ceil` redondean una cantidad a un paso explícito con unidad (`floor(x, 5[mm])`) y un número sin unidad a decimales (`round(x, 2)`); sin paso, una cantidad o un punto de una escala (°C) dan error. | MUST | M1 | test | Features |
+| REQ-EXP-003 | Las expresiones referencian parámetros de la misma tabla por nombre, de otra tabla del mismo namespace como `tabla.param` y de cualquier tabla en forma absoluta, `root.[ruta.]tabla.param`. | MUST | M1 | test | Features, ADR-0020 |
 | REQ-EXP-004 | Las expresiones admiten literales con unidad, con una única sintaxis. | MUST | M1 | test | Features, ADR-0003 |
+| REQ-EXP-014 | Una sola regla de comparación: `==`, `!=`, `<`, `<=`, `>`, `>=` (con cantidades y sin ellas) y los avisos de límites toman como iguales dos valores con diferencia relativa de hasta 1e-12 (`0.1 + 0.2 == 0.3`); `<=` es "`<` o `==`". Dos enteros se comparan exactos. | MUST | M4 | test | Revisión de semántica 2026-11-25 |
 | REQ-EXP-005 | Las expresiones admiten comparaciones y operadores lógicos (resultado `bool`); `and`/`or` evalúan todos sus operandos (sin cortocircuito). El condicional `a if c else b` no se admite en v1. | SHOULD | M1 | test | Análisis 3.2, ADR-0003 |
 | REQ-EXP-006 | La evaluación de expresiones es segura: no permite acceso a atributos, imports, llamadas fuera de la lista blanca, lambdas, comprehensions ni ejecución de código arbitrario. | MUST | M1 | test | Análisis 5 |
 | REQ-EXP-007 | Se limitan expresiones costosas o abusivas (longitud máxima, profundidad del AST, exponentes enormes). | MUST | M1 | test | Features |
@@ -43,7 +44,7 @@
 | REQ-EXP-010 | Las expresiones con strings admiten concatenación y comparación. | SHOULD | M1 | test | ADR-0003 |
 | REQ-EXP-011 | Solo se pueden usar las funciones que incorpora cosmovars; no hay mecanismo de funciones definidas por el usuario. | MUST | M1 | test | ADR-0003 |
 | REQ-EXP-012 | Una expresión (y su parámetro) se puede representar de forma legible para humanos, p.ej. en LaTeX. | COULD | Por definir | test | Autor (2026-11-02), ver `studies/expression-rendering.md` |
-| REQ-EXP-013 | Las constantes físicas están disponibles en la tabla reservada `const` de la raíz (`const.g0`); `const` no puede usarse como nombre de tabla en ningún ámbito ni como namespace. | SHOULD | M1 | test | ADR-0003 |
+| REQ-EXP-013 | Las constantes físicas (CODATA 2022 y valores nominales IAU 2015: `GM_earth`, `GM_sun`, `R_earth`, `R_sun`, `L_sun`, `M_earth`, `M_sun`) están disponibles en la tabla reservada `const` de la raíz (`const.g0`); `const` no puede usarse como nombre de tabla en ningún ámbito ni como namespace. | SHOULD | M1 | test | ADR-0003 |
 
 ## Unidades (UNI)
 
@@ -51,13 +52,14 @@
 |---|---|---|---|---|---|
 | REQ-UNI-001 | Las operaciones entre cantidades con unidades compatibles convierten implícitamente. | MUST | M1 | test | Features |
 | REQ-UNI-002 | Sumar/restar/comparar cantidades dimensionalmente incompatibles es un error. | MUST | M1 | test | Features |
-| REQ-UNI-003 | Se soportan las unidades SI base y derivadas, prefijos y unidades habituales de ingeniería (mm, km, g, kg, s, min, h, N, Pa, J, W, V, A, deg, rad…). | MUST | M1 | test | Features |
+| REQ-UNI-003 | Se soportan las unidades SI base y derivadas, prefijos y unidades habituales de ingeniería (mm, km, g, kg, s, min, h, N, Pa, J, W, V, A, deg, rad…), imperiales, de electrónica (`gauss`, `Oe`), de astronomía (`AU`, `ly`, `pc`, `Jy`, `mas`) e información (`bit`, `B`, con prefijos SI desde kilo y binarios), y niveles (REQ-UNI-012). El README las lista, y un test lo compara con el catálogo. | MUST | M1 | test | Features |
 | REQ-UNI-004 | Las unidades se serializan a texto y se parsean desde texto de forma estable (round-trip). | MUST | M1 | test | Análisis 3.3 |
-| REQ-UNI-005 | Las funciones trigonométricas aceptan ángulos en cualquier unidad angular y adimensionales. | SHOULD | M1 | test | Análisis 3.3 |
-| REQ-UNI-006 | Las unidades con offset (°C, °F) no participan en aritmética ambigua; solo conversión absoluta o error explícito. | SHOULD | M1 | test | Análisis 3.3 |
+| REQ-UNI-005 | Las funciones trigonométricas aceptan ángulos en cualquier unidad angular y adimensionales; un valor sin unidad calculado es radianes (`sin(arco/radio)`), y un número escrito directamente como argumento (`sin(30)`) da error. No hay `radians()` ni `degrees()`: la unidad lo dice. | SHOULD | M1 | test | Análisis 3.3 |
+| REQ-UNI-006 | Las unidades con offset (°C, °F) no participan en aritmética ambigua; solo conversión absoluta o error explícito. Diferencia (o kelvin) + punto da un punto en cualquier orden (`5[K] + 20[degC]` = 25 °C); diferencia − punto, error. `abs`, `hypot` y el redondeo de un punto son error (dependen del origen de la escala). | SHOULD | M1 | test | Análisis 3.3 |
 | REQ-UNI-009 | Ángulos con la regla H: dos unidades que solo difieren en el ángulo son compatibles (`omega*r` → `m/s`), salvo cuando el resto de la dimensión es solo una potencia del tiempo (frecuencia, aceleración angular, adimensional); ahí convertir, sumar, restar o comparar un valor con ángulo y otro sin él (`rpm` → `Hz`, `1[rpm] == 1[1/min]`, `90[deg] + k`, un valor sin unidad en un parámetro en `deg`) es un error que sugiere `* 1[rev]` o `* 1[rad]`. | SHOULD | M1 | test | ADR-0004 |
 | REQ-UNI-010 | Cada store tiene unidades por defecto (vacías, una lista o un preset `SI_DEFAULTS`/`ENGINEERING_DEFAULTS` al crearlo; `set_default_units()` después), versionadas como contenido del store. Al guardar, un literal numérico que es operando de `+`, `-` o una comparación con una cantidad se completa con la unidad por defecto de la dimensión de esa cantidad (`largo + 5` → `largo + 5[mm]`), y un argumento literal de `sin`/`cos`/`tan` con la del ángulo (`sin(30)` → `sin(30[deg])`), en todos los caminos de escritura. | SHOULD | M1 | test | ADR-0018 |
-| REQ-UNI-011 | Sin unidad declarada, la unidad de un producto o cociente se simplifica de forma legible: los términos cuya dimensión es potencia entera de la de otro se funden (`kg*L/m**3` → `kg`), si las dimensiones se cancelan no queda unidad (`Hz*s`), y una unidad compuesta no prefijable se expande solo si eso cancela un término (`rpm*min` → `rev`). Nunca se introducen nombres derivados (`kW*h`, `N*mm` se quedan), el ángulo sigue a la vista (`rad*m/s`) y las unidades escritas o declaradas no se tocan. | SHOULD | M2 | test | ADR-0004 |
+| REQ-UNI-011 | Sin unidad declarada, la unidad de un producto o cociente se simplifica de forma legible: los términos cuya dimensión es potencia entera de la de otro se funden (`kg*L/m**3` → `kg`), si las dimensiones se cancelan no queda unidad (`Hz*s`), y una unidad compuesta no prefijable se expande solo si eso cancela un término (`rpm*min` → `rev`). Nunca se introducen nombres derivados (`kW*h`, `N*mm` se quedan), el ángulo sigue a la vista (`rad*m/s`) y las unidades escritas o declaradas no se tocan. `percent` y `ppm` pasan a su factor en un producto o cociente con otras unidades (`10[m]*50[percent]` = `5 m`) y solo se conservan solas. Términos de la misma dimensión toman la unidad del primer operando (`2[m]*3[mm]` → `m**2`): conviene declarar la unidad. | SHOULD | M2 | test | ADR-0004 |
+| REQ-UNI-012 | Unidades logarítmicas, modelo T: los niveles absolutos (`dBm`, `dBW`, `dBV`, `dBuV`, `ABmag`, `STmag`) son puntos de una escala, `L = k·log10(x/ref)`, y los relativos (`dB`, `Np`, `dex`, `mag`) sus diferencias. Nivel ± relativo da un nivel, nivel − nivel un relativo en la escala del primero, nivel + nivel es error con la pista de declarar en una unidad lineal. Un nivel convierte a su unidad lineal y desde ella (error para x ≤ 0), y entre niveles de la misma dimensión de referencia; no se compara con una cantidad lineal ni `mag` con `dex`. Va solo en una unidad (`dBm/Hz` es error) y no es unidad por defecto; sus desviaciones están en la unidad relativa. | SHOULD | M4 | test | Revisión de semántica, estudio de unidades logarítmicas |
 | REQ-UNI-007 | El motor de unidades está aislado tras una interfaz (`UnitSystem`) intercambiable. | MUST | M0 | test | ADR-0004 |
 | REQ-UNI-008 | Es posible registrar unidades personalizadas, versionadas como contenido del store. Fuera de v1: una constante con unidad es un parámetro (`medidas.furlong = 201.168[m]`). | COULD | Futuro | test | Análisis 3.3, ADR-0004 |
 
@@ -74,7 +76,7 @@
 | REQ-DEP-007 | Una referencia a un parámetro inexistente es un error del parámetro que la contiene. | MUST | M1 | test | Análisis 3.4 |
 | REQ-DEP-008 | Se puede consultar el grafo: dependencias y dependientes de un parámetro. | SHOULD | M1 | test | Features |
 | REQ-DEP-009 | El commit aplica una política `strict`, la del store salvo que se indique otra: por defecto (`"cycles"`) rechaza ciclos nuevos y permite otros errores nuevos con aviso; `True` rechaza cualquier error nuevo; `False` permite todo con aviso. | MUST | M3 | test | ADR-0005 |
-| REQ-DEP-010 | Las referencias relativas afectadas se recalculan al crear o borrar tablas. | SHOULD | M1 | test | ADR-0005, ADR-0010 |
+| REQ-DEP-010 | Al crear o borrar una tabla, las referencias a ella se resuelven o quedan en error, y sus dependientes se reevalúan. | SHOULD | M1 | test | ADR-0005, ADR-0020 |
 | REQ-DEP-011 | Los campos de un parámetro (tolerancia, incertidumbre, límites) son nodos del grafo; su autorreferencia al nominal no es un ciclo, ni lo son los límites cruzados entre parámetros (`a.max = b`, `b.min = a`). | SHOULD | M1 | test | ADR-0017 |
 | REQ-DEP-012 | Las escrituras directas aplican la política `strict` del store: con `"cycles"` (por defecto) un ciclo nuevo se rechaza y otros errores nuevos se aceptan sin aviso. | MUST | M1 | test | ADR-0005 |
 
@@ -86,9 +88,9 @@
 | REQ-TAB-002 | Se pueden crear, renombrar y eliminar tablas y parámetros. | MUST | M1 | test | Features |
 | REQ-TAB-003 | Renombrar un parámetro reescribe automáticamente todas las referencias del store conservando el formato; borrar un parámetro referenciado deja a sus dependientes en error y lo informa. | SHOULD | M1 | test | ADR-0005 |
 | REQ-TAB-004 | Las tablas se pueden listar, y sus parámetros buscar/filtrar por nombre, tag y descripción. | SHOULD | M2 | test | cosmoSys |
-| REQ-TAB-005 | Las tablas pueden agruparse en namespaces de un único nivel; las referencias admiten `ns.tabla.param`. | SHOULD | M1 | test | ADR-0010 |
-| REQ-TAB-006 | Dentro de un namespace, `tabla.param` se resuelve primero en el namespace y después en la raíz, según exista la tabla (no el parámetro). | SHOULD | M1 | test | ADR-0010 |
-| REQ-TAB-007 | Se avisa al crear o borrar una tabla cuando una referencia relativa cambia por ello de tabla destino. | SHOULD | M1 | test | ADR-0010 |
+| REQ-TAB-005 | Las tablas se agrupan en un árbol de namespaces de profundidad libre; el nombre cualificado de una tabla es su ruta más su nombre (`aero.alas`). | SHOULD | M1 | test | ADR-0020 |
+| REQ-TAB-006 | `tabla.param` se resuelve solo en el namespace de la tabla que la contiene, sin caer a la raíz; si la tabla no existe allí, la referencia queda en error. | SHOULD | M1 | test | ADR-0020 |
+| REQ-TAB-007 | Una tabla y un namespace no pueden tener el mismo nombre dentro del mismo namespace. | SHOULD | M1 | test | ADR-0020 |
 
 ## Sesiones, variantes y overlays (OVL)
 
@@ -102,11 +104,10 @@
 | REQ-OVL-006 | Se puede consultar el diff de una sesión o variante respecto a su base (definiciones y valores). | SHOULD | M3 | test | Análisis |
 | REQ-OVL-007 | Las sesiones son opcionales: se puede escribir directamente en el store (commit implícito por escritura). | MUST | M1 | test | ADR-0007 |
 | REQ-OVL-008 | El commit es determinista y no interactivo: aplica una política `on_conflict` (`fail` por defecto, `ours`, `theirs`) y rebase automático si no hay solapamiento. | MUST | M3 | test | ADR-0007 |
-| REQ-OVL-009 | La resolución interactiva de conflictos está disponible en API/UI y en la CLI (comandos tipo `import --on-conflict`, `variant promote`, `log`, `tag`; las sesiones no tienen comando propio porque no sobreviven entre invocaciones); la CLI es no interactiva por defecto y señala los conflictos con código de salida. | SHOULD | M3–M6 | test | ADR-0007 |
-| REQ-OVL-010 | Una variante puede seguir la base (`track="head"`, por defecto) o anclarse a una revisión/tag. | SHOULD | M4 | test | ADR-0007 |
+| REQ-OVL-009 | La resolución interactiva de conflictos está disponible en API/UI y en la CLI (`import`, `revert`, `variant promote` y `mount update` con `--on-conflict`; las sesiones no tienen comando propio porque no sobreviven entre invocaciones); la CLI es no interactiva por defecto y señala los conflictos con el código de salida 3. | SHOULD | M3–M6 | test | ADR-0007 |
+| REQ-OVL-010 | Una variante puede seguir la base (`track="head"`, por defecto) o anclarse a una revisión/tag (en `jsonfile`, solo a un tag). | SHOULD | M4 | test | ADR-0007 |
 | REQ-OVL-011 | Si la base borra un parámetro que la variante sobrescribe, el override se conserva y se marca como huérfano. | SHOULD | M4 | test | ADR-0007 |
 | REQ-OVL-012 | Una variante se puede promover a la línea principal (`promote`) con las reglas de conflicto del commit. | SHOULD | M4 | test | ADR-0007 |
-| REQ-OVL-013 | Una variante se puede materializar como tablas nuevas en un namespace, independientes de la variante (`materialize`). | SHOULD | M4 | test | ADR-0007 |
 | REQ-OVL-014 | Cada variante tiene su propio historial de revisiones. | SHOULD | M4 | test | ADR-0007, ADR-0008 |
 
 ## Versionado (VER)
@@ -120,15 +121,15 @@
 | REQ-VER-005 | Varias escrituras se pueden agrupar en una sola revisión (`update`, `transaction`). | SHOULD | M1 | test | ADR-0008 |
 | REQ-VER-006 | `revert` deshace una revisión creando una nueva; el historial nunca se reescribe. | SHOULD | M4 | test | ADR-0008 |
 | REQ-VER-007 | Los tags son inmutables y congelan valores resueltos, semántica y versión del paquete. | SHOULD | M4 | test | ADR-0008, ADR-0016 |
-| REQ-VER-008 | Se puede reconstruir cualquier revisión sin reproducir todo el historial (estados completos periódicos). | SHOULD | M4 | test | ADR-0008 |
+| REQ-VER-008 | Se puede reconstruir cualquier revisión sin reproducir todo el historial (estados completos según el volumen de cambios, ADR-0008). | SHOULD | M4 | test | ADR-0008 |
 
 ## Stores y montajes (STO)
 
 | ID | Requisito | Prioridad | Hito | Verificación | Origen |
 |---|---|---|---|---|---|
 | REQ-STO-001 | Puede haber varios stores independientes; la evaluación nunca resuelve símbolos de otro store directamente. | MUST | M1 | test | ADR-0015 |
-| REQ-STO-002 | Un store puede montar otro store como namespace de solo lectura, fijado a una revisión o tag. | SHOULD | M4 | test | ADR-0015 |
-| REQ-STO-003 | Un montaje puede seguir el head del store de origen (`track="head"`). | COULD | M4 | test | ADR-0015 |
+| REQ-STO-002 | Un store puede montar otro store como namespace de solo lectura, fijado a una revisión o tag (con origen `jsonfile`, solo a un tag). | SHOULD | M4 | test | ADR-0015 |
+| REQ-STO-003 | Un montaje puede seguir el head del store de origen (`track="head"`): `update_mount` sin `track` lo lleva al último head del origen; nunca se mueve al leer. | COULD | M4 | test | ADR-0015 |
 | REQ-STO-004 | Actualizar la revisión de un montaje es un commit explícito en el anfitrión, con informe de los valores afectados. | SHOULD | M4 | test | ADR-0015 |
 | REQ-STO-005 | El anfitrión guarda una copia de las definiciones montadas y funciona sin acceso al store de origen. | SHOULD | M4 | test | ADR-0015 |
 | REQ-STO-006 | El anfitrión puede sobrescribir localmente parámetros montados, salvo los `locked`; las actualizaciones del montaje aplican las reglas de conflicto y huérfanos de los overlays. | SHOULD | M4 | test | ADR-0015 |
@@ -147,6 +148,8 @@
 | REQ-SEM-006 | Adoptar una semántica nueva es un commit explícito con informe de valores afectados. | SHOULD | M4 | test | ADR-0016 |
 | REQ-SEM-007 | Si la semántica fijada no está disponible, se avisa y se comparan los tags con sus valores congelados. | SHOULD | M4 | test | ADR-0016 |
 | REQ-SEM-008 | Una suite de valores de referencia en CI detecta cualquier cambio de valor no intencionado. | MUST | M1 | test | ADR-0016 |
+| REQ-SEM-009 | Cada componente de la semántica (motor, unidades, constantes) tiene ediciones; un store fijado a ediciones que el motor declara compatibles se abre sin aviso y admite escrituras, que suben su cabecera. Añadir unidades, constantes o funciones no obliga a adoptar. | SHOULD | M4 | test | ADR-0016 |
+| REQ-SEM-010 | CI guarda cada edición de los catálogos de unidades y constantes y comprueba que una edición compatible solo añade nombres que antes no se leían. | SHOULD | M4 | test | ADR-0016 |
 
 ## Persistencia e import/export (IO)
 
@@ -196,7 +199,7 @@
 | REQ-CON-002 | Las lecturas no se bloquean por evaluaciones en curso. | SHOULD | M1 | test | Features |
 | REQ-CON-003 | Las escrituras sobre el store se serializan o resuelven con concurrencia optimista. | MUST | M1 | test | Design drivers |
 | REQ-CON-004 | La evaluación de una sesión no bloquea a otros usuarios; el lock del store solo cubre comprobación de head, rebase, persistencia y publicación. | MUST | M3 | test | ADR-0006 |
-| REQ-CON-005 | Las variantes y montajes que siguen el head se reevalúan de forma perezosa en su siguiente lectura. | SHOULD | M4 | test | ADR-0006 |
+| REQ-CON-005 | Las variantes que siguen el head se reevalúan de forma perezosa en su siguiente lectura; los montajes que lo siguen solo se mueven con `update_mount` (ADR-0015). | SHOULD | M4 | test | ADR-0006 |
 
 ## Integración cosmoSys (INT)
 

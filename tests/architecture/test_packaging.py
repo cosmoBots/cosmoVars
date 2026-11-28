@@ -38,6 +38,15 @@ def test_import_does_not_load_sqlite3() -> None:
     assert out.stdout.strip() == "False"
 
 
+@pytest.mark.milestone("M4")
+def test_import_does_not_load_the_jupyter_display() -> None:
+    """The display (and ``html``, ~10 ms of a cold import on Linux) loads when a table is
+    first shown, not with the package."""
+    code = "import sys, cosmovars; print(sorted({'cosmovars._display', 'html'} & set(sys.modules)))"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "[]"
+
+
 @pytest.mark.req("REQ-NFR-004")
 def test_supported_python() -> None:
     assert PYPROJECT["project"]["requires-python"] == ">=3.12"
@@ -66,11 +75,7 @@ def test_cli_version(capsys: pytest.CaptureFixture[str]) -> None:
     assert capsys.readouterr().out.strip() == f"cosmovars {cosmovars.__version__}"
 
 
-@pytest.mark.parametrize("command", sorted(set(COMMANDS) - set(_HANDLERS)))
-def test_planned_cli_commands_exit_cleanly(
-    command: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Until implemented, a command reports its milestone instead of a traceback."""
-    milestone, _ = COMMANDS[command]
-    assert main([command]) == 2
-    assert f"milestone {milestone}" in capsys.readouterr().err
+@pytest.mark.milestone("M4", step=9)
+def test_every_cli_command_has_a_handler() -> None:
+    """No command is left planned: each one, or each of its actions, has a handler."""
+    assert {key.split(" ")[0] for key in _HANDLERS} == set(COMMANDS)

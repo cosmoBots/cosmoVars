@@ -1,12 +1,30 @@
-"""Port between the core and the unit engine (ADR-0004).
+"""Port between the core and the unit engine.
 
 Nothing outside :mod:`cosmovars.units` depends on the engine behind it: the native,
-stdlib-only engine chosen in ADR-0004.
+stdlib-only engine.
 """
+# Design: ADR-0004.
 
 from __future__ import annotations
 
+import math
 from typing import Protocol, runtime_checkable
+
+#: Relative tolerance of every comparison of values: ``==``, ``<``, ``<=``... in
+#: expressions, with quantities and without them, and the notices of bounds.
+REL_TOLERANCE = 1e-12
+
+
+def close(a: float, b: float) -> bool:
+    """True if ``a`` and ``b`` are the same value under the comparison rule.
+
+    Two integers compare exactly (``10**13`` and ``10**13 + 1`` differ); otherwise the
+    difference may be up to :data:`REL_TOLERANCE` of the larger one, so that
+    ``0.1 + 0.2 == 0.3``. There is no absolute tolerance: a residue is not zero.
+    """
+    if isinstance(a, int) and isinstance(b, int):
+        return a == b
+    return math.isclose(a, b, rel_tol=REL_TOLERANCE, abs_tol=0.0)
 
 
 @runtime_checkable
@@ -48,7 +66,7 @@ class UnitSystem(Protocol):
     name: str
 
     def parse_unit(self, text: str) -> Unit:
-        """Parse a unit expression such as ``"m/s**2"`` (REQ-UNI-004)."""
+        """Parse a unit expression such as ``"m/s**2"``."""
         ...
 
     def format_unit(self, unit: Unit) -> str:
@@ -64,7 +82,7 @@ class UnitSystem(Protocol):
         ...
 
     def is_compatible(self, a: Unit | str, b: Unit | str) -> bool:
-        """True if one converts to the other (same dimension; angles as in ADR-0004)."""
+        """True if one converts to the other (same dimension; angles by the angle rule)."""
         ...
 
     def is_dimensionless(self, unit: Unit | str) -> bool:
@@ -76,9 +94,19 @@ class UnitSystem(Protocol):
         ...
 
     def constant(self, name: str) -> Quantity:
-        """Physical constant exposed as ``const.<name>`` (REQ-EXP-013)."""
+        """Physical constant exposed as ``const.<name>``."""
         ...
 
     def fingerprint(self) -> str:
-        """Stable hash of the registry, recorded as semantics (ADR-0016)."""
+        """Stable hash of the registry, recorded as semantics."""
         ...
+
+
+def difference_unit(units: UnitSystem, unit: str) -> str:
+    """The unit of a difference of two values in ``unit``: ``delta_degC`` for ``degC``,
+    and ``unit`` itself for a unit that is not a point of a scale.
+
+    A deviation (tolerance, uncertainty) is a difference, never a point.
+    """
+    zero = units.quantity(0.0, unit)
+    return units.format_unit((zero - zero).unit)

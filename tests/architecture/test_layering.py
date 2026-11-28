@@ -28,7 +28,6 @@ GROUPS: dict[str, str] = {
     "cosmovars._names": "base",
     "cosmovars._layered": "base",
     "cosmovars._features": "base",
-    "cosmovars.semantics": "base",
     "cosmovars.io": "formats",
     "cosmovars.cli": "front-ends",
     "cosmovars.service": "front-ends",

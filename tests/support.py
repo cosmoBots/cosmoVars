@@ -11,6 +11,7 @@ from typing import Any
 from cosmovars import ErrorCode, ResolvedValue, Store
 from cosmovars.backends import Change, Entity, Revision
 from cosmovars.backends.memory import MemoryBackend
+from cosmovars.model import TableKey, split_table
 
 ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT: dict[str, Any] = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
@@ -73,9 +74,8 @@ def definitions(store: Store) -> Definitions:
     }
 
 
-def _table_key(name: str) -> tuple[str | None, str]:
-    namespace, _, table = name.rpartition(".")
-    return (namespace or None, table)
+def _table_key(name: str) -> TableKey:
+    return split_table(name)
 
 
 def apply_changes(state: Definitions, changes: Iterable[Change]) -> Definitions:
@@ -94,3 +94,15 @@ def apply_changes(state: Definitions, changes: Iterable[Change]) -> Definitions:
 def inverse(changes: Sequence[Change]) -> list[Change]:
     """The changes that undo ``changes``: in reverse order, before and after swapped."""
     return [Change(c.entity, c.key, c.after, c.before) for c in reversed(changes)]
+
+
+def newer_engine(monkeypatch: Any, *, compatible: bool = False) -> int:
+    """Simulate a cosmovars with the next engine edition, which reads the current one if
+    ``compatible`` (ADR-0016); returns the new edition. ``monkeypatch`` is pytest's."""
+    from cosmovars import semantics
+
+    edition = semantics.ENGINE_EDITION + 1
+    known = semantics.ENGINE_COMPATIBLE if compatible else frozenset()
+    monkeypatch.setattr(semantics, "ENGINE_EDITION", edition)
+    monkeypatch.setattr(semantics, "ENGINE_COMPATIBLE", known | {edition})
+    return edition

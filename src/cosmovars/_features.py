@@ -1,4 +1,5 @@
-"""Lazy loading of optional dependencies (ADR-0014)."""
+"""Lazy loading of optional dependencies."""
+# Design: ADR-0014.
 
 from __future__ import annotations
 

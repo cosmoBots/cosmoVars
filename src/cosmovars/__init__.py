@@ -1,6 +1,6 @@
 """cosmovars: named parameters with units and expressions, with dependency tracking.
 
-Library entry point. Typical use (from M1 on)::
+Library entry point. Typical use::
 
     import cosmovars as cvars
 
@@ -14,6 +14,7 @@ The network service (``cosmovars.service``) and optional formats are not importe
 """
 
 from cosmovars._version import __version__
+from cosmovars.backends.base import Change, Entity, Operation, OperationKind, Revision, Tag
 from cosmovars.engine import Snapshot
 from cosmovars.errors import (
     CommitError,
@@ -33,7 +34,6 @@ from cosmovars.errors import (
     LockedParameterError,
     MissingSheetWarning,
     ModelError,
-    ReferenceRetargetedWarning,
     SemanticsUnavailableWarning,
     SheetError,
     StrictCommitError,
@@ -56,11 +56,21 @@ from cosmovars.model import (
     Table,
 )
 from cosmovars.mounts import Mount
-from cosmovars.overlay import CommitReport, Conflict, Diff, Session, TableView, Variant
-from cosmovars.semantics import Semantics, StoreHeader
-from cosmovars.store import Store
+from cosmovars.overlay import (
+    CommitReport,
+    Conflict,
+    Diff,
+    OnConflict,
+    RevisionView,
+    Session,
+    TableView,
+    Variant,
+)
+from cosmovars.semantics import Semantics, StoreHeader, current_semantics
+from cosmovars.store import SemanticsReport, Store
 
 __all__ = [
+    "Change",
     "CommitError",
     "CommitReport",
     "Conflict",
@@ -69,6 +79,7 @@ __all__ = [
     "CosmovarsWarning",
     "CycleError",
     "Diff",
+    "Entity",
     "ErrorCode",
     "ErrorInfo",
     "EvaluationError",
@@ -86,13 +97,18 @@ __all__ = [
     "Mount",
     "Notice",
     "NoticeCode",
+    "OnConflict",
+    "Operation",
+    "OperationKind",
     "Origin",
     "ParamType",
     "Parameter",
     "Ref",
-    "ReferenceRetargetedWarning",
     "ResolvedValue",
+    "Revision",
+    "RevisionView",
     "Semantics",
+    "SemanticsReport",
     "SemanticsUnavailableWarning",
     "Session",
     "SheetError",
@@ -103,10 +119,12 @@ __all__ = [
     "StrictCommitError",
     "Table",
     "TableView",
+    "Tag",
     "UnitError",
     "UnknownFieldWarning",
     "UnresolvedReferenceError",
     "UpstreamError",
     "Variant",
     "__version__",
+    "current_semantics",
 ]

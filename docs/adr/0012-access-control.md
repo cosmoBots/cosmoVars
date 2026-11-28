@@ -9,7 +9,7 @@ La spec sugiere permisos por tabla (solo lectura, limitaciones por usuario o apl
 
 ## Propuesta
 - **Principals**: tokens (API keys) asociados a una aplicación o usuario, almacenados como hash en el backend.
-- **Roles por tabla o por namespace** (ADR-0010): `read`, `write`, `admin`; comodín `*` para todas las tablas. Flag de tabla `readonly` que anula `write` para todos.
+- **Roles por tabla o por namespace** (ADR-0010; con ADR-0020, un namespace cubre su subárbol): `read`, `write`, `admin`; comodín `*` para todas las tablas. Flag de tabla `readonly` que anula `write` para todos.
 - **Delegación**: un token de aplicación de confianza (p.ej. el plugin de Redmine) puede actuar en nombre de un usuario enviando `X-Cosmovars-On-Behalf-Of`; los permisos efectivos son la intersección. El plugin traduce permisos de Redmine a roles (fuera del alcance de cosmovars).
 - **Lecturas indirectas**: al evaluar con un principal, una referencia a una tabla sin permiso `read` produce error de permiso en ese valor (REQ-ACL-004). Los valores de snapshot ya calculados se filtran igualmente.
 - En modo librería no hay control de acceso (un solo usuario), pero la API admite un `principal` opcional para pruebas.

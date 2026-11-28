@@ -1,9 +1,10 @@
 """Exception hierarchy of cosmovars.
 
 Evaluation errors are normally *values* (stored in ``ResolvedValue.error``) rather than
-raised, so one broken parameter never aborts the evaluation of a store (ADR-0005).
+raised, so one broken parameter never aborts the evaluation of a store.
 They are raised only by convenience accessors such as ``Store.value``.
 """
+# Design: ADR-0005.
 
 from __future__ import annotations
 
@@ -66,7 +67,7 @@ class UpstreamError(EvaluationError):
     """A parameter this one depends on is in error.
 
     ``cause`` is the qualified name of that parameter (``"table.name"``), as text like
-    :attr:`UnresolvedReferenceError.ref`: ``model`` imports this module, so this one
+    the ``ref`` of :class:`UnresolvedReferenceError`: ``model`` imports this module, so this one
     cannot use :class:`~cosmovars.model.Ref`.
     """
 
@@ -81,7 +82,9 @@ class ModelError(CosmovarsError):
 
 
 class LockedParameterError(ModelError):
-    """Attempt to modify or override a ``locked`` parameter (ADR-0002, ADR-0015)."""
+    """Attempt to modify or override a ``locked`` parameter."""
+
+    # Design: ADR-0002, ADR-0015.
 
 
 # --- sessions, commits and history (ADR-0005, ADR-0007, ADR-0008) -----------------------
@@ -102,11 +105,13 @@ class StrictCommitError(CommitError):
 
 
 class HeadMovedError(CosmovarsError):
-    """Compare-and-swap failure: the persisted head is not the expected one (ADR-0009).
+    """Compare-and-swap failure: the persisted head is not the expected one.
 
     Raised by backends; the core catches it and retries the rebase, so it rarely reaches
     users. Deliberately not a :class:`CommitError`.
     """
+
+    # Design: ADR-0009.
 
     def __init__(self, expected: object, actual: object) -> None:
         super().__init__(f"head moved: expected {expected!r}, found {actual!r}")
@@ -133,24 +138,26 @@ class CosmovarsWarning(UserWarning):
     """Base class of cosmovars warnings."""
 
 
-class ReferenceRetargetedWarning(CosmovarsWarning):
-    """A relative reference now resolves to another table after creating/deleting one."""
-
-
 class SemanticsUnavailableWarning(CosmovarsWarning):
-    """The store's pinned semantics is not available; values use the current one (ADR-0016)."""
+    """The store's pinned semantics is not available; values use the current one."""
+
+    # Design: ADR-0016.
 
 
 class MissingSheetWarning(CosmovarsWarning):
     """A spreadsheet lacks the sheet of a table it was exported with: the table is kept
-    as it is (deleting a sheet is too easy to do by accident, ADR-0009)."""
+    as it is (deleting a sheet is too easy to do by accident)."""
+
+    # Design: ADR-0009.
 
 
 class UnknownFieldWarning(CosmovarsWarning):
     """A stored file has a field cosmovars does not know (e.g. a typo in a hand edit).
 
-    The field is ignored, and dropped the next time that file is written (ADR-0009).
+    The field is ignored, and dropped the next time that file is written.
     """
+
+    # Design: ADR-0009.
 
 
 # --- optional features (ADR-0014) -------------------------------------------------------

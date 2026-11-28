@@ -1,4 +1,5 @@
-"""Core data model: parameters, tables and references (ADR-0002, ADR-0003, ADR-0010)."""
+"""Core data model: parameters, tables and references."""
+# Design: ADR-0002, ADR-0003, ADR-0020.
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
-from cosmovars._names import CONSTANTS_TABLE, RESERVED_NAMES
+from cosmovars._names import CONSTANTS_TABLE, MAX_NAMESPACE_DEPTH, RESERVED_NAMES
 from cosmovars.errors import (
     CosmovarsError,
     CycleError,
@@ -28,9 +29,16 @@ from cosmovars.errors import (
 #: :data:`cosmovars._names.RESERVED_NAMES` are refused as well (ADR-0003).
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
+#: A tag name (REQ-VER-003): also a file name, a URL segment and a CLI word.
+TAG_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+#: Revision ids as the CLI and the REST API write them: never a tag name.
+_REVISION_ID = re.compile(r"r[0-9]+")
+
 
 class ParamType(enum.StrEnum):
-    """Data type of a parameter (REQ-PAR-002)."""
+    """Data type of a parameter."""
+
+    # Design: REQ-PAR-002.
 
     FLOAT = "float"
     INT = "int"
@@ -46,7 +54,9 @@ class Status(enum.StrEnum):
 
 
 class NoticeCode(enum.StrEnum):
-    """Kinds of notices attached to a resolved value (ADR-0017)."""
+    """Kinds of notices attached to a resolved value."""
+
+    # Design: ADR-0017.
 
     OUT_OF_BOUNDS = "out_of_bounds"
     TOLERANCE_OUT_OF_BOUNDS = "tolerance_out_of_bounds"
@@ -69,80 +79,111 @@ def tolerance_pair(spec: ToleranceSpec) -> tuple[str, str]:
     return (upper, lower)
 
 
+#: A namespace: the names from the root down, ``()`` for the root (ADR-0020).
+NamespacePath = tuple[str, ...]
+
+#: A table: ``(path, name)``. Tuples sort the root first, then by path and name.
+TableKey = tuple[NamespacePath, str]
+
+
 @functools.total_ordering
 @dataclass(frozen=True, slots=True)
 class Ref:
-    """Fully qualified reference to a parameter: ``[namespace.]table.name``.
+    """Fully qualified reference to a parameter: ``[ns1.ns2.]table.name``.
 
-    Ordered by namespace (root first), table and name, so mixed refs sort.
+    ``path`` is the namespace path, ``()`` for the root. Ordered by path (root first),
+    table and name, so mixed refs sort.
     """
 
-    namespace: str | None
+    # Design: ADR-0020.
+
+    path: NamespacePath
     table: str
     name: str
     _hash: int = field(init=False, repr=False, compare=False, default=0)
 
     def __post_init__(self) -> None:
         # Refs are dictionary keys everywhere: hash them once.
-        object.__setattr__(self, "_hash", hash((self.namespace, self.table, self.name)))
+        object.__setattr__(self, "_hash", hash((self.path, self.table, self.name)))
 
     def __hash__(self) -> int:
         return self._hash
 
-    def _key(self) -> tuple[bool, str, str, str]:
-        return (self.namespace is not None, self.namespace or "", self.table, self.name)
-
     def __lt__(self, other: object) -> bool:
         if not isinstance(other, Ref):
             return NotImplemented
-        return self._key() < other._key()
+        return (self.path, self.table, self.name) < (other.path, other.table, other.name)
+
+    @property
+    def table_key(self) -> TableKey:
+        """The table of this parameter."""
+        return (self.path, self.table)
 
     @classmethod
     def parse(cls, text: str) -> Ref:
-        """Parse an absolute reference (``table.name`` or ``namespace.table.name``)."""
+        """Parse a qualified reference: the last two segments are table and parameter."""
         return _parse_ref(text)
 
     def __str__(self) -> str:
-        parts = (
-            [self.namespace, self.table, self.name] if self.namespace else [self.table, self.name]
-        )
-        return ".".join(parts)
+        return ".".join((*self.path, self.table, self.name))
 
 
 @functools.lru_cache(maxsize=65536)
 def _parse_ref(text: str) -> Ref:
     parts = text.split(".")
-    if len(parts) not in (2, 3) or not all(IDENTIFIER.fullmatch(part) for part in parts):
-        raise ModelError(f"invalid reference {text!r}: expected table.name or namespace.table.name")
-    return Ref(parts[0] if len(parts) == 3 else None, parts[-2], parts[-1])
+    if len(parts) < 2 or not all(IDENTIFIER.fullmatch(part) for part in parts):
+        raise ModelError(f"invalid reference {text!r}: expected [namespace.]table.name")
+    _check_depth(parts[:-2], text)
+    return Ref(tuple(parts[:-2]), parts[-2], parts[-1])
 
 
-def resolve_reference(text: str, origin: Ref, tables: Container[tuple[str | None, str]]) -> Ref:
-    """Resolve a reference as written in an expression of ``origin`` (ADR-0010).
+def split_table(name: str) -> TableKey:
+    """Parse a qualified table name, ``[ns1.ns2.]table``, into its key."""
+    parts = name.split(".")
+    if not all(parts):
+        raise ModelError(f"invalid table name {name!r}: use [namespace.]table")
+    _check_depth(parts[:-1], name)
+    return (tuple(parts[:-1]), parts[-1])
 
-    ``name`` is in the same table; ``table.name`` looks first for the table in the
-    namespace of ``origin`` and then in the root, deciding by the table's existence;
-    ``namespace.table.name`` is absolute.
+
+def qualified_table(key: TableKey) -> str:
+    """The qualified name of a table: ``table`` or ``ns1.ns2.table``."""
+    return ".".join((*key[0], key[1]))
+
+
+def _check_depth(path: list[str] | NamespacePath, text: str) -> None:
+    if len(path) > MAX_NAMESPACE_DEPTH:
+        raise ModelError(f"{text!r}: at most {MAX_NAMESPACE_DEPTH} nested namespaces")
+
+
+def resolve_reference(text: str, origin: Ref, mounts: Container[str] = ()) -> Ref:
+    """Resolve a reference as written in an expression of ``origin``.
+
+    ``name`` is in the same table, ``table.name`` in the same namespace and
+    ``root.[ns.]table.name`` absolute. ``const.name`` is the constants table from
+    everywhere. Inside a mount (``origin`` in one of the namespaces ``mounts`` names),
+    ``root`` is the root of the mounted store, so no reference leaves it.
+    Purely syntactic: whether the target exists is up to the reader.
     """
     parts = text.split(".")
     if len(parts) == 1:
-        return Ref(origin.namespace, origin.table, parts[0])
+        return Ref(origin.path, origin.table, parts[0])
     if len(parts) == 2:
         table, name = parts
-        if origin.namespace is not None and (origin.namespace, table) in tables:
-            return Ref(origin.namespace, table, name)
-        return Ref(None, table, name)
-    return Ref(parts[0], parts[1], parts[2])
+        return Ref((), table, name) if table == CONSTANTS_TABLE else Ref(origin.path, table, name)
+    # The parser only lets longer references through with ROOT as their head.
+    root = origin.path[:1] if origin.path and origin.path[0] in mounts else ()
+    return Ref((*root, *parts[1:-2]), parts[-2], parts[-1])
 
 
 def is_constant(ref: Ref) -> bool:
-    """True for ``const.<name>``, the physical constants table (ADR-0003)."""
-    return ref.namespace is None and ref.table == CONSTANTS_TABLE
+    """True for ``const.<name>``, the physical constants table."""
+    return not ref.path and ref.table == CONSTANTS_TABLE
 
 
 @dataclass(frozen=True, slots=True)
 class Parameter:
-    """A named value defined by an expression (ADR-0002).
+    """A named value defined by an expression.
 
     A *literal* is just an expression without references (``"1200[mm]"``); a *constant*
     is a parameter with ``locked=True``. ``unit`` is the declared unit the result is
@@ -150,8 +191,10 @@ class Parameter:
 
     ``tolerance`` (signed upper/lower deviations), ``uncertainty`` (1 sigma) and
     ``min``/``max`` are optional expressions that may use the parameter's own nominal.
-    They are stored and checked, never propagated (ADR-0017).
+    They are stored and checked, never propagated.
     """
+
+    # Design: ADR-0002, ADR-0017.
 
     name: str
     expression: str
@@ -173,7 +216,9 @@ class Parameter:
 
 
 class ErrorCode(enum.StrEnum):
-    """Kinds of errors a resolved value can hold (ADR-0005)."""
+    """Kinds of errors a resolved value can hold."""
+
+    # Design: ADR-0005.
 
     UNIT = "unit"
     CYCLE = "cycle"
@@ -275,12 +320,14 @@ def _foreign(error: Exception) -> str:
 
 @dataclass(frozen=True, slots=True)
 class ResolvedValue:
-    """Result of evaluating a parameter (REQ-PAR-007). Never edited directly.
+    """Result of evaluating a parameter. Never edited directly.
 
     ``value`` is the nominal. If a field (tolerance, bounds…) cannot be evaluated the
     status is ``error`` but ``value`` keeps the nominal, which dependents still use:
-    fields propagate neither values nor errors (ADR-0005).
+    fields propagate neither values nor errors.
     """
+
+    # Design: REQ-PAR-007, ADR-0005.
 
     value: Any
     unit: str | None
@@ -297,10 +344,16 @@ class ResolvedValue:
 
 @dataclass(frozen=True, slots=True)
 class Origin:
-    """Provenance of a value that comes from a mounted store (ADR-0015)."""
+    """Provenance of a value that comes from a mounted store.
+
+    Experimental: it may change or go away in a 0.x release without notice (see
+    "Stability" in the README).
+    """
+
+    # Design: ADR-0015.
 
     mount: str  # namespace of the mount, e.g. "corp"
-    at: str  # pinned revision or tag, e.g. "v1" or "42"
+    at: str  # the tag the mount is pinned to, or the revision of the source: "v1", "r42"
     override: bool = False  # True if the host overrides the definition locally
 
     def __str__(self) -> str:
@@ -312,8 +365,10 @@ class Notice:
     """A non-blocking finding about a resolved value; the value stays usable.
 
     Data of the value, like ``ResolvedValue.error`` (:class:`ErrorInfo`), not a Python
-    warning (ADR-0002).
+    warning.
     """
+
+    # Design: ADR-0002.
 
     code: NoticeCode
     message: str
@@ -321,10 +376,12 @@ class Notice:
 
 @dataclass(frozen=True, slots=True)
 class Table:
-    """A named group of parameters, optionally inside a namespace (ADR-0010)."""
+    """A named group of parameters, in the root or in a namespace path."""
+
+    # Design: ADR-0020.
 
     name: str
-    namespace: str | None = None
+    path: NamespacePath = ()
     description: str = ""
     parameters: Mapping[str, Parameter] = field(default_factory=dict)
 
@@ -337,13 +394,20 @@ def _check_name(name: str, what: str) -> None:
 
 
 def validate_parameter(param: Parameter) -> None:
-    """Check the context-free rules (ADR-0002), raising :class:`ModelError`.
+    """Check the context-free rules, raising :class:`ModelError`.
 
     Name (identifier, not reserved), unit only on numeric types, tolerance/uncertainty/
     bounds only on numeric types. Expression syntax and units depend on the store's
-    unit system and are checked by ``ParameterSpace.set`` (REQ-PAR-001..004).
+    unit system and are checked by ``ParameterSpace.set``.
     """
     _check_name(param.name, "parameter")
+    # A plain string compares equal to its ParamType (StrEnum) but is not one: the
+    # evaluation tells types apart by identity.
+    if not isinstance(param.type, ParamType):
+        raise ModelError(
+            f"the type of {param.name!r} must be a ParamType (e.g. ParamType.STR), "
+            f"not {param.type!r}"
+        )
     if not isinstance(param.expression, str):
         raise ModelError(f"the expression of {param.name!r} must be text")
     if param.type in (ParamType.STR, ParamType.BOOL):
@@ -361,8 +425,39 @@ def validate_parameter(param: Parameter) -> None:
                 )
 
 
-def validate_table_name(name: str, *, namespace: str | None = None) -> None:
-    """Check a table or namespace name: identifier, not reserved (``const`` included)."""
-    _check_name(name, "table")
-    if namespace is not None:
+def validate_mount_name(name: str) -> None:
+    """Check a mount name: a namespace of the root (identifier, not reserved)."""
+    _check_name(name, "mount")
+
+
+def validate_tag_name(name: str) -> None:
+    """Check a tag name: letters, digits, ``.``, ``_`` and ``-``, starting with a letter or
+    a digit, at most 100 characters, not shaped like a revision id (``r42``) and not
+    ``head``, which ``track="head"`` means."""
+    _check_label(name, "tag")
+    if name.casefold() == "head":
+        raise ModelError("invalid tag name 'head': track='head' means the head")
+
+
+def validate_variant_name(name: str) -> None:
+    """Check a variant name: the rules of tag names, ``head`` allowed."""
+    _check_label(name, "variant")
+
+
+def _check_label(name: str, kind: str) -> None:
+    """Names that serve as file, URL and CLI word: tags and variants."""
+    if not TAG_NAME.fullmatch(name):
+        raise ModelError(
+            f"invalid {kind} name {name!r}: use letters, digits, '.', '_' and '-', "
+            "starting with a letter or a digit (at most 100 characters)"
+        )
+    if _REVISION_ID.fullmatch(name):
+        raise ModelError(f"invalid {kind} name {name!r}: it looks like a revision id")
+
+
+def validate_table_name(key: TableKey) -> None:
+    """Check a table key: identifiers, not reserved (``const`` and ``root`` included)."""
+    _check_depth(key[0], qualified_table(key))
+    _check_name(key[1], "table")
+    for namespace in key[0]:
         _check_name(namespace, "namespace")

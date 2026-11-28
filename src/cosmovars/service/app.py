@@ -1,11 +1,12 @@
 """ASGI application factory.
 
-Run a single worker: the process owns the store snapshots and the write lock (ADR-0006,
-ADR-0009). ``cosmovars serve <directory>``, or
+Run a single worker: the process owns the store snapshots and the write lock.
+``cosmovars serve <directory>``, or
 ``COSMOVARS_STORES=<directory> uvicorn cosmovars.service.app:create_app --factory --workers 1``.
 
-No authentication until M5 (ADR-0012): listen on localhost or a private network only.
+No authentication until M5: listen on localhost or a private network only.
 """
+# Design: ADR-0006, ADR-0009, ADR-0012.
 
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from typing import Any
 from cosmovars._features import require
 from cosmovars._version import __version__
 from cosmovars.errors import CosmovarsError
-from cosmovars.semantics import ENGINE_SEMANTICS, FORMAT_VERSION
+from cosmovars.semantics import ENGINE_EDITION, FORMAT_VERSION
 from cosmovars.service.stores import StoreRegistry, UnknownStoreError, parse_refs, snapshot_payload
 
 #: Environment variable with the directory of stores, for ``uvicorn --factory``.
@@ -24,12 +25,12 @@ STORES_ENV = "COSMOVARS_STORES"
 
 
 def health_payload() -> dict[str, Any]:
-    """Body of ``GET /health`` (REQ-SVC-004)."""
+    """Body of ``GET /health``."""
     return {
         "status": "ok",
         "version": __version__,
         "format_version": FORMAT_VERSION,
-        "engine_semantics": ENGINE_SEMANTICS,
+        "engine_semantics": ENGINE_EDITION,
     }
 
 

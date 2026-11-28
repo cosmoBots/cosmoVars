@@ -1,6 +1,6 @@
 # ADR-0010: Tablas y namespaces
 
-- **Estado**: Accepted (2026-11-02) — "por ahora"; se revisará si aparecen casos que pidan jerarquía
+- **Estado**: Superseded by [ADR-0020](0020-namespace-tree.md) (2026-11-23); antes Accepted (2026-11-02)
 - **Fecha**: 2026-11-02
 - **Requisitos relacionados**: REQ-TAB-001…007, REQ-EXP-003, REQ-OVL-013
 

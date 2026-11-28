@@ -8,7 +8,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Miguel Torres" }]
 requires-python = ">=3.12"
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
@@ -42,6 +42,16 @@ dev = [
     "mypy>=1.13",
     "pre-commit>=4.0",
 ]
+docs = [
+    "ipykernel>=6.29",
+    "jupyterlite-core>=0.8.7",
+    "jupyterlite-pyodide-kernel>=0.8.7",
+    "jupyterlite-sphinx>=0.23.0",
+    "myst-nb>=1.2",
+    "myst-parser>=4.0",
+    "pydata-sphinx-theme>=0.16",
+    "sphinx>=8.2",
+]
 
 [build-system]
 requires = ["hatchling>=1.26"]
@@ -57,7 +67,7 @@ packages = ["src/cosmovars"]
 [tool.cosmovars]
 # Milestone currently being worked on. Tests marked with a later milestone are
 # expected to fail (strict xfail) until their milestone is reached. See docs/testing.md.
-current-milestone = "M3"
+current-milestone = "M4"
 # Step of the next milestone already done (docs/roadmap.md splits milestones in steps): tests
 # marked milestone(<next>, step=n) with n <= current-step run normally. 0 = none.
 current-step = 0

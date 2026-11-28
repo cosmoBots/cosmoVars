@@ -421,7 +421,7 @@ def test_session_writes_are_evaluated_together_on_the_next_read(base: Store) -> 
     s = base.session()
     s.set("t.a", "2")
     s.set("t.c", "6")
-    pending = s._fork()._overlay.pending  # type: ignore[attr-defined]
+    pending = s._writer()._overlay.pending  # type: ignore[attr-defined]
     assert set(map(str, pending)) == {"t.a", "t.c"}
     assert s.value("t.b") == 20  # what is read is always up to date
     assert not pending

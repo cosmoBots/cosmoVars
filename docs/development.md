@@ -12,6 +12,7 @@
 | pre-commit | Hooks locales: ruff, mypy, formato de mensajes de commit, espacios/EOF |
 | GitHub Actions | CI (se traduce a GitLab CI si el remoto acaba allí) |
 | Docker / compose | Entorno del servicio |
+| Sphinx (+ MyST, myst-nb, tema PyData, JupyterLite) | Sitio de documentación en GitHub Pages (ADR-0021) |
 
 Sin nox/tox: la matriz local se cubre con `uv run --python X`; la completa la ejecuta CI.
 
@@ -32,6 +33,24 @@ Los hooks locales (ruff, mypy) se ejecutan con `uv run`, así que `uv` debe esta
 | **test** | CI: matriz {3.12, 3.13, 3.14} × {ubuntu, windows} × {sin extras, all}. Localmente con `uv run --python …`. |
 | **service** | `docker compose up`: imagen con `cosmovars[service]` que sirve los stores `<nombre>.cvstore` del volumen `/data` (`COSMOVARS_STORES`), en `127.0.0.1:8080`; sin autenticación hasta M5. |
 | **pyodide** | La suite del núcleo dentro de pyodide 314 (CPython 3.14 sobre WebAssembly), en Node con Docker: `docker compose --profile pyodide run --build --rm pyodide`. Job de CI `pyodide`, que bloquea el merge (REQ-NFR-005); allí la imagen se guarda en la caché de GitHub Actions. |
+
+## Sitio de documentación
+`website/` con su `conf.py` (ADR-0021). El grupo de dependencias `docs` no entra en `uv sync`:
+```bash
+uv run --group docs sphinx-build -E -W --keep-going -b html website site   # como en CI
+uv run python -m http.server 8000 --bind 127.0.0.1 --directory site        # para verla
+```
+`-E` lee todas las páginas de nuevo: sin él, Sphinx solo reescribe las que cambiaron, y
+las demás conservan el menú superior anterior (el tema no registra esa dependencia). CI
+no lo necesita, porque siempre construye desde cero. El build necesita red: descarga el
+inventario de la documentación de Python para enlazar los tipos de la stdlib (intersphinx).
+Construye también la rueda de cosmovars con `uv` para JupyterLite (`site/lite/`), que ejecuta los
+notebooks de ejemplo en el navegador; Pyodide llega de un CDN al abrir uno.
+La referencia de la API sale de los docstrings, en reST con roles de Sphinx
+(`:meth:`Store.set``). Un nombre público nuevo va en una página de
+`website/api/` (lo comprueba `tests/architecture/test_docs_site.py`). El job de CI `docs`
+construye la web en cada PR y `.github/workflows/docs.yml` la publica al hacer push a `main`;
+en GitHub, *Settings › Pages* debe tener como origen *GitHub Actions*.
 
 ## Git
 - Repositorio propio en `cosmovars/`, rama principal `main` (siempre verde).

@@ -60,10 +60,11 @@ Los imports solo de tipos (`TYPE_CHECKING`) cuentan igual. Un paquete nuevo es d
 | Grupo | Paquete / módulo | Responsabilidad |
 |---|---|---|
 | Base | `errors`, `_planned`, `_version`, `_names`, `_layered` | Excepciones y avisos, marcador de funcionalidad planificada, versión, nombres del lenguaje (funciones, constantes, reservados), mapa inmutable por capas del estado publicado |
-| Base | `_features`, `semantics` | Carga perezosa de extras (`require`), `FORMAT_VERSION`, `ENGINE_SEMANTICS`, cabecera del store |
+| Base | `_features` | Carga perezosa de extras (`require`) |
 | Núcleo (hoja) | `units` | Puerto `UnitSystem`, `Quantity`; motor propio `native`, solo stdlib (ADR-0004) |
 | Núcleo (hoja) | `model` | `Parameter`, `Table`, `Ref`, `ResolvedValue`, tipos, validación |
 | Núcleo (hoja) | `expr` | Parser AST con whitelist, extracción y reescritura de referencias, evaluador, funciones |
+| Núcleo | `semantics` | `FORMAT_VERSION`, ediciones (`ENGINE_EDITION`, `UNITS_EDITION`, `CONSTANTS_EDITION`) y las compatibles, `Semantics`, `current_semantics()`, `compatible()`, cabecera del store (ADR-0016) |
 | Núcleo | `backends` | Protocol `Backend` (CAS `append_revision`), `memory`, `jsonfile`, `sqlite` (solo stdlib) |
 | Núcleo | `graph` | DAG del store, orden topológico, ciclos, dependientes |
 | Núcleo | `engine` | Evaluación completa/incremental, `Snapshot` inmutable |
@@ -139,7 +140,7 @@ classDiagram
   ResolvedValue "1" o-- "0..1" Origin
 ```
 
-- `Ref` = `(namespace | None, table, name)`; textualmente `table.name` o `ns.table.name`. Namespaces de un único nivel con resolución relativa (namespace propio → raíz), ADR-0010. La tabla se decide por existencia (si existe `ns.tabla`, manda aunque le falte el parámetro). `const` es una tabla reservada de la raíz (constantes físicas de la librería), prohibida como nombre en cualquier ámbito, igual que el resto de nombres reservados (ADR-0003).
+- `Ref` = `(path, table, name)`, con `path` la tupla de namespaces (vacía en la raíz); textualmente `table.name` o `ns1.ns2.table.name`: los dos últimos segmentos son tabla y parámetro. Árbol de namespaces de profundidad libre, sin caída implícita a la raíz (ADR-0020). `const` es una tabla reservada (constantes físicas de la librería) visible desde cualquier sitio; `const` y `root` están prohibidos como nombre en cualquier ámbito, igual que el resto de nombres reservados (ADR-0003).
 - `expression` es siempre texto del lenguaje de expresiones; un literal es una expresión sin referencias (`1200[mm]`). `unit` es la unidad declarada, a la que se convierte el resultado.
 - `tolerance` (desviaciones con signo), `uncertainty` (1σ) y `min`/`max` son expresiones opcionales que pueden usar el nominal del propio parámetro; no se propagan (ni sus valores ni sus errores). Las violaciones son avisos (`notices`), no errores (ADR-0017). En el grafo cada campo es un nodo interno `FieldRef` (ADR-0005).
 - Validación (ADR-0002): `Parameter` comprueba solo lo independiente del contexto (nombre no reservado, unidad solo en numéricos, campos solo en numéricos); la sintaxis y las unidades las comprueba `set()`, y los cargadores dejan las definiciones rotas como valores en error.
@@ -160,7 +161,7 @@ cumple_masa = masa < 2[kg]
 etiqueta    = "chasis-" + materiales.nombre
 ```
 
-- Referencias: `Name` (`param`, misma tabla), `Attribute(Name)` (`tabla.param`) o `Attribute(Attribute(Name))` (`ns.tabla.param`), con resolución relativa (ADR-0010). Constantes físicas en la tabla reservada `const` (`const.g0`). No se permite ningún otro acceso a atributos.
+- Referencias: `Name` (`param`, misma tabla), `Attribute(Name)` (`tabla.param`, mismo namespace) o una cadena de atributos con cabeza `root` (`root.tabla.param`, `root.aero.alas.masa`, absoluta), ADR-0020. Constantes físicas en la tabla reservada `const` (`const.g0`). No se permite ningún otro acceso a atributos.
 - Unidades literales: una única forma, `5[mm]` (sintácticamente un `Subscript` sobre una constante; verificado con `ast.parse` en las versiones soportadas, 3.12+).
 - Sin condicionales en v1; sin funciones de usuario (solo las incorporadas).
 - La extracción de referencias se hace sobre el AST, sin evaluar (REQ-EXP-009).
@@ -208,15 +209,20 @@ flowchart LR
 - **Overlay** (mecanismo común): `dict` copy-on-write de cambios sobre la revisión base. Evalúa en local con su propio snapshot derivado. No bloquea a nadie (ADR-0007).
 - **Session**: overlay efímero con `commit`/`discard`. Commit con concurrencia optimista: si `base == head`, aplica; si no, comprueba si los parámetros tocados fueron modificados entre `base` y `head`: si no, rebase automático; si sí, aplica la política `on_conflict` del commit: `fail` (por defecto, `ConflictError`), `ours` o `theirs` (REQ-OVL-003, REQ-OVL-008). El core nunca espera a un humano; la resolución interactiva la hacen API/UI/CLI con `conflicts()` y `apply()`.
 - **`strict`** (ADR-0005): política de consistencia del store, sobrescribible en cada `commit(strict=…)`. Con `"cycles"` (por defecto) se rechazan los ciclos nuevos y el resto de errores nuevos se aceptan y se listan en `CommitReport.new_errors`; `True` rechaza cualquier error nuevo (`StrictCommitError`). Las escrituras directas (`set()`, `update()`, `transaction()`) son commits implícitos con la misma política, pero sin informe.
-- **Variant**: overlay persistente con nombre; puede seguir la base que evoluciona o anclarse a una revisión (REQ-OVL-005). Se edita mediante una sesión sobre la variante.
+- **Variant**: overlay persistente con nombre; puede seguir la base que evoluciona o anclarse a una revisión (REQ-OVL-005). Vive en un store privado (base más overlay); siguiendo el head, avanza de forma incremental en la primera lectura tras un cambio. Se escribe como el store (cada escritura, una revisión de la variante) o mediante una sesión sobre la variante.
 
 ### Varios stores y montajes
-Puede haber varios stores (p.ej. uno por proyecto raíz). Un store puede **montar** otro como namespace de solo lectura fijado a una revisión (`corp@v3`), con overrides locales que son un overlay sobre esa revisión. La evaluación siempre ocurre dentro de un único store. Ver ADR-0015.
+Puede haber varios stores (p.ej. uno por proyecto raíz). Un store puede **montar** otro como namespace de solo lectura de la raíz fijado a una revisión o un tag (`corp@v3`), con overrides locales. Dentro del montaje, `root` es la raíz del store montado (ADR-0020); el anfitrión escribe `root.corp.tabla.param`. La evaluación siempre ocurre dentro de un único store. Ver ADR-0015.
+
+- **Estado**: el anfitrión guarda una copia de las definiciones del origen entre sus tablas, bajo el namespace del montaje, y en `StoreState.mounts` la referencia (`MountRef`: ruta, `store_id`, `track`, revisión) y los overrides. Lo efectivo es la copia con los overrides encima; un override igual a la copia no es override. El motor recibe los nombres de los montajes para resolver `root.` (`resolve_reference(text, origin, mounts)`).
+- **Escrituras**: `mount()` y `update_mount()` son revisiones del anfitrión; un montaje nunca se mueve al leer, ni siquiera con `track="head"`. `update_mount` mezcla cada override a tres bandas (copia anterior, copia nueva, override). Dentro de un montaje solo se puede hacer `set` sobre parámetros existentes no bloqueados en el origen, y `reset` para soltar el override.
+- **Procedencia**: tras cada escritura, el store etiqueta los valores montados con `Origin(mount, at, override)`; los tags lo congelan.
+- **Changeset**: un cambio `MOUNT` con la referencia, la copia como cambios `TABLE`/`PARAMETER` y los overrides como cambios `OVERRIDE` (ADR-0008).
 
 ## 7. Persistencia e import/export
 
-- `backends.Backend` (Protocol): `load() -> StoreState`, `append_revision(expected_head, revision)` (compare-and-swap, `HeadMovedError`), `revisions()`, `read(revision)`, `save_tag()`, `tags()`.
-  - `memory` (tests, uso efímero), `jsonfile` (formato canónico: un directorio por store, un JSON por tabla, ordenado y estable para git), `sqlite` (servicio: transacciones, historial append-only).
+- `backends.Backend` (Protocol): `load() -> StoreState`, `append_revision(expected_head, revision)` (compare-and-swap, `HeadMovedError`), `revisions()`, `read(revision)`, `save_tag()`, `tags()`, `read_tag(name)` (definiciones de un tag, también de uno de variante). `StoreState` lleva las tablas (también las copias de los montajes), los ajustes y `mounts` (referencia y overrides de cada montaje).
+  - `memory` (tests, uso efímero), `jsonfile` (formato canónico: un directorio por store, un JSON por tabla y uno por montaje en `mounts/`, ordenado y estable para git), `sqlite` (servicio: transacciones, historial append-only; tabla `mounts`).
 - `io` (registro de formatos): `csv`, `json` y `ods` en núcleo (stdlib); `xlsx` y `yaml` como extras. Cada formato declara si soporta modo `definitions`, `values` o ambos (ADR-0009, ADR-0014).
 - Hojas de cálculo (`ods`, `xlsx`) comparten layout y lógica en `io/sheets.py`: una hoja por tabla, manifiesto `cosmovars`, hoja de control `cosmovars_base`. El import con manifiesto construye una `Session` y aplica el diff a tres bandas (ADR-0009).
 

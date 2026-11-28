@@ -20,22 +20,22 @@ IDENT = re.compile(r"(?<![\w.])([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)")
 UNITS = re.compile(r"\[[^\]]*\]")
 
 
-def resolve(text: str, here: str, tables: set[str]) -> str:
-    """Qualified ref of ``text`` written in table ``here`` (ADR-0010, by table existence)."""
+def resolve(text: str, here: str) -> str:
+    """Qualified ref of ``text`` written in table ``here`` (ADR-0020)."""
     parts = text.split(".")
-    ns = here.split(".")[0] if "." in here else ""
+    path = here.rpartition(".")[0]
     if len(parts) == 1:
         return f"{here}.{text}"
     if len(parts) == 2:
-        local = f"{ns}.{parts[0]}" if ns else parts[0]
-        return f"{local if local in tables else parts[0]}.{parts[1]}"
-    return text
+        return f"{path}.{text}" if path else text
+    assert parts[0] == "root", text
+    return ".".join(parts[1:])
 
 
 def references(w: Workload, ref: str, expression: str) -> set[str]:
     here = ref.rsplit(".", 1)[0]
     names = IDENT.findall(UNITS.sub("", expression))
-    return {resolve(n, here, set(w.tables)) for n in names if n not in ALLOWED_FUNCTIONS}
+    return {resolve(n, here) for n in names if n not in ALLOWED_FUNCTIONS}
 
 
 @pytest.fixture(scope="module", params=list(WORKLOADS))
@@ -79,11 +79,12 @@ def test_dense_design_is_dense() -> None:
     assert s["with_tolerance"]
     namespaces = {t.split(".")[0] for t in w.tables if "." in t}
     assert len(namespaces) == 3  # plus the root
-    # References in every form: same table, table.param and ns.table.param.
+    # References in every form: same table, table.param, root.table.param and
+    # root.ns.table.param.
     forms = {
         len(n.split(".")) for p in w.params for n in IDENT.findall(UNITS.sub("", p.expression))
     }
-    assert forms == {1, 2, 3}
+    assert forms == {1, 2, 3, 4}
 
 
 def test_chain_matches_the_nfr_shape() -> None:

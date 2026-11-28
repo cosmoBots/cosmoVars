@@ -1,4 +1,4 @@
-"""JSON import/export: canonical, diff-friendly (ADR-0009).
+"""JSON import/export: canonical, diff-friendly.
 
 One file holds any number of tables, keyed by qualified name. In ``definitions`` mode
 each table has the shape of a table file of the ``jsonfile`` backend::
@@ -11,6 +11,7 @@ In ``values`` mode each parameter maps to its resolved value::
     {"mode": "values",
      "tables": {"geom": {"width": {"value": 120, "unit": "mm", "status": "ok"}}}}
 """
+# Design: ADR-0009.
 
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from cosmovars.backends.jsonfile import dumps, loads, parameter_from_json, parameter_to_json
 from cosmovars.errors import ModelError, UnknownFieldWarning
-from cosmovars.io.apply import Definition, apply_definitions
+from cosmovars.io.apply import Definition, apply_definitions, own_tables
 from cosmovars.io.csv_io import selected, table_of
 from cosmovars.io.registry import Mode
 
@@ -48,9 +49,12 @@ def document(
 ) -> dict[str, Any]:
     """The exported content as plain data: ``{"mode": …, "tables": {…}}``.
 
-    In ``definitions`` mode the tables without parameters are included too. Raises
+    In ``definitions`` mode the tables without parameters are included too, and those
+    of mounts are left out unless ``tables`` names them. Raises
     :class:`~cosmovars.errors.ModelError` for a table that does not exist.
     """
+    if mode == "definitions" and tables is None:
+        tables = own_tables(store)
     by_ref = store.snapshot().by_ref()
     refs = sorted(selected(store, by_ref, tables))
     content: dict[str, dict[str, Any]] = {}
@@ -67,7 +71,7 @@ def document(
 
 
 def import_(store: Store, path: Path, *, message: str = "") -> None:
-    """Read a ``definitions`` file into ``store`` as one revision (ADR-0009).
+    """Read a ``definitions`` file into ``store`` as one revision.
 
     A parameter is replaced as a whole: a field it does not have takes its default, as
     in the files of the ``jsonfile`` backend; so is the description of a table. Parameters

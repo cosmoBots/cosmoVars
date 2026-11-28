@@ -4,4 +4,4 @@ A literal on purpose: reading it from the distribution metadata (``importlib.met
 made ``import cosmovars`` several times slower (docs/testing.md, footprint).
 """
 
-__version__ = "0.0.1"
+__version__ = "0.1.0"

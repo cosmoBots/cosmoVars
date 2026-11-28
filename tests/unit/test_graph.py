@@ -18,8 +18,8 @@ from tests.support import error_code
 
 pytestmark = pytest.mark.milestone("M1")
 
-A, B, C, D = (Ref(None, "t", n) for n in "abcd")
-X = Ref(None, "u", "x")
+A, B, C, D = (Ref((), "t", n) for n in "abcd")
+X = Ref((), "u", "x")
 
 
 def graph(edges: dict[Ref, set[Ref]]) -> DependencyGraph:
@@ -52,7 +52,7 @@ def test_topological_order() -> None:
 @pytest.mark.parametrize("given", ["all", "dependents first"])
 def test_plan_orders_dependencies_first_and_leaves_cycles_out(given: str) -> None:
     """Order and cycles from one pass; a dependent of a cycle is still evaluated."""
-    y = Ref(None, "u", "y")
+    y = Ref((), "u", "y")
     g = graph({A: set(), B: {A}, C: {A, B}, X: {y}, y: {X}, D: {C, X}})
     order, cycles = g.plan(None if given == "all" else [D, C, B, A, X, y])
     assert order.index(A) < order.index(B) < order.index(C) < order.index(D)
@@ -125,4 +125,4 @@ def test_unresolved_reference_is_an_error_of_the_referrer(store: Store) -> None:
 def test_store_exposes_the_graph(store: Store) -> None:
     store.set("t.a", "1")
     store.set("t.b", "a * 2")
-    assert store.snapshot()["t.b"].depends_on == {Ref(None, "t", "a")}
+    assert store.snapshot()["t.b"].depends_on == {Ref((), "t", "a")}

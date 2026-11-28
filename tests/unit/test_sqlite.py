@@ -32,6 +32,18 @@ def execute(path: Path, sql: str, *args: Any) -> None:
         db.execute(sql, args)
 
 
+@pytest.mark.req("REQ-TAB-005")
+def test_nested_namespaces_are_stored_as_dotted_paths(path: Path) -> None:
+    s = Store.open(path)
+    s.create_table("aero.sub.perfil")
+    s.set("aero.sub.perfil.cl", "1.2")
+    assert query(path, "SELECT namespace, name FROM tables") == [("aero.sub", "perfil")]
+    assert query(path, "SELECT namespace, tbl, name FROM parameters") == [
+        ("aero.sub", "perfil", "cl")
+    ]
+    assert Store.open(path).value("aero.sub.perfil.cl") == 1.2
+
+
 @pytest.mark.req("REQ-IO-001")
 def test_every_field_and_table_round_trips(path: Path) -> None:
     s = Store.open(path)

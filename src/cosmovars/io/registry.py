@@ -1,8 +1,9 @@
-"""Pluggable registry of import/export formats (ADR-0009, ADR-0014).
+"""Pluggable registry of import/export formats.
 
 Adding a format never touches the core: a module registers a :class:`Format` here.
 Optional formats are registered by name and import their dependency only when used.
 """
+# Design: ADR-0009, ADR-0014.
 
 from __future__ import annotations
 
@@ -10,13 +11,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
 from cosmovars.errors import FormatNotSupportedError
 
-if TYPE_CHECKING:
-    from cosmovars.overlay import OnConflict
-    from cosmovars.store import Store
+# Imported at run time, not only for type checking, so that the documentation can
+# resolve the signatures of export() and import_(); importing cosmovars.io loads the
+# package, and with it these modules, anyway.
+from cosmovars.overlay import OnConflict
+from cosmovars.store import Store
 
 #: ``definitions`` round-trips expressions; ``values`` exports evaluated results only.
 Mode = Literal["definitions", "values"]

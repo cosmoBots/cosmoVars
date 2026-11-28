@@ -1,0 +1,3 @@
+# Pages that conf.py writes from the repository
+/examples/
+/cli.md

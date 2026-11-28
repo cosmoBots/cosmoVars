@@ -1,8 +1,9 @@
-"""Parsing and validation of expressions (ADR-0003).
+"""Parsing and validation of expressions.
 
 Expressions are a subset of Python parsed with :func:`ast.parse` (``mode="eval"``) and
 checked against a node whitelist. They are never passed to ``eval``/``compile``.
 """
+# Design: ADR-0003.
 
 from __future__ import annotations
 
@@ -12,7 +13,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 
-from cosmovars._names import ALLOWED_FUNCTIONS, CONSTANTS_TABLE, MATH_CONSTANTS, RESERVED_NAMES
+from cosmovars._names import (
+    ALLOWED_FUNCTIONS,
+    CONSTANTS_TABLE,
+    MATH_CONSTANTS,
+    MAX_NAMESPACE_DEPTH,
+    RESERVED_NAMES,
+    RETIRED_FUNCTIONS,
+    ROOT,
+)
 from cosmovars.errors import (
     ExpressionNotAllowedError,
     ExpressionSyntaxError,
@@ -73,7 +82,7 @@ class Expression:
 
     @property
     def is_literal(self) -> bool:
-        """True if the expression has no references (ADR-0003)."""
+        """True if the expression has no references."""
         return not self.references
 
 
@@ -82,7 +91,7 @@ _UNARY_OPS = (ast.UAdd, ast.USub, ast.Not)
 _COMPARE_OPS = (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 _UNIT_OPS = (ast.Mult, ast.Div, ast.Pow)
 _CONSTANT_TYPES = (bool, int, float, str)
-_MAX_REFERENCE_SEGMENTS = 3  # ns.table.param
+_MAX_REFERENCE_SEGMENTS = MAX_NAMESPACE_DEPTH + 3  # root.<path>.table.param
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 
@@ -162,14 +171,21 @@ def _unit_text(node: ast.expr) -> str:
 
 
 def _check_reference(text: str) -> None:
+    """``name``, ``table.name``, ``const.name`` or ``root.[path.]table.name``."""
     segments = text.split(".")
     if len(segments) > _MAX_REFERENCE_SEGMENTS:
-        raise _not_allowed(f"reference '{text}' (at most ns.table.param)")
+        raise _not_allowed(f"reference '{text}' (at most {MAX_NAMESPACE_DEPTH} namespaces)")
+    absolute = len(segments) > 2 or segments[0] == ROOT
+    if absolute and (segments[0] != ROOT or len(segments) < 3):
+        raise _not_allowed(
+            f"reference '{text}' (another namespace is written root.namespace.table.name, "
+            "a root table root.table.name)"
+        )
     for index, segment in enumerate(segments):
         if segment.startswith("__"):
             raise _not_allowed(f"name '{segment}'")
-        is_const_table = index == 0 and len(segments) > 1 and segment == CONSTANTS_TABLE
-        if segment in RESERVED_NAMES and not is_const_table:
+        allowed_head = index == 0 and len(segments) > 1 and segment in (CONSTANTS_TABLE, ROOT)
+        if segment in RESERVED_NAMES and not allowed_head:
             raise _not_allowed(f"reserved name '{segment}' as a reference")
 
 
@@ -229,6 +245,9 @@ def _validate(tree: ast.Expression, text: str) -> tuple[tuple[ReferenceSpan, ...
             children = [node.left, *node.comparators]
         elif isinstance(node, ast.Call):
             func = node.func
+            if isinstance(func, ast.Name) and func.id in RETIRED_FUNCTIONS:
+                hint = RETIRED_FUNCTIONS[func.id]
+                raise ExpressionNotAllowedError(f"function '{func.id}' was removed: {hint}")
             if not isinstance(func, ast.Name) or func.id not in ALLOWED_FUNCTIONS:
                 name = func.id if isinstance(func, ast.Name) else "this call"
                 raise _not_allowed(f"function '{name}'")
@@ -307,5 +326,5 @@ def rewrite_references(
 
 def rename_reference(expression: Expression, old: str, new: str) -> str:
     """Return the expression text with references to ``old`` replaced by ``new``,
-    preserving the original formatting (ADR-0005)."""
+    preserving the original formatting."""
     return rewrite_references(expression, lambda span: new if span.text == old else None)

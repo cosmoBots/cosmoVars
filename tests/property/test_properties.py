@@ -48,7 +48,7 @@ def test_incremental_equals_full_evaluation(case: tuple[list[tuple[str, str]], i
     for ref, expr in defs:
         key = Ref.parse(ref)
         params[key] = Parameter(key.name, new_expr if ref == f"t.p{changed}" else expr)
-        deps = {Ref(None, "t", span.text) for span in parse(params[key].expression).references}
+        deps = {Ref((), "t", span.text) for span in parse(params[key].expression).references}
         graph.set_dependencies(key, deps)
     full = evaluate_all(params, graph, get_unit_system())
 

@@ -72,6 +72,7 @@ Dentro de una sesión todo está permitido (trabajo en curso). El commit exige u
 ## Historial de acuerdos
 - 2026-11-02: nodos por campo para tolerancia, incertidumbre y límites (ADR-0017).
 - 2026-11-02: política `strict` con `"cycles"` por defecto; `rename()` con reescritura automática; `delete()` con dependientes en error; recálculo de referencias relativas al crear/borrar tablas.
+- 2026-11-23: sin caída implícita (ADR-0020), una referencia apunta siempre a la misma tabla aunque se creen o borren otras: desaparecen el recálculo de destinos y el aviso de cambio de destino. Los nodos son `Ref(path, table, name)`.
 - 2026-11-02: política `strict` a nivel de store; escrituras directas rechazan ciclos y aceptan otros errores sin aviso.
 - 2026-11-03: nodos de campo como `FieldRef` interno a `graph`/`engine`; los campos no propagan ni valores ni errores a los dependientes.
 - 2026-11-03: el informe del commit lista los errores nuevos aceptados en `CommitReport.new_errors` (antes `warnings: tuple[str]`).

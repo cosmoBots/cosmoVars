@@ -1,4 +1,4 @@
-"""Tables, namespaces, renames and relative references (ADR-0005, ADR-0010)."""
+"""Tables, namespaces, renames and references between them (ADR-0005, ADR-0020)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import pytest
 from cosmovars import (
     ErrorCode,
     ModelError,
-    ReferenceRetargetedWarning,
     Store,
 )
 from tests.support import error_code
@@ -24,7 +23,9 @@ def test_table_names_are_unique(store: Store) -> None:
 
 
 @pytest.mark.req("REQ-PAR-001", "REQ-EXP-013")
-@pytest.mark.parametrize("name", ["const", "ns.const", "const.t", "pi", "max", "if", "None"])
+@pytest.mark.parametrize(
+    "name", ["const", "ns.const", "const.t", "root", "ns.root", "root.t", "pi", "max", "if", "None"]
+)
 def test_reserved_table_and_namespace_names(store: Store, name: str) -> None:
     with pytest.raises(ModelError):
         store.create_table(name)
@@ -63,44 +64,79 @@ def test_delete_leaves_dependents_in_error(store: Store) -> None:
     assert error_code(store.snapshot()["t.b"]) is ErrorCode.UNRESOLVED_REFERENCE
 
 
-@pytest.mark.req("REQ-TAB-005")
-def test_namespaced_reference() -> None:
+@pytest.mark.req("REQ-TAB-005", "REQ-EXP-003")
+def test_namespaces_nest_and_absolute_references_start_with_root() -> None:
     s = Store()
     s.create_table("proy.geom")
+    s.create_table("proy.sub.dims")
     s.create_table("t")
     s.set("proy.geom.ancho", "3")
-    s.set("t.doble", "proy.geom.ancho * 2")
+    s.set("proy.sub.dims.alto", "root.proy.geom.ancho + 1")
+    s.set("t.doble", "root.proy.geom.ancho * 2")
     assert s.value("t.doble") == 6
+    assert s.value("proy.sub.dims.alto") == 4
+    assert s.tables() == ["proy.geom", "proy.sub.dims", "t"]
+    with pytest.raises(ModelError):
+        s.create_table("a." * 9 + "t")  # deeper than MAX_NAMESPACE_DEPTH
 
 
 @pytest.mark.req("REQ-TAB-006")
-def test_relative_reference_resolves_namespace_first() -> None:
-    s = Store()
-    s.create_table("mat")
-    s.create_table("ns.mat")
-    s.create_table("ns.geo")
-    s.set("mat.rho", "1")
-    s.set("ns.mat.rho", "2")
-    s.set("ns.geo.m", "mat.rho")
-    assert s.value("ns.geo.m") == 2
-
-
-@pytest.mark.req("REQ-DEP-010", "REQ-TAB-007")
-def test_creating_a_table_retargets_relative_references_with_warning() -> None:
+def test_table_name_references_stay_in_their_namespace() -> None:
     s = Store()
     s.create_table("mat")
     s.create_table("ns.geo")
     s.set("mat.rho", "1")
-    s.set("ns.geo.m", "mat.rho")
-    assert s.value("ns.geo.m") == 1
-    with pytest.warns(ReferenceRetargetedWarning):
-        s.create_table("ns.mat")  # the table decides, even before it has the parameter
+    s.set("ns.geo.m", "mat.rho")  # no ns.mat: no fallback to the root
     assert error_code(s.snapshot()["ns.geo.m"]) is ErrorCode.UNRESOLVED_REFERENCE
+    s.set("ns.geo.root_m", "root.mat.rho")
+    assert s.value("ns.geo.root_m") == 1
+    s.create_table("ns.mat")
     s.set("ns.mat.rho", "2")
     assert s.value("ns.geo.m") == 2
-    with pytest.warns(ReferenceRetargetedWarning):
-        s.delete_table("ns.mat")
-    assert s.value("ns.geo.m") == 1
+    assert s.value("ns.geo.root_m") == 1  # creating ns.mat changes nothing for it
+
+
+@pytest.mark.req("REQ-DEP-010")
+def test_creating_and_deleting_a_table_resolves_and_breaks_references() -> None:
+    s = Store()
+    s.create_table("geo")
+    s.set("geo.m", "mat.rho * 2")
+    assert error_code(s.snapshot()["geo.m"]) is ErrorCode.UNRESOLVED_REFERENCE
+    s.create_table("mat")
+    s.set("mat.rho", "3")
+    assert s.value("geo.m") == 6
+    s.delete_table("mat")
+    assert error_code(s.snapshot()["geo.m"]) is ErrorCode.UNRESOLVED_REFERENCE
+
+
+@pytest.mark.req("REQ-TAB-007")
+def test_a_table_and_a_namespace_cannot_share_a_name() -> None:
+    s = Store()
+    s.create_table("aero")
+    with pytest.raises(ModelError, match="is a table"):
+        s.create_table("aero.alas")
+    s.create_table("ns.sub.t")
+    for name in ("ns", "ns.sub"):
+        with pytest.raises(ModelError, match="is a namespace"):
+            s.create_table(name)
+    s.create_table("ns.u")
+    with pytest.raises(ModelError, match="is a namespace"):
+        s.rename_table("ns.u", "sub")
+
+
+@pytest.mark.req("REQ-TAB-002", "REQ-TAB-003")
+def test_rename_table_rewrites_both_reference_forms() -> None:
+    s = Store()
+    s.create_table("aero.alas")
+    s.create_table("aero.perfil")
+    s.create_table("informe")
+    s.set("aero.alas.cl", "1.2")
+    s.set("aero.perfil.cl", "alas.cl * 2")
+    s.set("informe.cl", "root.aero.alas.cl + 1")
+    s.rename_table("aero.alas", "ala")
+    assert s.parameter("aero.perfil.cl").expression == "ala.cl * 2"
+    assert s.parameter("informe.cl").expression == "root.aero.ala.cl + 1"
+    assert s.value("informe.cl") == pytest.approx(2.2)
 
 
 @pytest.mark.milestone("M2", step=3)

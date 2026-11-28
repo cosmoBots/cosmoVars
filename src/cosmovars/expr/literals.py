@@ -1,8 +1,9 @@
-"""Where default units complete bare literals when an expression is saved (ADR-0018).
+"""Where default units complete bare literals when an expression is saved.
 
 This module only finds the places; the store decides the unit of each one, because that
 needs the current values (the dimension of the other operand).
 """
+# Design: ADR-0018.
 
 from __future__ import annotations
 
@@ -43,7 +44,7 @@ def _number(node: ast.expr) -> ast.Constant | None:
 
 def literal_slots(expression: Expression) -> list[LiteralSlot]:
     """Bare literals added to, subtracted from or compared with another operand, and
-    literal arguments of ``sin``/``cos``/``tan`` (ADR-0018). Factors, exponents and the
+    literal arguments of ``sin``/``cos``/``tan``. Factors, exponents and the
     arguments of other functions are never completed.
     """
     text = expression.text

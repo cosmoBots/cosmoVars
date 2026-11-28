@@ -3,9 +3,8 @@
 A random sequence of writes runs on a store. After each one, its snapshot must equal the
 one of a store that loads the resulting definitions at once, which builds the graph from
 nothing and evaluates every parameter. The writes cover what can leave the incremental
-path behind: references across tables and namespaces, relative references that change
-target when a table appears or goes, cycles, deletions, renames, units, fields and
-failed transactions.
+path behind: references across tables and nested namespaces, references to tables that
+appear and go, cycles, deletions, renames, units, fields and failed transactions.
 
 Each revision is also checked as a difference of state (ADR-0008): applied to the
 definitions before the write it gives those after, and its inverse gives them back.
@@ -28,6 +27,7 @@ from hypothesis import strategies as st
 from cosmovars import CosmovarsError, Parameter, ResolvedValue, Store, Table
 from cosmovars.backends.base import StoreState
 from cosmovars.backends.memory import MemoryBackend
+from cosmovars.model import TableKey, split_table
 from tests.support import (
     Definitions,
     RecordingBackend,
@@ -39,17 +39,27 @@ from tests.support import (
 
 pytestmark = [pytest.mark.milestone("M1"), pytest.mark.req("REQ-DEP-005")]
 
-#: Tables the store starts with. ``c`` and ``ns.b`` can be created; ``ns.b`` retargets
-#: ``b.x`` written in ``ns.a`` (ADR-0010). ``rename_table`` takes a bare name.
+#: Tables the store starts with; the others can be created. ``rename_table`` takes a bare
+#: name.
 TABLES = ("a", "b", "ns.a")
-ALL_TABLES = (*TABLES, "c", "ns.b")
+ALL_TABLES = (*TABLES, "c", "ns.b", "ns.sub.c")
 NEW_NAMES = ("a", "b", "c")
-#: Tables named in references. ``sampled_from`` weighs repeated items: ``a.x`` and ``b.x``
-#: are the ambiguous ones, which from ``ns.a`` resolve inside the namespace when the table
-#: exists there.
-QUALIFIERS = ("a", "a", "b", "b", "b", "ns.a", "ns.b", "c")
-#: Tables created and deleted; ``ns.b`` most often, since it retargets references.
-CHANGING = (*ALL_TABLES, "ns.b", "ns.b")
+#: Tables named in references (ADR-0020). ``sampled_from`` weighs repeated items: ``a.x``
+#: and ``b.x`` mean another table depending on the namespace they are written in.
+QUALIFIERS = (
+    "a",
+    "a",
+    "b",
+    "b",
+    "c",
+    "root.a",
+    "root.b",
+    "root.ns.a",
+    "root.ns.b",
+    "root.ns.sub.c",
+)
+#: Tables created and deleted; namespaced ones most often.
+CHANGING = (*ALL_TABLES, "ns.b", "ns.sub.c")
 NAMES = ("x", "y", "z")
 UNITS = (None, "mm", "m")
 
@@ -57,7 +67,7 @@ UNITS = (None, "mm", "m")
 class _Loaded(MemoryBackend):
     """A backend that hands the store some tables to start from, without history."""
 
-    def __init__(self, tables: dict[tuple[str | None, str], Table]) -> None:
+    def __init__(self, tables: dict[TableKey, Table]) -> None:
         super().__init__()
         self._tables = tables
 
@@ -68,19 +78,12 @@ class _Loaded(MemoryBackend):
 
 def reloaded(store: Store) -> Store:
     """A new store with the definitions of ``store``, evaluated from scratch."""
-    params: dict[tuple[str | None, str], dict[str, Parameter]] = {
-        _key(table): {} for table in store.tables()
-    }
+    params: dict[TableKey, dict[str, Parameter]] = {split_table(t): {} for t in store.tables()}
     for ref in store.snapshot():
         table, _, name = ref.rpartition(".")
-        params[_key(table)][name] = store.parameter(ref)
+        params[split_table(table)][name] = store.parameter(ref)
     tables = {key: Table(key[1], key[0], parameters=members) for key, members in params.items()}
     return Store(_Loaded(tables), strict=False)
-
-
-def _key(table: str) -> tuple[str | None, str]:
-    namespace, _, name = table.rpartition(".")
-    return (namespace or None, name)
 
 
 def seen(value: ResolvedValue) -> tuple[Any, ...]:

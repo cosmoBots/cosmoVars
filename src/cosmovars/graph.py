@@ -1,4 +1,5 @@
-"""Dependency graph of a store (ADR-0005)."""
+"""Dependency graph of a store."""
+# Design: ADR-0005.
 
 from __future__ import annotations
 
@@ -17,8 +18,10 @@ class FieldRef:
     """Graph node of a field of a parameter (``ancho#max``); internal to graph and engine.
 
     Expressions only read nominals, so fields never appear in the public API: their
-    resolved values live in the parameter's ``ResolvedValue`` (ADR-0005).
+    resolved values live in the parameter's ``ResolvedValue``.
     """
+
+    # Design: ADR-0005.
 
     ref: Ref
     field: Field
@@ -40,8 +43,10 @@ class DependencyGraph:
 
     Maintains forward and reverse indexes incrementally, keeps "pending" edges to
     parameters that do not exist yet, and tracks relative references so that creating
-    or deleting a table re-targets only the affected ones (ADR-0010).
+    or deleting a table re-targets only the affected ones.
     """
+
+    # Design: ADR-0010.
 
     def __init__(self) -> None:
         self._deps: dict[Node, frozenset[Ref]] = {}
@@ -80,11 +85,11 @@ class DependencyGraph:
         return node in self._deps
 
     def dependencies(self, node: Node) -> frozenset[Ref]:
-        """Parameters directly referenced by ``node`` (REQ-DEP-008)."""
+        """Parameters directly referenced by ``node``."""
         return self._deps.get(node, frozenset())
 
     def dependents(self, ref: Ref, *, transitive: bool = False) -> frozenset[Node]:
-        """Nodes that reference ``ref``, optionally transitively (REQ-DEP-004)."""
+        """Nodes that reference ``ref``, optionally transitively."""
         found: set[Node] = set()
         pending = [ref]
         while pending:
@@ -98,7 +103,7 @@ class DependencyGraph:
         return frozenset(found)
 
     def cycles(self, nodes: Iterable[Node] | None = None) -> list[Sequence[Node]]:
-        """Every dependency cycle, as ordered paths (REQ-DEP-001).
+        """Every dependency cycle, as ordered paths.
 
         One path per strongly connected component that loops; ``nodes`` restricts the
         search to a subset (a cycle only contains transitive dependents of its members).

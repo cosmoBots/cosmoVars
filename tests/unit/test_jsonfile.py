@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -65,14 +66,48 @@ def test_files_are_canonical_and_leave_defaults_out(root: Path) -> None:
     assert b"\r" not in (root / "tables" / "geom.json").read_bytes()
 
 
-def test_header_holds_head_and_default_units(root: Path) -> None:
+def test_header_holds_default_units_and_the_head_is_local(root: Path) -> None:
     s = Store.open(root)
     s.set_default_units(["mm"])
+    header_text = (root / "store.json").read_text("utf-8")
     s.create_table("geom")
-    header = json.loads((root / "store.json").read_text("utf-8"))
-    assert header["head"] == s.head == 2
+    assert (root / "store.json").read_text("utf-8") == header_text  # not rewritten
+    header = json.loads(header_text)
+    assert "head" not in header
     assert header["default_units"] == ["mm"]
-    assert Store.open(root).default_units() == ("mm",)
+    assert (root / ".local" / "head").read_text("utf-8") == "2\n"
+    assert (root / ".gitignore").read_text("utf-8") == ".local/\n.lock\n"
+    reopened = Store.open(root)
+    assert reopened.head == 2
+    assert reopened.default_units() == ("mm",)
+
+
+def test_a_copy_without_the_local_head_starts_at_one(root: Path) -> None:
+    s = Store.open(root)
+    s.create_table("geom")
+    s.set("geom.a", "1")
+    shutil.rmtree(root / ".local")  # a fresh clone: .local/ is not versioned
+    clone = Store.open(root)
+    assert clone.head == 1
+    clone.set("geom.a", "2")
+    assert clone.head == 2
+    assert (root / ".local" / "head").read_text("utf-8") == "2\n"
+
+
+def test_an_empty_copy_without_the_local_head_has_no_head(root: Path) -> None:
+    Store.open(root)
+    assert not (root / ".local").exists()
+    s = Store.open(root)
+    assert s.head is None
+    s.create_table("geom")
+    assert s.head == 1
+
+
+def test_an_invalid_local_head_is_refused(root: Path) -> None:
+    Store.open(root).create_table("geom")
+    write(root / ".local" / "head", "two\n")
+    with pytest.raises(ModelError, match="positive integer"):
+        Store.open(root)
 
 
 def test_opening_creates_only_a_new_directory(tmp_path: Path) -> None:
@@ -174,6 +209,29 @@ def test_deleting_tables_removes_files_and_empty_namespaces(root: Path) -> None:
     s.rename_table("a", "c")
     assert sorted(p.name for p in (root / "tables").iterdir()) == ["c.json"]
     assert Store.open(root).tables() == ["c"]
+
+
+@pytest.mark.req("REQ-TAB-005")
+def test_nested_namespaces_are_nested_folders(root: Path) -> None:
+    s = Store.open(root)
+    s.create_table("aero.alas")
+    s.create_table("aero.sub.perfil")
+    s.set("aero.sub.perfil.cl", "1.2")
+    s.set("aero.alas.cl", "root.aero.sub.perfil.cl * 2")
+    assert (root / "tables" / "aero" / "sub" / "perfil.json").is_file()
+    again = Store.open(root)
+    assert again.tables() == ["aero.alas", "aero.sub.perfil"]
+    assert again.value("aero.alas.cl") == pytest.approx(2.4)
+    s.delete_table("aero.sub.perfil")
+    assert not (root / "tables" / "aero" / "sub").exists()
+    assert (root / "tables" / "aero" / "alas.json").is_file()
+
+
+def test_namespace_folders_differing_only_in_case_are_refused(root: Path) -> None:
+    s = Store.open(root)
+    s.create_table("aero.alas")
+    with pytest.raises(ModelError, match="only in case"):
+        s.create_table("Aero.perfil")
 
 
 def test_tables_differing_only_in_case_are_refused(root: Path) -> None:

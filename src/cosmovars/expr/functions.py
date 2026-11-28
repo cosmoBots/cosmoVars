@@ -1,8 +1,9 @@
-"""Built-in functions and constants of the expression language (ADR-0003).
+"""Built-in functions and constants of the expression language.
 
 The names live in :mod:`cosmovars._names`, shared with the model that reserves them;
 the implementations are in :mod:`cosmovars.expr.evaluator`.
 """
+# Design: ADR-0003.
 
 from __future__ import annotations
 

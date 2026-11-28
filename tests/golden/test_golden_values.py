@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from cosmovars import Store
-from cosmovars.semantics import ENGINE_SEMANTICS
+from cosmovars.semantics import ENGINE_EDITION
 
 pytestmark = [pytest.mark.milestone("M1"), pytest.mark.req("REQ-SEM-008")]
 
@@ -29,10 +29,10 @@ def load(semantics: int) -> dict[str, Any]:
 
 @pytest.mark.milestone("M0")
 def test_current_semantics_has_a_golden_file() -> None:
-    assert load(ENGINE_SEMANTICS)["semantics"] == ENGINE_SEMANTICS
+    assert load(ENGINE_EDITION)["semantics"] == ENGINE_EDITION
 
 
-@pytest.mark.parametrize("case", load(ENGINE_SEMANTICS)["cases"], ids=lambda c: c["name"])
+@pytest.mark.parametrize("case", load(ENGINE_EDITION)["cases"], ids=lambda c: c["name"])
 def test_golden_case(case: dict[str, Any]) -> None:
     store = Store()
     for table in case["tables"]:

@@ -76,15 +76,28 @@ Notebook de ejemplo de sesiones (`examples/06-sessions.ipynb`).
 
 ## M4 — Versionado
 - Revisiones con changesets, historial, lectura en revisión, tags.
-- Variantes persistentes (seguir base / anclar a revisión), `promote`, `materialize` (detalles multi-tabla a decidir al empezar M4).
+- Variantes persistentes (seguir base / anclar a revisión), `promote` (ADR-0007). `materialize` se hizo en el paso 6 y se retiró el 2026-11-26 (revisión de arquitectura).
 - Montajes de stores compartidos con overrides locales (ADR-0015).
 - CLI: `cosmovars variant …`, `mount …`, `log`, `tag`.
 - Comparación entre revisiones.
+
+Se hace en pasos pequeños (acordado el 2026-11-23):
+0. **Árbol de namespaces** (hecho el 2026-11-23; ADR-0020): namespaces anidados, referencias absolutas con `root.`, sin caída implícita a la raíz.
+1. **Historial** (hecho el 2026-11-23): `log()`, lectura de revisiones desde el estado completo más cercano, `at()`, `diff()`, `revert()`.
+2. **Tags** (hecho el 2026-11-23): inmutables, con valores, semántica y versión del paquete congelados.
+3. **Semántica** (hecho el 2026-11-24): cabecera con la semántica completa y `adopt_semantics`.
+4. **Variantes, base** (hecho el 2026-11-24): crear, persistir, seguir el head o anclarse, leer y escribir directamente (cada escritura, una revisión de la variante; acordado el 2026-11-24).
+5. **Variantes, edición** (hecho el 2026-11-24): `variant.session()`, `save_as_variant`, `log()`, huérfanos, quitar un override (`reset`, `reset_table`).
+6. **`promote()` y `materialize()`** (hecho el 2026-11-24; `materialize()` retirado el 2026-11-26).
+7. **Variantes, historial** (hecho el 2026-11-25): tags de variantes y `variant.at(n)` (aplazados desde el paso 5 el 2026-11-24).
+8. **Montajes** (hecho el 2026-11-25): fijados o siguiendo el head, overrides salvo `locked`, procedencia, anfitrión autocontenido.
+9. **CLI** (hecho el 2026-11-25): `log`, `diff`, `revert`, `tag`, `variant`, `mount` y `adopt-semantics`; `eval --at/--variant` y `set --variant`. Notebook de ejemplo 07.
 
 ## M5 — Servicio
 - API REST + OpenAPI (el `GET` de solo lectura del snapshot ya llega en el paso 2 de M2), sesiones de servicio con TTL.
 - Tokens, ACL por tabla, delegación.
 - Resolución interactiva de conflictos vía API.
+- Representación en Jupyter de `Diff`, `CommitReport` y `Conflict` (pregunta abierta de ADR-0022): encaja con la resolución de conflictos, que los muestra.
 - Imagen Docker, `compose.yml`, documentación de despliegue.
 
 ## M6 — UI e integración cosmoSys
@@ -103,9 +116,11 @@ Notebook de ejemplo de sesiones (`examples/06-sessions.ipynb`).
 - Librería de presupuestos (error, masa, óptico) sobre cosmovars, que use tolerancias e incertidumbres (ADR-0017).
 - Namespaces jerárquicos (si aparece la necesidad; v1 usa un único nivel).
 - Tipos compuestos (vectores/arrays).
-- **Representación legible de expresiones (LaTeX, Unicode, MathML)**: idea del autor registrada el 2026-11-02, pendiente de discutir; ver [estudio](studies/expression-rendering.md) (REQ-EXP-012).
+- **Representación legible de expresiones (LaTeX, Unicode, MathML)**: idea del autor registrada el 2026-11-02; fases acordadas el 2026-11-28 (unidades, expresiones, símbolos), la primera con la tabla de Jupyter de ADR-0022; ver [estudio](studies/expression-rendering.md) (REQ-EXP-012).
 - Entry points para formatos de terceros.
 - Interoperabilidad con astropy (`to_astropy()`), numpy.
+- Equivalencias de unidades (espectral: longitud de onda ↔ frecuencia ↔ energía; impedancia: `dBm` ↔ `dBV`), hoy escritas como física explícita (`const.h * const.c / lambda`).
+- Unidades logarítmicas con álgebra de producto (densidades absolutas como `dBm/Hz`), ampliación compatible del modelo de [unidades logarítmicas](studies/logarithmic-units.md).
 - Unidades personalizadas como contenido versionado del store (REQ-UNI-008; ADR-0004).
 - Merge avanzado entre variantes.
 - Backend PostgreSQL (extra `postgres`) para unificar operación con cosmoSys_deploy.

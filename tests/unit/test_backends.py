@@ -9,12 +9,19 @@ from pathlib import Path
 
 import pytest
 
-from cosmovars import FormatVersionError, HeadMovedError, ModelError, Semantics, Store
+from cosmovars import (
+    FormatVersionError,
+    HeadMovedError,
+    ModelError,
+    SemanticsUnavailableWarning,
+    Store,
+)
 from cosmovars.backends import Backend, Change, Entity, Revision
 from cosmovars.backends.jsonfile import JsonFileBackend
 from cosmovars.backends.memory import MemoryBackend
 from cosmovars.backends.sqlite import SQLiteBackend
-from cosmovars.semantics import ENGINE_SEMANTICS, FORMAT_VERSION, current_semantics
+from cosmovars.semantics import ENGINE_EDITION, FORMAT_VERSION, current_semantics
+from tests.support import newer_engine
 
 pytestmark = pytest.mark.milestone("M2")
 
@@ -23,8 +30,8 @@ BACKENDS: dict[str, Callable[[Path], Backend]] = {
     "jsonfile": lambda tmp: JsonFileBackend(tmp / "p.cvstore"),
     "sqlite": lambda tmp: SQLiteBackend(tmp / "p.sqlite3"),
 }
-#: Steps of M2 (docs/roadmap.md): ``jsonfile`` in step 1, ``sqlite`` in step 3. The
-#: in-memory backend waits for M4: its ``load()`` of a store with history.
+#: Steps of M2 (docs/roadmap.md): ``jsonfile`` in step 1, ``sqlite`` in step 3; the
+#: in-memory backend loads a store with history since M4.
 STEP_1 = pytest.mark.milestone("M2", step=1)
 STEP_3 = pytest.mark.milestone("M2", step=3)
 M4 = pytest.mark.milestone("M4")
@@ -37,8 +44,8 @@ PERSISTENT = [pytest.param("jsonfile", marks=STEP_1), pytest.param("sqlite", mar
 
 
 def revision(id: int, parent: int | None) -> Revision:
-    return Revision(id, parent, "test", datetime.now(UTC), "", Semantics(),
-                    [Change(Entity.TABLE, (None, f"t{id}"), None, "")])  # fmt: skip
+    return Revision(id, parent, "test", datetime.now(UTC), "", current_semantics(),
+                    [Change(Entity.TABLE, ((), f"t{id}"), None, "")])  # fmt: skip
 
 
 def open_store(kind: str, tmp: Path) -> Store:
@@ -101,7 +108,7 @@ def test_jsonfile_detects_external_edits(tmp_path: Path) -> None:
 @pytest.mark.req("REQ-IO-007")
 def test_sqlite_write_is_transactional(tmp_path: Path) -> None:
     backend = SQLiteBackend(tmp_path / "p.sqlite3")
-    bad = Revision(1, None, "test", datetime.now(UTC), "", Semantics(),
+    bad = Revision(1, None, "test", datetime.now(UTC), "", current_semantics(),
                    [Change(Entity.SETTING, "broken", None, object())])  # fmt: skip
     with pytest.raises(Exception):  # noqa: B017, PT011 - any serialisation failure
         backend.append_revision(None, bad)
@@ -116,7 +123,7 @@ def test_header_is_written(kind: str, tmp_path: Path) -> None:
     header = open_store(kind, tmp_path).header
     assert header == s.header
     assert header.format_version == FORMAT_VERSION
-    assert header.semantics.engine == ENGINE_SEMANTICS
+    assert header.semantics.engine == ENGINE_EDITION
     assert header.written_by.startswith("cosmovars ")
 
 
@@ -135,8 +142,10 @@ def test_newer_format_is_rejected(tmp_path: Path) -> None:
 @STEP_3
 @pytest.mark.req("REQ-SEM-005")
 def test_store_keeps_its_pinned_semantics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A newer engine reads ``ENGINE_SEMANTICS`` at call time (``current_semantics``)."""
+    """A newer engine reads ``ENGINE_EDITION`` at call time (``current_semantics``)."""
     open_store("sqlite", tmp_path).create_table("a")
-    monkeypatch.setattr("cosmovars.semantics.ENGINE_SEMANTICS", ENGINE_SEMANTICS + 1)
-    assert current_semantics().engine == ENGINE_SEMANTICS + 1  # the patch is effective
-    assert open_store("sqlite", tmp_path).header.semantics.engine == ENGINE_SEMANTICS
+    newer_engine(monkeypatch)
+    assert current_semantics().engine == ENGINE_EDITION + 1  # the patch is effective
+    with pytest.warns(SemanticsUnavailableWarning):
+        store = open_store("sqlite", tmp_path)
+    assert store.header.semantics.engine == ENGINE_EDITION

@@ -1,9 +1,10 @@
-"""A mapping that shares what did not change with the one it derives from (ADR-0006).
+"""A mapping that shares what did not change with the one it derives from.
 
 Published state (definitions, resolved values) is never edited: a write derives a new
 mapping as a thin layer over the previous one, so it costs proportionally to what it
 changes and not to the size of the store. Chains are flattened every few layers.
 """
+# Design: ADR-0006.
 
 from __future__ import annotations
 

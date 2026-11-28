@@ -62,8 +62,23 @@ store "corp"                       store "proyA"
 
 ## Preguntas abiertas
 - Nombre definitivo del concepto: "montaje" / `Mount`, `Import`, `Link`, `Dependency`…
-- Hito de implementación (propuesta: M4, junto con variantes, porque reutiliza el overlay y necesita historial para fijar revisiones).
+- ~~Hito de implementación~~: resuelta el 2026-11-25, M4 paso 8 (ver historial).
 
 ## Historial de acuerdos
 - 2026-11-02: procedencia estructurada (`Origin`) en lugar de texto libre.
 - 2026-11-03: `mount()`/`update_mount()` usan `track=` con el tipo `Track` de las variantes (sustituye a `at=`/`track_head=`).
+- 2026-11-23 (inicio de M4): el montaje encaja en el árbol de namespaces de ADR-0020: es un namespace de la raíz; dentro de él, `root` es la raíz del store montado y ninguna referencia sale del montaje; el store montado puede tener namespaces propios.
+- 2026-11-25 (paso 8 de M4): implementación. Los detalles:
+  - **Estado**: la copia del origen vive entre las tablas del anfitrión, bajo el namespace del montaje y con las expresiones sin reescribir; `StoreState.mounts` guarda por nombre la referencia (`MountRef`: `source`, `store_id`, `track`, `revision`) y los overrides. Lo que se evalúa es la copia con los overrides encima. El anfitrión escribe `root.corp.mat.rho_al` (ADR-0020); dentro del montaje, `root.mat.rho_al`.
+  - **API**: `mount(name, source, *, track=None, message="", author=None) -> Mount`, `update_mount(name, *, track=None, source=None, on_conflict="fail", strict=None, message="", author=None) -> CommitReport`, `mounts()` y `reset(ref)`, que suelta un override. `source` es un `Store` o su ruta. No hay `unmount` en M4. Ni `mount` ni `update_mount` se pueden hacer dentro de una transacción.
+  - **`track="head"` es solo intención**: un montaje nunca se mueve al leer; `update_mount(name)` sin `track` lleva al head del origen al que lo sigue, y deja como está a uno fijado. Así una revisión del anfitrión sigue determinando todos sus valores. Cambian REQ-STO-003 y REQ-CON-005.
+  - **Origen**: el anfitrión guarda la ruta del origen relativa a sí mismo si los dos son ficheros, absoluta en otro caso, y `""` si el origen está en memoria. `update_mount` comprueba el `store_id`; `source=` lee el origen de otra ruta, si se movió.
+  - **Overrides**: solo con `set` sobre parámetros montados que existen, incluido un override huérfano. Un parámetro `locked` en el origen da `LockedParameterError`; cambiar `locked=`, borrar, renombrar, bloquear o tocar tablas del montaje da `ModelError`. Un override igual a la copia no es override.
+  - **`update_mount`** mezcla a tres bandas cada override (ancestro: la copia anterior; theirs: la nueva; ours: el override). Se conserva el que el origen no cambió y el huérfano. Se suelta el que el origen dejó igual que el override. El resto es conflicto según `on_conflict`. Un parámetro que el origen bloqueó suelta el override con `"theirs"` y da `LockedParameterError` en otro caso. El informe es un `CommitReport` y se aplica `strict`.
+  - **Huérfanos**: el aviso es su lista, `Mount.orphans`; su valor tiene `origin.override=True` y conserva su tabla, sin descripción, mientras viva.
+  - **Procedencia**: `Origin.at` es el tag al que está fijado o la revisión del origen (`"r42"`). Los tags congelan también `origin`.
+  - **Validaciones**: no se monta un store que tiene montajes, uno que es el propio anfitrión (mismo `store_id`), una revisión con otra semántica que la del anfitrión ni un tag de una variante; tampoco con el nombre de una tabla o un namespace de la raíz.
+  - **Sesiones y variantes**: pueden sobrescribir parámetros montados. En una variante el override es un override de la variante: no cambia el montaje del anfitrión. `materialize` de una tabla montada reescribe `root.` hacia la ruta absoluta del anfitrión (`root.corp.…`).
+  - **Exportación**: en modo `definitions`, sin `tables`, se omiten las tablas montadas (las define su origen); el modo `values` las incluye. Importar una fila de una tabla montada sigue las reglas de `set`.
+  - **Historial y persistencia**: ver ADR-0008 (`Entity.MOUNT`) y ADR-0009. `revert` de una revisión que monta o actualiza un montaje da `ModelError`.
+- 2026-11-26: un origen `jsonfile` se monta siguiendo su head o anclado a un tag, nunca a un número; sin `track`, sigue el head (ADR-0009).
