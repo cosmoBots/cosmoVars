@@ -172,20 +172,8 @@ def _cli() -> None:
     _write(HERE / "cli.md", "\n".join(lines))
 
 
-# The first cell of each notebook in JupyterLite. Without a service worker (a private
-# window, some browsers), the kernel does not see the notebook's folder: show.py is then
-# downloaded from the site, whose root is the start of the kernel's URL.
-_INSTALL = """%pip install cosmovars
-
-from pathlib import Path
-
-if not Path("show.py").exists():  # the table helper of the examples
-    from js import location
-    from pyodide.http import pyfetch
-
-    site = location.href.split("/extensions/")[0]
-    response = await pyfetch(f"{site}/files/examples/show.py")
-    Path("show.py").write_text(await response.string())"""
+# The first cell of each notebook in JupyterLite.
+_INSTALL = "%pip install cosmovars"
 
 
 def _lite() -> None:
@@ -206,8 +194,8 @@ def _lite() -> None:
     (HERE / ".jupyterlite.doit.db").unlink(missing_ok=True)
 
     target = lite / "examples"
-    target.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ROOT / "examples" / "show.py", target / "show.py")
+    shutil.rmtree(target, ignore_errors=True)
+    target.mkdir(parents=True)
     for path in sorted((ROOT / "examples").glob("*.ipynb")):
         notebook = _notebook(path)
         for cell in notebook["cells"]:

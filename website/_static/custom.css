@@ -61,3 +61,38 @@ a.cv-run:hover {
   background-color: var(--pst-color-primary);
   color: var(--pst-color-background);
 }
+
+/* The table cosmovars shows in notebooks (ADR-0022): a parameter space or a table, with a
+   header row per table. Left-aligned, like code output, and without the theme's boxes
+   around the expressions. */
+table.cv-table {
+  margin: 0.25rem 0 0.75rem;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+table.cv-table thead th {
+  border-bottom: 1px solid var(--pst-color-border);
+  font-weight: 600;
+}
+table.cv-table tr.cv-group th {
+  padding-top: 0.6em;
+  border-bottom: 1px solid var(--pst-color-border);
+  font-weight: 600;
+}
+table.cv-table .cv-description {
+  color: var(--pst-color-text-muted);
+}
+table.cv-table code {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+}
+table.cv-table [title] {
+  cursor: help;
+}
+table.cv-table tr.cv-more td {
+  color: var(--pst-color-text-muted);
+  font-style: italic;
+}

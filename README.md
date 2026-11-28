@@ -55,6 +55,9 @@ means it may change or go away in any release without that process.
   `ResolvedValue.origin`; `adopt_semantics`; the network service; the commands `variant`,
   `mount`, `adopt-semantics` and `serve`, and the `--variant` options. Their docstrings
   and help say so.
+- **Not API**: how tables and stores look in Jupyter and IPython (the table of
+  parameters a cell shows). Read values with `value()` or a `snapshot()`, not from that
+  table, whose content and format may change in any release.
 <!-- docs:stability:end -->
 
 ## Units and constants
