@@ -247,11 +247,15 @@ def _format(entry: ResolvedValue) -> str:
 
 
 def _format_value(value: object) -> str:
-    """Integral floats without ``.0``; other floats with every significant digit."""
+    """Integral floats without ``.0``; other floats with 15 significant digits, which hide
+    the noise of binary arithmetic (``5.5107``, not ``5.510699999999999``). Files keep
+    every digit; this is for reading."""
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
     if isinstance(value, float) and value.is_integer() and abs(value) < 1e16:
         return str(int(value))
+    if isinstance(value, float):
+        return format(value, ".15g")
     return repr(value)

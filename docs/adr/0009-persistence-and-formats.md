@@ -180,4 +180,5 @@ Alternativas descartadas:
   - Motivo: sin Python no había forma de empezar un store (`set` no crea tablas, a propósito). Importar un CSV o una hoja escritos a mano es el comienzo natural desde la línea de órdenes, y no hace falta una orden nueva.
   - Solo `import` crea; las demás órdenes siguen abriendo solo stores existentes (salida 2). La ruta debe acabar en `.cvstore` o `.sqlite3` y su directorio padre existir.
   - El fichero se lee antes en un store en memoria: un fichero con errores no crea nada. La primera línea de la salida es `new store <ruta>`, para que una errata en la ruta no pase inadvertida.
+  - Con la misma fecha, la CLI imprime los floats con 15 cifras significativas, que ocultan el ruido de la aritmética binaria (`5.5107`, no `5.510699999999999`). Los ficheros siguen con todas sus cifras (entrada de CSV del 2026-11-22): son datos, y la salida de la CLI es para leer.
   - Con la misma fecha, `set` e `import` imprimen la revisión nueva y cada valor que cambia (`value ref: antes -> después`), como ya hacía `revert` y prometía la ayuda; `set` sigue saliendo con 1 solo si el parámetro escrito queda en error.

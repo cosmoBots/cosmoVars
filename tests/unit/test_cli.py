@@ -118,8 +118,20 @@ def test_eval_prints_every_parameter_in_order(
         "t.a = 2000 mm",
         "t.f = true",
         't.s = "hola"',
-        "ns.u.r = 0.3333333333333333",
+        "ns.u.r = 0.333333333333333",  # 15 significant digits
     ]
+
+
+@pytest.mark.milestone("M2", step=1)
+def test_printed_values_hide_the_noise_of_binary_arithmetic(
+    store_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    Store.open(store_path).set("t.n", "0.1 + 0.2")
+    assert main(["eval", str(store_path), "t.n"]) == 0
+    assert capsys.readouterr().out.strip() == "t.n = 0.3"
+    out = tmp_path / "values.csv"
+    assert main(["export", str(store_path), str(out), "--mode", "values"]) == 0
+    assert "t,n,0.30000000000000004," in out.read_text(encoding="utf-8")  # files keep it
 
 
 @pytest.mark.milestone("M2", step=1)
