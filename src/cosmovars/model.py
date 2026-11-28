@@ -401,6 +401,13 @@ def validate_parameter(param: Parameter) -> None:
     unit system and are checked by ``ParameterSpace.set``.
     """
     _check_name(param.name, "parameter")
+    # A plain string compares equal to its ParamType (StrEnum) but is not one: the
+    # evaluation tells types apart by identity.
+    if not isinstance(param.type, ParamType):
+        raise ModelError(
+            f"the type of {param.name!r} must be a ParamType (e.g. ParamType.STR), "
+            f"not {param.type!r}"
+        )
     if not isinstance(param.expression, str):
         raise ModelError(f"the expression of {param.name!r} must be text")
     if param.type in (ParamType.STR, ParamType.BOOL):

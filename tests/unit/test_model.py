@@ -76,6 +76,15 @@ def test_non_numeric_parameters_have_no_unit(type_: ParamType) -> None:
         Parameter("p", '"x"', type=type_, unit="mm")
 
 
+@pytest.mark.req("REQ-PAR-002")
+@pytest.mark.parametrize("type_", ["str", "strr"])
+def test_the_type_must_be_a_param_type(store: Store, type_: str) -> None:
+    with pytest.raises(ModelError, match="must be a ParamType"):
+        Parameter("p", '"x"', type=type_)  # type: ignore[arg-type]
+    with pytest.raises(ModelError, match="must be a ParamType"):
+        store.table("t").set("p", '"x"', type=type_)  # type: ignore[arg-type]
+
+
 @pytest.mark.req("REQ-PAR-004")
 def test_literal_is_an_expression_without_references() -> None:
     assert parse("1200[mm]").is_literal
