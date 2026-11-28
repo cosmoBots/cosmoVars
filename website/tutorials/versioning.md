@@ -167,6 +167,8 @@ You have seen that:
 
 Next:
 
+- [Command line only](command-line.md), the last tutorial, does all of this from a
+  terminal.
 - [Versions, variants and shared stores](../examples/07-versions-variants-and-mounts.ipynb)
   adds variants, scenarios kept beside the design, and stores shared between projects.
 - [Concepts](../concepts.md#history) explains how a store keeps its history.

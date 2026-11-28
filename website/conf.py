@@ -57,6 +57,7 @@ nb_execution_mode = "off"  # the notebooks keep their outputs; tests/examples re
 nb_execution_in_temp = True
 nb_execution_raise_on_error = True
 nb_execution_timeout = 120
+nb_merge_streams = True  # one output block per cell, however often it prints
 
 autodoc_default_options = {"members": True, "member-order": "bysource", "show-inheritance": True}
 autoclass_content = "both"
